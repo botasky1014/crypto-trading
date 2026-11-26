@@ -50,7 +50,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  * exceptions.
  */
 @RestControllerAdvice
-@Order(Ordered.LOWEST_PRECEDENCE)
+@Order
 public class ProblemDetailsExceptionHandler extends ResponseEntityExceptionHandler {
 
     public static final String CODE = "code";
