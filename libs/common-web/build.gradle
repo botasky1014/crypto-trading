@@ -16,9 +16,12 @@ dependencies {
     // Spring MVC is provided by the service (spring-boot-starter-webmvc). Keeping it compileOnly
     // lets a non-servlet module (e.g. the WebFlux gateway) use the Jackson part without pulling in MVC.
     compileOnly 'org.springframework.boot:spring-boot-starter-webmvc'
+    // OpenAPI nullness rules for services that document their API with springdoc (P1-T06).
+    compileOnly 'org.springdoc:springdoc-openapi-starter-common'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-validation'
     testImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
+    testImplementation 'org.springdoc:springdoc-openapi-starter-common'
 }

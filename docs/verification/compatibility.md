@@ -141,3 +141,11 @@ class XxxMapperTest {
 - 属性前缀是 `spring.cloud.gateway.server.webflux.*`（4.x 的 `spring.cloud.gateway.*` 已改名）。starter 是 `spring-cloud-starter-gateway-server-webflux`。
 - 同时引入 `caffeine`，LoadBalancer 用它缓存实例列表；不引入的话启动时有 WARN。
 - 自定义 `RateLimiter` 和 `KeyResolver` 的 bean 要标 `@Primary`：`RedisRateLimiter` 是条件 bean，不会因为有了别的 `RateLimiter` 就不创建，`RequestRateLimiter` 过滤器工厂需要唯一的默认值。
+
+## P1-T06：前端构建与类型生成（2026-11-30）
+
+| 组件 | 版本 | 结论 |
+| --- | --- | --- |
+| node-gradle（`com.github.node-gradle.node`） | 7.1.0 | 和 Gradle 9、配置缓存一起使用没有问题。`download = false` 时不会往项目里加仓库，所以不和 `FAIL_ON_PROJECT_REPOS` 冲突。注意：默认的 `pnpmSetup` 会用 npm 往 `web/.gradle` 里装最新版 pnpm，不管 `packageManager` 写的是哪个版本，所以要禁用这个任务，改用 corepack 的 pnpm |
+| openapi-typescript | 7.13.0 | 它声明的 peer 依赖是 `typescript ^5.x`，在 TypeScript 6.0.3 下生成也正常；pnpm 会报 peer 不匹配的提示 |
+| springdoc 3.2.0 + swagger-core 2.2.55 | — | 默认把所有属性都当成可选、都不能为 `null`，不识别 JSpecify 的 `@Nullable`（它是 TYPE_USE 注解，在字段的 `getAnnotatedType()` 上，不在字段本身上）。common-web 的 `NullabilityModelConverter`（实现 swagger 的 `ModelConverter`，springdoc 自动注册这类 bean）把规则改成和代码一致。OpenAPI 3.1 下用 `type: [X, "null"]` 表示可为空；有 `enum` 的属性还要把 `null` 加进 `enum`，否则 openapi-typescript 生成的类型里没有 `\| null` |

@@ -1,6 +1,7 @@
 package com.cryptotrading.common.web;
 
 import com.cryptotrading.common.web.jackson.JacksonConventions;
+import com.cryptotrading.common.web.openapi.NullabilityModelConverter;
 import com.cryptotrading.common.web.problem.ProblemDetailsExceptionHandler;
 import com.cryptotrading.common.web.version.ApiVersioning;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -43,6 +44,24 @@ public class CommonWebAutoConfiguration {
         @Bean
         ApiVersioning apiVersioning() {
             return new ApiVersioning();
+        }
+    }
+
+    /**
+     * OpenAPI schemas follow the code's nullness rules (only for services with springdoc); springdoc
+     * registers every {@code ModelConverter} bean.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(
+            name = {
+                "io.swagger.v3.core.converter.ModelConverter",
+                "org.springdoc.core.configuration.SpringDocConfiguration"
+            })
+    static class OpenApiConfiguration {
+
+        @Bean
+        NullabilityModelConverter cryptoTradingNullabilityModelConverter() {
+            return new NullabilityModelConverter();
         }
     }
 }

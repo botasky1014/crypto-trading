@@ -44,6 +44,7 @@
 | 集成测试 | `./gradlew integrationTest` |
 | 启动服务 | `./gradlew :services:<name>:bootRun` |
 | 前端开发 | `pnpm -C web dev` |
+| 生成前端 API 类型 | `pnpm -C web gen:api`（需要 gateway 和服务在运行） |
 
 新增服务时，在 `deploy/compose/prometheus/targets/*.json` 里加一条抓取目标（`host.docker.internal:<端口>`），并依赖 `libs:common-observability`（Actuator、Prometheus 指标、公共标签、ECS JSON 日志，零配置）。Grafana 大盘只改 `deploy/grafana/dashboards/*.json`，标题和面板名用英文。
 
@@ -76,6 +77,9 @@
   - 并发安全的"不存在就创建"用 `INSERT ... ON CONFLICT DO NOTHING`（实体作唯一参数的 `@Insert` 方法也会自动填充），不要用"INSERT + 捕获主键冲突"（PostgreSQL 中会让事务作废）。要能写回 `NULL` 的字段加 `@TableField(updateStrategy = FieldStrategy.ALWAYS)`。
   - `integrationTest` 套件看不到服务的 `implementation` 依赖，测试代码直接用到的库（common-web、webmvc 等）要在 `integrationTestImplementation` 里再列一次。
 - 前端（`web/`）：
+  - `./gradlew build` 包含前端（`web/build.gradle`：frozen 安装、测试、ESLint、Prettier 检查、构建），用 PATH 上的 `node` / `pnpm`，Gradle 不下载。CI 用 setup-node 加 corepack。
+  - 接口类型从网关聚合的 OpenAPI 文档生成：后端接口变化后运行 `pnpm -C web gen:api`，提交 `web/src/shared/api/types.ts`（不要手改），前端只从生成的类型派生（如 `account.components['schemas']['MeResponse']`）。
+  - OpenAPI 的空值规则（common-web `NullabilityModelConverter`）：DTO 属性默认必有且非空，`@Nullable` 的属性允许 `null`。所以 DTO 上的 `@Nullable` 要写准确，它直接决定前端类型。
   - TypeScript 固定在 6.0.x（typescript-eslint 还不支持 TS 7）。依赖的安装脚本默认被 pnpm 拒绝，需要的话在 `web/pnpm-workspace.yaml` 的 `allowBuilds` 里逐个放行。
   - shadcn-vue 组件用 CLI 生成到 `src/shared/components/ui`（`pnpm dlx shadcn-vue@<版本> add <组件>`），之后检查 `import { cn }` 的路径应为 `@/shared/utils/cn`，并删掉 CLI 可能多装的包。
   - 颜色、圆角只用 `styles/tokens.css` 中的令牌（Tailwind 类 `bg-primary`、`text-up` / `text-down` 等），不写死颜色。数字、金额、日期用 `shared/utils/format.ts`（`Intl`）格式化。

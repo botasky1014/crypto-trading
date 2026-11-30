@@ -428,8 +428,37 @@ git diff --stat web/src/shared/api/types.ts
 ```
 
 **Checklist：**
-- [ ] `./gradlew build` 包含前端
-- [ ] 类型生成可用，前端调用 `/api/me` 使用生成的类型
+- [x] `./gradlew build` 包含前端
+- [x] 类型生成可用，前端调用 `/api/me` 使用生成的类型
+
+**说明（2026-11-30 完成时）：**
+- **Gradle 接入**（`web/build.gradle`，插件 `com.github.node-gradle.node` 7.1.0，版本在 `libs.versions.toml`）：
+  - **不让 Gradle 下载 Node 和 pnpm**（`download = false`），用 PATH 上的 `node`（fnm 安装的 LTS）和 `pnpm`（corepack，版本由 `packageManager` 固定）。这是 `docs/setup/macos.md` 早就要求把 fnm 初始化写进 `~/.zprofile` 的原因。插件默认的 `pnpmSetup` 会用 npm 往 `web/.gradle` 里装最新版 pnpm（实测装的是 12.23.0，不是固定的 12.21.0），所以把这个任务关掉了。没有选择让插件下载 Node，因为那需要在项目里加 Node 发行版的仓库，和 `FAIL_ON_PROJECT_REPOS` 冲突，还要在 settings 里另配仓库。
+  - 任务：
+    - `pnpmInstall`：`pnpm install --frozen-lockfile`，锁文件和 `package.json` 不一致时直接失败；
+    - `check` 依赖 `webTest`（`pnpm test`）、`webLint`（`pnpm lint`）、`webFormatCheck`（`pnpm format:check`）；
+    - `assemble` 依赖 `webBuild`（`pnpm build`，输出 `web/dist`）。
+    
+    计划只写了"install、test、build"，我把 lint 和格式检查也放进了 `check`，这样 CI 也会检查。
+  - 增量：每个任务以 `web/` 下除 `node_modules`、`dist`、`build` 以外的全部文件为输入；测试和检查任务没有产出文件，用 `web/build/pnpm/*.stamp` 记录成功，所以没改动时第二次运行全部是 UP-TO-DATE。
+  - `settings.gradle` 加入 `web`。`./gradlew build` 现在包含前端，`./gradlew :web:build` 只构建前端。
+- **OpenAPI 的空值规则**（common-web `NullabilityModelConverter`，springdoc 自动注册）：
+  - 原来 springdoc 生成的文档里所有属性都是可选的、都不能为 `null`，按这个生成的类型是 `userId?: string`，和实际不符。
+  - 现在 `com.cryptotrading` 下的类（枚举除外）和代码的空值约定（NullAway / JSpecify）一致：
+    - 所有属性都列进 `required`（Jackson 会输出 `null`，所以键总是存在）；
+    - 字段带 `@Nullable` 的属性允许 `null`：`type` 加上 `"null"`，有 `enum` 的话 `enum` 也加上 `null`，`$ref` 改成 `oneOf: [$ref, {type: null}]`。
+  - account 的文档因此变成了：`username: string | null`、`language: 'zh-CN' | 'en-US' | null`、`userId: string`（必有）。只在服务引入了 springdoc 时生效（common-web 对 springdoc 是 `compileOnly`）。计划里没有这一项，是为了让生成的类型可用才加的。
+- **类型生成**（`pnpm gen:api` → `web/scripts/gen-api.ts`，Node 直接运行 TypeScript）：
+  - 先从网关的 Swagger UI 配置（`/v3/api-docs/swagger-config`）读出服务列表，也就是 Nacos `gateway.yaml` 里的 `springdoc.swagger-ui.urls`，再用 openapi-typescript 逐个生成，每个服务一个命名空间（`account.components['schemas']['MeResponse']`，服务名里的 `-` 转成驼峰），最后用 Prettier 格式化，写入 `src/shared/api/types.ts`。新增服务不用改脚本。
+  - 网关地址默认 `http://localhost:8080`，可以用 `API_GATEWAY_URL` 覆盖。网关连不上时报一条说明怎么启动的错误，不覆盖已有文件。
+  - 生成结果是确定的：重复生成，文件哈希不变。生成的文件开头有 `eslint-disable`，因为 `@typescript-eslint/no-namespace` 不允许命名空间。
+  - `shared/api/me.ts` 改成从生成的类型取 `Me`、`Preferences`、`UpdatePreferencesRequest`、`Language` 等，原来手写的类型已删除；页面和测试不需要改动。
+  - **openapi-typescript 7.13.0 的 peerDependency 是 `typescript ^5.x`**，本项目是 6.0.3（见 P1-T05 的说明），pnpm 会提示 peer 不匹配。实测生成正常（它只用 TypeScript 的 AST 工厂函数）。openapi-typescript 支持 TS 6 之后，这条提示会消失。
+- **CI**（`.github/workflows/ci.yml`）：在 Gradle 之前加了 `actions/setup-node`（v7.1.0，固定到 commit SHA，`node-version: lts/*`），以及启用 pnpm 的步骤：`npm install --global corepack` 加 `corepack enable pnpm`，因为 Node 25 起不再自带 corepack。`actionlint` 通过。还没有在 GitHub 上实际跑过，推送后确认。
+- 验证：
+  - `./gradlew build` 通过。删掉 `web/node_modules`、`web/dist` 后从头运行，依次执行了 `pnpmInstall`（frozen）、`webFormatCheck`、`webTest`（49 个通过）、`webLint`、`webBuild`；再运行一次，`:web` 的任务全部是 UP-TO-DATE。
+  - `pnpm -C web gen:api`（account、gateway 用 `bootRun` 启动）：生成 `account` 命名空间，写入 `web/src/shared/api/types.ts`；再生成一次，文件不变。`git diff --stat web/src/shared/api/types.ts` 目前没有输出，因为文件是新加的、还没有提交（`git status` 显示为 `??`）。
+  - 前端改用生成的类型后，`vue-tsc`、ESLint、Prettier、49 个测试都通过。common-web 新增 `NullabilityModelConverterTest` 5 个测试，account、gateway 的集成测试仍然全部通过。
 
 ---
 

@@ -22,6 +22,9 @@ archunit = "1.5.1"
 # 3.2.0 is the latest release built against Boot 4.1.x (its parent is spring-boot-starter-parent
 # 4.1.2); 3.2.1 is built against Boot 4.2.0, so it waits for the P10 upgrade.
 springdoc = "3.2.0"
+# Source: https://plugins.gradle.org/plugin/com.github.node-gradle.node (checked 2026-11-30).
+# Runs the pnpm scripts of web/ from Gradle (P1-T06).
+node-gradle = "7.1.0"
 
 # ---- Code quality (P0-T08); checked 2026-11-24 ----
 # Source: https://plugins.gradle.org/plugin/com.diffplug.spotless
@@ -65,3 +68,4 @@ errorprone-gradle-plugin = { module = "net.ltgt.gradle:gradle-errorprone-plugin"
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
+node-gradle = { id = "com.github.node-gradle.node", version.ref = "node-gradle" }

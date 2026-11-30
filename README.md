@@ -65,7 +65,7 @@
    pnpm -C web dev
    ```
 
-   点"登录"跳到 Keycloak，可以自助注册，也可以用开发账号 `alice`。前端检查：`pnpm -C web test`、`pnpm -C web lint`、`pnpm -C web build`。
+   点"登录"跳到 Keycloak，可以自助注册，也可以用开发账号 `alice`。前端检查：`pnpm -C web test`、`pnpm -C web lint`、`pnpm -C web build`（`./gradlew build` 也会全部执行）。后端接口变化后，在服务运行时用 `pnpm -C web gen:api` 重新生成 `web/src/shared/api/types.ts`。
 
 8. 查看指标：
 

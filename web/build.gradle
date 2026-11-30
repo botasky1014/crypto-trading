@@ -1,0 +1,76 @@
+// The Vue frontend as a Gradle project (P1-T06): `./gradlew :web:build`, and so `./gradlew build`,
+// installs the dependencies, runs the tests, lint and format checks, and builds the bundle.
+//
+// Node.js and pnpm are NOT downloaded by Gradle: the build uses the `node` and `pnpm` on the PATH
+// (Node LTS from fnm, pnpm through corepack, pinned by `packageManager` in package.json; see
+// docs/setup/macos.md, which also explains why fnm must be initialized in ~/.zprofile).
+import com.github.gradle.node.pnpm.task.PnpmTask
+
+plugins {
+    id 'base'
+    alias(libs.plugins.node.gradle)
+}
+
+node {
+    download = false
+}
+
+// The plugin would otherwise `npm install` the latest pnpm into web/.gradle; use the corepack one.
+tasks.named('pnpmSetup') {
+    enabled = false
+}
+
+// Everything the pnpm scripts read, without the outputs of other tasks.
+def sources = fileTree(layout.projectDirectory) {
+    exclude 'node_modules/**', 'dist/**', 'build/**', 'coverage/**', 'build.gradle'
+}
+
+tasks.named('pnpmInstall') {
+    // Exactly the versions in pnpm-lock.yaml; fails instead of updating the lockfile.
+    args = ['--frozen-lockfile']
+}
+
+// A pnpm script that has no files as output; the stamp file makes it up to date when nothing changed.
+// (A closure, not a method, so that it sees `sources`.)
+def pnpmCheck = { String name, String description, List<String> script ->
+    def stamp = layout.buildDirectory.file("pnpm/${name}.stamp")
+    tasks.register(name, PnpmTask) {
+        group = 'verification'
+        it.description = description
+        dependsOn 'pnpmInstall'
+        args = script
+        inputs.files(sources).withPathSensitivity(PathSensitivity.RELATIVE)
+        outputs.file(stamp)
+        doLast {
+            stamp.get().asFile.text = 'ok\n'
+        }
+    }
+}
+
+def webTest = pnpmCheck('webTest', 'Runs the frontend unit tests (pnpm test).', ['run', 'test'])
+def webLint = pnpmCheck('webLint', 'Runs ESLint on the frontend (pnpm lint).', ['run', 'lint'])
+def webFormatCheck = pnpmCheck('webFormatCheck', 'Checks the frontend formatting (pnpm format:check).',
+        ['run', 'format:check'])
+
+def webBuild = tasks.register('webBuild', PnpmTask) {
+    group = 'build'
+    description = 'Type-checks and bundles the frontend into web/dist (pnpm build).'
+    dependsOn 'pnpmInstall'
+    args = ['run', 'build']
+    inputs.files(sources).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(layout.projectDirectory.dir('dist'))
+    // Tests first: a failing test should stop the build before the slower bundling.
+    mustRunAfter webTest
+}
+
+tasks.named('check') {
+    dependsOn webTest, webLint, webFormatCheck
+}
+
+tasks.named('assemble') {
+    dependsOn webBuild
+}
+
+tasks.named('clean') {
+    delete layout.projectDirectory.dir('dist')
+}
