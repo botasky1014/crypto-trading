@@ -1,0 +1,58 @@
+# account service, called directly on port 8081 (through the gateway from P1-T04).
+# Select the environment `dev` (http-client.env.json). The first request opens the Keycloak login
+# (public client `web`, authorization code + PKCE); log in as alice. The token is reused and
+# refreshed by the HTTP Client. Passwords are in .env.local, never in this directory.
+
+### Current user: creates the profile on the first call, returns the same profile afterwards.
+GET {{accountUrl}}/api/me
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json
+
+### Switch to English, dark theme; keep red for rising prices.
+PUT {{accountUrl}}/api/me/preferences
+Authorization: Bearer {{$auth.token("keycloak")}}
+Content-Type: application/json
+
+{
+  "language": "en-US",
+  "theme": "DARK",
+  "priceColor": "RED_UP"
+}
+
+### Back to "follow the browser / system" (null language and theme).
+PUT {{accountUrl}}/api/me/preferences
+Authorization: Bearer {{$auth.token("keycloak")}}
+Content-Type: application/json
+
+{
+  "language": null,
+  "theme": null,
+  "priceColor": "RED_UP"
+}
+
+### Invalid value: 400 Problem Details (code BAD_REQUEST).
+PUT {{accountUrl}}/api/me/preferences
+Authorization: Bearer {{$auth.token("keycloak")}}
+Content-Type: application/json
+
+{
+  "language": "fr-FR",
+  "priceColor": "RED_UP"
+}
+
+### Missing priceColor: 400 Problem Details (code VALIDATION_FAILED).
+PUT {{accountUrl}}/api/me/preferences
+Authorization: Bearer {{$auth.token("keycloak")}}
+Content-Type: application/json
+
+{
+  "theme": "LIGHT"
+}
+
+### Without a token: 401 Problem Details (code UNAUTHORIZED).
+GET {{accountUrl}}/api/me
+Accept: application/json
+
+### OpenAPI document (anonymous).
+GET {{accountUrl}}/v3/api-docs
+Accept: application/json

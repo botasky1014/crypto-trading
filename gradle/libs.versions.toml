@@ -18,6 +18,10 @@ mybatis-plus = "3.5.18.1"
 # Source: https://repo1.maven.org/maven2/com/tngtech/archunit/archunit/ (latest 1.5.x, released 2026-09-25)
 # Not managed by any imported BOM, so platform/ adds it as a constraint.
 archunit = "1.5.1"
+# Source: https://repo1.maven.org/maven2/org/springdoc/springdoc-openapi-bom/ (checked 2026-11-30).
+# 3.2.0 is the latest release built against Boot 4.1.x (its parent is spring-boot-starter-parent
+# 4.1.2); 3.2.1 is built against Boot 4.2.0, so it waits for the P10 upgrade.
+springdoc = "3.2.0"
 
 # ---- Code quality (P0-T08); checked 2026-11-24 ----
 # Source: https://plugins.gradle.org/plugin/com.diffplug.spotless
@@ -44,6 +48,7 @@ spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-depe
 spring-cloud-dependencies = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "spring-cloud" }
 spring-cloud-alibaba-dependencies = { module = "com.alibaba.cloud:spring-cloud-alibaba-dependencies", version.ref = "spring-cloud-alibaba" }
 mybatis-plus-bom = { module = "com.baomidou:mybatis-plus-bom", version.ref = "mybatis-plus" }
+springdoc-openapi-bom = { module = "org.springdoc:springdoc-openapi-bom", version.ref = "springdoc" }
 
 # Libraries without a BOM; versions are constrained in platform/
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }

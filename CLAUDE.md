@@ -51,7 +51,9 @@
 - Nacos 初始配置放在 `deploy/nacos/<命名空间>/<Data ID>`（分组 `DEFAULT_GROUP`），`scripts/dev.sh up core` 只发布 Nacos 中还不存在的配置，不覆盖已有修改。服务用 `spring.config.import: nacos:<服务名>.yaml`（命名空间 `dev`）。
 - Nacos 账号：服务一律用 `svc-dev`（配置只读、注册读写，密码 `NACOS_SERVICE_PASSWORD`）；只有 account 写配置时用 `config-admin`；管理员 `nacos` 不给服务用。账号由 `scripts/dev.sh up core` 创建。
 - Keycloak（`core`，http://localhost:8180）：realm 文件 `deploy/keycloak/realm-crypto-trading.json` 只在 realm 不存在时导入，文件里的密钥一律写成 `${ENV}` 占位符（值在 `.env.local`，经 Compose 传给容器）；控制台改了 realm 后用 `scripts/keycloak-export.sh` 导出回仓库。令牌 issuer 固定为 `http://localhost:8180/realms/crypto-trading`。
-- 动态刷新的配置用可变的 `@ConfigurationProperties` 类（不用 record）。不连 Nacos 的切片测试要关闭 `spring.cloud.nacos.config.enabled` / `discovery.enabled`，并设置 `spring.config.on-not-found=ignore`。
+- 动态刷新的配置用可变的 `@ConfigurationProperties` 类（不用 record）。不连 Nacos 的切片测试要关闭 `spring.cloud.nacos.config.enabled` / `discovery.enabled`，并设置 `spring.config.on-not-found=ignore`（放在测试资源 `no-nacos.properties`，用 `@TestPropertySource(locations = "classpath:no-nacos.properties")` 引用）。
+- API 文档：服务只引入 `springdoc-openapi-starter-webmvc-api`（`/v3/api-docs`，显式设置 `springdoc.api-docs.enabled: true`，`paths-to-match: /api/**`），在 `config/` 声明 Keycloak 授权码安全方案；Swagger UI 由 gateway 聚合。
+- `http/*.http` 调用需要登录的接口时用 `Authorization: Bearer {{$auth.token("keycloak")}}`（`http/http-client.env.json` 环境 `dev`，client `web` + PKCE）。
 
 ## 代码约定
 
@@ -70,6 +72,9 @@
 - 业务错误：各服务定义 `enum XxxErrorCode implements ErrorCode`，抛出 `BusinessException`，由 `common-web` 统一转成 Problem Details。
 - 安全：依赖 `common-web` 就自动成为 Resource Server（Keycloak JWT，默认规则见 design.md 8.2），用户 ID 一律取 `CurrentUser.get().id()`（JWT `sub`）。控制器测试用 `@WebMvcTest` + spring-security-test 的 `jwt()`（依赖 `spring-boot-starter-security-oauth2-resource-server-test`），切片里同样有安全规则和 Problem Details。
 - 数据访问：依赖 `common-mybatis`，实体继承 `BaseEntity`（审计字段自动填充 + `@Version`）；只用 wrapper 的更新不会自动填充。Mapper 测试用 `@MybatisPlusTest` + `@AutoConfigureTestDatabase(replace = NONE)` + Testcontainers PostgreSQL，放在 `integrationTest`（写法见 `docs/verification/compatibility.md`）。
+  - 数据源连自己的 schema：用户和 schema 同名，密码 `DB_PASSWORD_<服务>`，Hikari 写 `schema: <服务>`，Flyway `schemas` / `default-schema` 指向它且 `create-schemas: false`（集成测试里设为 `true`）。参照 `services/account`。
+  - 并发安全的"不存在就创建"用 `INSERT ... ON CONFLICT DO NOTHING`（实体作唯一参数的 `@Insert` 方法也会自动填充），不要用"INSERT + 捕获主键冲突"（PostgreSQL 中会让事务作废）。要能写回 `NULL` 的字段加 `@TableField(updateStrategy = FieldStrategy.ALWAYS)`。
+  - `integrationTest` 套件看不到服务的 `implementation` 依赖，测试代码直接用到的库（common-web、webmvc 等）要在 `integrationTestImplementation` 里再列一次。
 - **多语言与代码语言**（design.md 12.4）：
   - 前端所有页面必须支持中英文切换，文案全部走 vue-i18n，不硬编码。
   - 代码里只能用英文，不能出现任何中文：注释、日志、异常信息、配置、脚本、SQL、测试名和测试数据都算代码。唯一例外是 `web/src/locales/zh-CN.*` 语言包；Markdown 文档不算代码，继续用中文。

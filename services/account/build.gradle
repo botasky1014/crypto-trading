@@ -1,0 +1,42 @@
+// account service (design.md 3.3): user profile and preferences; from P4 also first-login
+// provisioning, from P6 the self-service reset and the admin config API.
+plugins {
+    id 'crypto-trading.spring-service'
+}
+
+dependencies {
+    implementation project(':libs:common-web')
+    implementation project(':libs:common-mybatis')
+    implementation project(':libs:common-observability')
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    implementation 'com.alibaba.cloud:spring-cloud-starter-alibaba-nacos-discovery'
+    implementation 'com.alibaba.cloud:spring-cloud-starter-alibaba-nacos-config'
+    // OpenAPI document only (/v3/api-docs); Swagger UI is served by the gateway, which
+    // aggregates the documents of every service (P1-T04).
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-api'
+    implementation 'org.mapstruct:mapstruct'
+    runtimeOnly 'org.postgresql:postgresql'
+    runtimeOnly 'org.flywaydb:flyway-database-postgresql'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
+
+    // Mapper slices (@MybatisPlusTest) and full-stack tests against PostgreSQL in a container.
+    // The suite only sees the service's own classes; the libraries it compiles against are listed again.
+    integrationTestImplementation project(':libs:common-web')
+    integrationTestImplementation project(':libs:common-mybatis')
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'
+    integrationTestImplementation 'com.baomidou:mybatis-plus-spring-boot4-starter-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    integrationTestImplementation 'org.testcontainers:testcontainers-postgresql'
+}
+
+tasks.named('compileJava', JavaCompile).configure {
+    // Every target property of a MapStruct mapper must be mapped explicitly.
+    options.compilerArgs.add('-Amapstruct.unmappedTargetPolicy=ERROR')
+}

@@ -100,3 +100,24 @@ class XxxMapperTest {
 - **`AuthenticationEntryPoint` / `AccessDeniedHandler` 会抛 `ServletException`。** 委托给 `BearerTokenAuthenticationEntryPoint` 的实现需要声明这个异常。
 - Boot 4 的 starter 名称：运行时用 `spring-boot-starter-security-oauth2-resource-server`，测试用 `spring-boot-starter-security-oauth2-resource-server-test`（里面带 spring-security-test，提供 `jwt()`、`@WithMockUser`）。`@WebMvcTest` 会导入 `OAuth2ResourceServerAutoConfiguration`。
 - 用真实 Keycloak 26.8.2 的令牌测过（`hello`，`issuer-uri` 取默认值）：签名校验、issuer 校验、角色映射都正常，启动日志里没有 WARN（也没有 "generated security password"）。
+
+## P1-T03：springdoc-openapi 与 Boot 4.1（2026-11-30）
+
+**结论：springdoc-openapi 3.2.0 在 Boot 4.1.3 上可用。** account 的 `/v3/api-docs` 正常生成（OpenAPI 3.1），包含 `/api/me`、`/api/me/preferences` 和 OAuth2 授权码安全方案；启动日志没有 WARN。
+
+| 版本 | 构建所用的 Boot（pom 的 parent） | 结论 |
+| --- | --- | --- |
+| 3.1.1 | 4.1.0 | 可用，但不是 4.1 线的最新版 |
+| **3.2.0** | 4.1.2 | **选用** |
+| 3.2.1（目前最新） | 4.2.0 | 以 Boot 4.2 为目标，留给 P10 |
+
+- 用 `springdoc-openapi-bom` 导入 `platform/`，子项目不写版本。
+- 业务服务只引入 `springdoc-openapi-starter-webmvc-api`（只有 `/v3/api-docs`，没有 Swagger UI）；Swagger UI 由 gateway 聚合（P1-T04）。
+- **启动 WARN：** 没有显式设置 `springdoc.api-docs.enabled` 时，springdoc 启动会打印 `SpringDoc /v3/api-docs endpoint is enabled by default. To disable it in production...`。本项目的 `/v3/api-docs` 需要开着（gateway 聚合，design.md 8.2 允许匿名访问），所以在配置里显式写 `springdoc.api-docs.enabled: true`，WARN 就没有了。
+- **Jackson 2 和 3 并存。** springdoc 3.2.0 依赖 swagger-core-jakarta 2.2.55，后者内部用 Jackson 2（`com.fasterxml.jackson.core:jackson-databind`，由 Boot BOM 统一到 2.21.8）生成 OpenAPI 文档；服务自己的接口仍由 Boot 的 Jackson 3（`tools.jackson.core:jackson-databind` 3.1.8）序列化。两者包名不同，互不影响。注解包 `com.fasterxml.jackson.annotation` 两个版本共用（`@JsonValue` 等照常生效）。
+
+### MyBatis-Plus：自定义 INSERT 也会自动填充
+
+`@Insert("INSERT ... ON CONFLICT (user_id) DO NOTHING") int insertIfAbsent(UserProfile profile)` 这样的自定义方法，只要实体是唯一参数（不加 `@Param`），MyBatis-Plus 同样会调用 `MetaObjectHandler.insertFill`，审计字段和 `version` 都会被填好（`AccountMapperTest` 验证）。所以"并发安全的首次创建"可以用 `ON CONFLICT DO NOTHING` 实现，不用"普通 INSERT + 捕获主键冲突"——后者在 PostgreSQL 里会让整个事务作废。
+
+字段的 `null` 值默认不会被 `updateById` 写入（`FieldStrategy.NOT_NULL`）。需要能改回 `NULL` 的字段要加 `@TableField(updateStrategy = FieldStrategy.ALWAYS)`。

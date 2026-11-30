@@ -103,3 +103,15 @@ hello 的 JVM：堆已用 81 MiB、已提交 249 MiB（SerialGC 的初始堆按�
 - Keycloak 进程有 53 个线程。启动后几分钟内 anon 还在上涨（475 → 537 MiB），之后稳定；在估算之内，但余量不大（约 80 MiB）。P1 后续任务有 gateway、account 一起运行时再复测。
 - PostgreSQL 因为有了 Keycloak 的表和连接，anon 从 16 MiB 升到 31 MiB。
 - 不需要调整 design.md 10.1。
+
+## P1-T03：account 服务（2026-11-30）
+
+`scripts/dev.sh up core obs`，account 用 `bootRun` 在宿主机运行（`-Xmx256m -XX:+UseSerialGC`，虚拟线程），连接 PostgreSQL、Nacos，接收真实 Keycloak 令牌。启动后先发 20 个并发首次请求、再发 500 次 `GET /api/me` 预热，然后读取。
+
+| 组件 | 读数 | design.md 10.1 估算 | 差异 |
+| --- | --- | --- | --- |
+| account（宿主机进程） | RSS 304 MiB（堆已用 93 MiB / 已提交 248 MiB，非堆 108 MiB，线程 121 个） | 每个服务约 0.4 GB | −26% |
+
+- 比 P0-T10 的 hello（RSS 234 MiB）多约 70 MiB：多了 MyBatis-Plus、Flyway、Hikari 连接池（最多 10 个连接）、springdoc 和 MapStruct 生成的类，非堆从 65 MiB 涨到 108 MiB。
+- 堆已提交 248 MiB，原因和 hello 一样：SerialGC 在 16GB 机器上的初始堆约 256 MiB，一启动就提交到上限。实际只用了 93 MiB。
+- 不需要调整 design.md 10.1。容器的内存本次没有重新记录（和 P1-T01 相同的组合，没有变化）。

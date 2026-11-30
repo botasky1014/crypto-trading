@@ -19,6 +19,7 @@ dependencies {
     api platform(libs.spring.cloud.dependencies)
     api platform(libs.spring.cloud.alibaba.dependencies)
     api platform(libs.mybatis.plus.bom)
+    api platform(libs.springdoc.openapi.bom)
 
     // Libraries that no imported BOM manages.
     constraints {

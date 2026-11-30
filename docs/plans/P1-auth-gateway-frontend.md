@@ -170,12 +170,49 @@
 4. Grafana"服务实例"大盘中出现 account。
 
 **Checklist：**
-- [ ] 目录结构符合 design.md 11.1
-- [ ] 首次访问幂等创建（并发测试通过）
-- [ ] 默认涨跌颜色为红涨绿跌
-- [ ] 401 / 400 返回 Problem Details
-- [ ] ArchUnit 通过
-- [ ] Grafana 可见
+- [x] 目录结构符合 design.md 11.1
+- [x] 首次访问幂等创建（并发测试通过）
+- [x] 默认涨跌颜色为红涨绿跌
+- [x] 401 / 400 返回 Problem Details
+- [x] ArchUnit 通过
+- [x] Grafana 可见
+
+**说明（2026-11-30 完成时）：**
+- **目录。** `services/account`，根包 `com.cryptotrading.account`：`controller/`（`MeController`）、`service/` + `service/impl/`（`ProfileService`）、`model/{entity,dto,enums}`、`mapper/`、`converter/`（MapStruct `ProfileConverter`）、`config/`（`OpenApiConfig`）。`exception/` 没有建：本任务只用到 common-core 的通用错误码（`CONFLICT` 等），按"用不到的目录不建"处理，P4 有了 `AccountErrorCode` 再建。
+- **表结构**（Flyway `V1__user_profile_and_preference.sql`，schema `account`）：
+  - `user_profile`：`user_id`（Keycloak `sub`，主键，`VARCHAR(64)`）、`username`、`email`、`status`（`ACTIVE` / `RESETTING`，`RESETTING` 留给 P6）、四个审计字段和 `version`。
+  - `user_preference`：`user_id`（主键，外键指向 `user_profile`）、`language`（`zh-CN` / `en-US`）、`theme`（`LIGHT` / `DARK`）、`price_color`（`RED_UP` / `GREEN_UP`，默认 `RED_UP`）、审计字段和 `version`。取值都有 CHECK 约束。
+  - **用户决定（2026-11-30）：`language`、`theme` 在用户第一次修改之前为 `NULL`**，表示"还没选过"，前端继续跟随浏览器语言 / 系统主题；这样中文浏览器的用户第一次登录后不会被切成英文。已写进 design.md 12.2 / 12.4。
+  - **用户决定（2026-11-30）：用户名、邮箱跟随令牌更新。** `GET /api/me` 发现令牌里的 `preferred_username` / `email` 和库里不同（用户在 Keycloak 个人账户页改过）时更新档案，只在有变化时写库；令牌里没有的声明（例如没申请 `email` scope）保留原值。
+- **幂等创建。** `GET /api/me` 先按 `sub` 查档案，不存在时执行 `INSERT ... ON CONFLICT (user_id) DO NOTHING`（`UserProfileMapper.insertIfAbsent`），然后重新查询；偏好表同样处理。并发的首次请求在主键上排队，只有一个真正插入，其他的返回 0 行、不报错。没有用"普通 INSERT + 捕获主键冲突"，因为 PostgreSQL 里语句失败会让整个事务作废，之后的查询也执行不了。自定义的 `@Insert` 方法同样会被 common-mybatis 自动填充审计字段（实体作为唯一参数时，MyBatis-Plus 照常调用 `insertFill`），集成测试验证过。只有真正插入的那个请求会走到 `// P4: provision funds` 注释处。
+- **接口：**
+  - `GET /api/me` 返回 `userId`、`username`、`email`、`status`、`createdAt`、`preferences{language, theme, priceColor}`。
+  - `PUT /api/me/preferences` 是整体替换：`priceColor` 必填（缺少时 400 `VALIDATION_FAILED`，带 `errors[{field, code}]`）；`language`、`theme` 可以为 `null`（恢复"跟随浏览器 / 系统"）。未知的枚举值（例如 `fr-FR`，或者把 `en-US` 写成枚举名 `EN_US`）返回 400 `BAD_REQUEST`。返回修改后的偏好。用户第一次请求就是 PUT 时，先创建档案再修改。两个修改并发、乐观锁冲突时返回 409 `CONFLICT`。标注了 `// AUDIT: PROFILE_UPDATE`。
+  - 语言在 JSON 和数据库里都用 BCP 47 标签（`zh-CN`、`en-US`），和前端语言包文件名一致（`Language` 枚举的 `@JsonValue` / `@EnumValue`）。
+- **springdoc**：只引入 `springdoc-openapi-starter-webmvc-api`（只有 `/v3/api-docs`，匿名可访问），Swagger UI 由 P1-T04 的 gateway 聚合提供。文档只包含 `/api/**`，声明了 OAuth2 授权码安全方案 `keycloak`（授权、令牌地址取自 `issuer-uri`）。OpenAPI 3 没有描述 PKCE 的字段，PKCE 由 Swagger UI 那边打开（P1-T04）。版本 3.2.0：这是最后一个基于 Boot 4.1.x 构建的版本，3.2.1 基于 Boot 4.2.0，留到 P10。`springdoc.api-docs.enabled` 显式写成 `true`，不写的话 springdoc 启动时会打一条"生产环境请关闭"的 WARN。
+- **配置。** 端口 8081；数据源 `jdbc:postgresql://localhost:5432/crypto`，用户 `account`，密码 `DB_PASSWORD_ACCOUNT`（`.env.local`，P2 起由 Vault 提供）；Hikari `schema: account`（服务角色的 `search_path` 本来就是 `account`，显式写出来是为了测试容器里的超级用户也能找到表）；Flyway 不建 schema（schema 由 PostgreSQL 初始化脚本创建，属于 `account` 角色）。Nacos 初始配置 `deploy/nacos/dev/account.yaml` 目前是空的 `account: {}`，重置间隔等配置在 P6 加入；文件必须存在，因为服务用 `spring.config.import: nacos:account.yaml` 必选导入。
+- **测试：**
+  - 单元测试 18 个：
+    - `MeControllerTest` 9 个（`@WebMvcTest` + `jwt()`）：用户 ID 取自令牌、401 / 400 的 Problem Details、语言标签解析、`null` 值；
+    - `ProfileServiceImplTest` 8 个：首次创建、并发时输给另一个请求、老用户只读不写、用户名和邮箱同步、偏好整体替换、乐观锁冲突；
+    - ArchUnit 1 个。
+  - 集成测试 7 个（Testcontainers PostgreSQL，镜像和 Compose 相同）：
+    - `AccountMapperTest` 4 个（`@MybatisPlusTest`）：`insertIfAbsent` 只插入一次并填充审计字段、默认偏好、语言按标签存储并能改回 `NULL`、外键；
+    - `FirstVisitIntegrationTest` 3 个（`@SpringBootTest` 随机端口，真实 HTTP 和安全过滤器链，只把 `JwtDecoder` 换成 mock）：**16 个并发的首次 `GET /api/me` 全部返回 200、`createdAt` 相同，库里只有 1 条档案和 1 条偏好**；偏好修改后再查询能看到；不带令牌返回 401。
+  - 不连 Nacos 的测试用 `classpath:no-nacos.properties`（`@TestPropertySource`），内容就是 CLAUDE.md 里那三个属性；集成测试的版本还多一个 `spring.flyway.create-schemas=true`。
+  - `integrationTest` 套件只能看到服务自己的类，看不到服务的 `implementation` 依赖，所以 `build.gradle` 里给它重新列了 common-web、common-mybatis、webmvc。
+- **其他产出：** `.run/account.run.xml`；`http/account.http` 和 `http/http-client.env.json`（环境 `dev`，OAuth2 配置 `keycloak`：client `web`、授权码 + PKCE、回调 `http://localhost:12345/http-client/callback`，请求里用 `{{$auth.token("keycloak")}}`；文件里只有地址和 client ID，没有密码）；Prometheus 目标加入 `host.docker.internal:8081`。
+- 顺带修正：`ProblemDetailsExceptionHandler` 有一行没用到的 `import org.springframework.core.Ordered`（P1-T02 留下的），`spotlessApply` 把它删了。
+- 验证：
+  - `./gradlew :services:account:build :services:account:integrationTest` 通过（单元 18 个、集成 7 个），`./gradlew build` 通过。
+  - `scripts/dev.sh up core obs` 后 `./gradlew :services:account:bootRun`：Flyway 执行了 V1，服务注册到 Nacos，`Started AccountApplication in 1.81 seconds`，启动日志里没有 WARN / ERROR。
+  - 第 1、2 步用的是真实的 Keycloak 令牌：用 curl 走 `web` client 的登录表单（授权码 + PKCE），和 IntelliJ HTTP Client 的流程相同；IntelliJ 本身没有手动点过。
+    1. alice 第一次 `GET /api/me` 返回档案（`status: ACTIVE`，`language` / `theme` 为 `null`，`priceColor: RED_UP`）；再请求一次，返回同一档案（`createdAt` 相同）。
+    2. `PUT /api/me/preferences` 改成 `en-US` + `DARK`，再 `GET /api/me` 能看到变化。验证完已改回 `null`。
+    3. 不带令牌：`401`，`Content-Type: application/problem+json`，`code: UNAUTHORIZED`，带 `traceId`。另外：`fr-FR` 返回 400 `BAD_REQUEST`；缺少 `priceColor` 返回 400 `VALIDATION_FAILED`。
+    4. Prometheus 目标 `host.docker.internal:8081` 为 `up`；Grafana "Service Instances" 大盘的 `application` 下拉框里有 `account`（经 Grafana 数据源接口查询），"Instances up" 为 1。
+  - 另外用 admin 的令牌同时发了 20 个首次 `GET /api/me`：全部 200，库里只有 1 条档案，`created_by` 是 admin 的 `sub`，日志里 `Created profile` 只出现一次。
+- 内存：account 预热（500 次请求）后 RSS 304 MiB，比估算的每个服务 0.4 GB 低约 26%，见 `docs/verification/memory.md`。
 
 ---
 

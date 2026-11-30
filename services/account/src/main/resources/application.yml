@@ -1,0 +1,53 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: account
+  threads:
+    virtual:
+      enabled: true
+  config:
+    # Required import: startup fails if Nacos or the config is missing.
+    import: nacos:account.yaml
+  cloud:
+    nacos:
+      # Namespace `dev` = Docker Compose environment (design.md 5.10). The initial account.yaml
+      # (deploy/nacos/dev/) is published by `scripts/dev.sh up core`.
+      # Account svc-dev (read config, register); bootRun reads the password from .env.local.
+      config:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: dev
+        username: ${NACOS_USERNAME:svc-dev}
+        password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
+        file-extension: yaml
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: dev
+        username: ${NACOS_USERNAME:svc-dev}
+        password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
+  # Own schema and login role `account` (design.md 6.1; created by deploy/compose/postgres/init).
+  # The role's search_path is `account`. The password comes from .env.local (Vault from P2 on).
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:crypto}
+    username: ${DB_USERNAME:account}
+    password: ${DB_PASSWORD_ACCOUNT:}
+    hikari:
+      # Explicit, so the unqualified table names also resolve for a role without that search_path
+      # (e.g. the superuser of a test container).
+      schema: account
+      maximum-pool-size: 10
+  flyway:
+    # The schema already exists (owned by the role), so Flyway must not try to create it.
+    schemas: account
+    default-schema: account
+    create-schemas: false
+
+springdoc:
+  api-docs:
+    # Explicitly on: the gateway aggregates it for Swagger UI (P1-T04), and it is anonymous by
+    # design (design.md 8.2). Leaving it unset makes springdoc warn at startup.
+    enabled: true
+    path: /v3/api-docs
+  # Only the public API; /actuator and /internal are left out of the document.
+  paths-to-match: /api/**

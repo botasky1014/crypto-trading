@@ -1,0 +1,7 @@
+# Initial config of the account service (design.md 5.10). Published to namespace `dev`, group
+# DEFAULT_GROUP by `scripts/dev.sh up core` only when it does not exist yet; later edits are made in
+# Nacos and are never overwritten by this file.
+#
+# No settings yet: the reset interval (24 hours) is added with the self-service reset in P6.
+# The file must exist because the service imports it (`spring.config.import: nacos:account.yaml`).
+account: {}
