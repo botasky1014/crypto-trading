@@ -1,0 +1,8 @@
+# Middleware addresses shared by every service (design.md 5.10). Not refreshed at runtime:
+# services read them at startup. Secrets (passwords) are never here (.env.local / Vault).
+# Published to namespace `dev` by `scripts/dev.sh up core` only when it does not exist yet.
+spring:
+  data:
+    redis:
+      host: localhost
+      port: 6379

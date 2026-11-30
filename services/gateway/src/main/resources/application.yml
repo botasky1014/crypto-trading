@@ -1,0 +1,57 @@
+server:
+  port: 8080
+  # The gateway is the edge: it never trusts Forwarded / X-Forwarded-* headers for its own request
+  # (overrides the `native` default of common-web, which is meant for services behind the gateway).
+  forward-headers-strategy: none
+
+spring:
+  application:
+    name: gateway
+  config:
+    # Required imports: startup fails if Nacos or a config is missing. common.yaml has the
+    # middleware addresses (design.md 5.10), gateway.yaml the routes and limits.
+    import:
+      - nacos:common.yaml
+      - nacos:gateway.yaml
+  cloud:
+    nacos:
+      # Namespace `dev`, account svc-dev (read config, register); see services/account.
+      config:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: dev
+        username: ${NACOS_USERNAME:svc-dev}
+        password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
+        file-extension: yaml
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: dev
+        username: ${NACOS_USERNAME:svc-dev}
+        password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
+  data:
+    redis:
+      # Host and port come from common.yaml; the password is a secret (.env.local, Vault from P2).
+      password: ${REDIS_PASSWORD:}
+
+springdoc:
+  api-docs:
+    # The gateway has no API of its own; this only keeps springdoc from warning at startup.
+    enabled: true
+  # Serve Swagger UI under /swagger-ui/ (WebFlux default: /webjars/swagger-ui/), so its OAuth2
+  # redirect page matches the redirect URI of Keycloak client `web` (http://localhost:8080/swagger-ui/*).
+  webjars:
+    prefix:
+  swagger-ui:
+    # Explicitly on (otherwise springdoc warns at startup): Swagger UI is part of P1 (design.md 14).
+    enabled: true
+    # The documents of the services (springdoc.swagger-ui.urls) are listed in Nacos gateway.yaml.
+    oauth:
+      client-id: web
+      use-pkce-with-authorization-code-grant: true
+      scopes: openid profile email
+
+logging:
+  level:
+    # Spring Cloud Gateway 5.0.5 declares `@Valid List<...>` on its route properties (routes,
+    # predicates, filters); Hibernate Validator 9 logs a deprecation WARN for each at startup.
+    # Nothing to fix on our side; remove when the gateway library moves the annotation.
+    org.hibernate.validator.internal.metadata.aggregated.CascadingMetaDataBuilder: error

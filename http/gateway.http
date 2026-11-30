@@ -1,0 +1,35 @@
+# Through the gateway (port 8080), as the browser does. Select the environment `dev`
+# (http-client.env.json); the first request opens the Keycloak login (log in as alice).
+
+### Without a token: 401 Problem Details (code UNAUTHORIZED).
+GET {{gatewayUrl}}/api/me
+Accept: application/json
+
+### With a token: routed to account (lb://account via Nacos), Authorization forwarded unchanged.
+GET {{gatewayUrl}}/api/me
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json
+
+### Rate limit (per user, 20 per second, bursts of 40; Nacos gateway.yaml): send this request
+# quickly, 100 times in a row (e.g. keep Run pressed, or the curl loop below). After about 40
+# requests the gateway answers 429 Problem Details (code TOO_MANY_REQUESTS); other users are not
+# affected. Each response has the header X-RateLimit-Remaining.
+#   for i in $(seq 100); do curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" \
+#     localhost:8080/api/me; done | sort | uniq -c
+GET {{gatewayUrl}}/api/me
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json
+
+### /internal/** is never routed: 404 Problem Details (code NOT_FOUND).
+GET {{gatewayUrl}}/internal/accounts/x/provision
+Authorization: Bearer {{$auth.token("keycloak")}}
+
+### CORS preflight from the frontend (http://localhost:5173): 200 with Access-Control-Allow-Origin.
+OPTIONS {{gatewayUrl}}/api/me/preferences
+Origin: http://localhost:5173
+Access-Control-Request-Method: PUT
+Access-Control-Request-Headers: authorization,content-type
+
+### OpenAPI document of account, as listed in Swagger UI (http://localhost:8080/swagger-ui.html).
+GET {{gatewayUrl}}/api-docs/account
+Accept: application/json

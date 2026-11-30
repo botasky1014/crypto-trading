@@ -700,7 +700,7 @@ sequenceDiagram
 | `md:last:{symbol}` | Hash | 最新价、24h 涨跌 | 无 |
 | `md:book:{symbol}:bids` / `:asks` | ZSet | 订单簿前 N 档 | 无 |
 | `md:bars:last-ts:{symbol}` | String | 最后一根 K 线时间 | 无 |
-| `gw:rl:{userId}` | 令牌桶 | 网关按用户限流 | 自动 |
+| `gw:rl:{userId}` | 令牌桶（`:tokens`、`:timestamp` 两个 String） | 网关按用户限流，所有路由共用一个桶 | 自动 |
 | `alpaca:rl:global` | Hash | Alpaca 全局令牌桶 | 自动 |
 | `alpaca:rl:user:{userId}` | Hash | Alpaca 用户配额桶 | 自动 |
 | `risk:cnt:{userId}:{minute}` | String | 下单频率计数 | 2 分钟 |

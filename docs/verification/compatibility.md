@@ -121,3 +121,23 @@ class XxxMapperTest {
 `@Insert("INSERT ... ON CONFLICT (user_id) DO NOTHING") int insertIfAbsent(UserProfile profile)` 这样的自定义方法，只要实体是唯一参数（不加 `@Param`），MyBatis-Plus 同样会调用 `MetaObjectHandler.insertFill`，审计字段和 `version` 都会被填好（`AccountMapperTest` 验证）。所以"并发安全的首次创建"可以用 `ON CONFLICT DO NOTHING` 实现，不用"普通 INSERT + 捕获主键冲突"——后者在 PostgreSQL 里会让整个事务作废。
 
 字段的 `null` 值默认不会被 `updateById` 写入（`FieldStrategy.NOT_NULL`）。需要能改回 `NULL` 的字段要加 `@TableField(updateStrategy = FieldStrategy.ALWAYS)`。
+
+## P1-T04：Spring Cloud Gateway Server WebFlux 5.0.5（2026-11-30）
+
+**结论：Spring Cloud Gateway 5.0.5（Spring Cloud 2025.1.5）、springdoc webflux-ui 3.2.0、Spring Cloud LoadBalancer 加 Nacos 服务发现，在 Boot 4.1.3 上可用。** gateway 启动没有 WARN / ERROR（处理方式见下面），`lb://account` 通过 Nacos 找到实例，动态刷新正常。
+
+需要注意的地方（都已经在 gateway 里处理）：
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| 下游收不到 `X-Forwarded-For` | Spring Cloud Gateway 5 只有在设置了 `spring.cloud.gateway.server.webflux.trusted-proxies` 时才添加 `X-Forwarded-*`；来源地址不在信任范围内时，还会删掉请求里已有的这些头 | 在 Nacos `gateway.yaml` 中设为回环地址加私有网段 |
+| 限流的桶是"每个用户、每条路由"一个 | 自带的 `RedisRateLimiter` 的键是 `request_rate_limiter.{<路由 ID>.<键>}.tokens` / `.timestamp` | 写了 `UserRateLimiter`，复用同一个 Lua 脚本（bean `redisRequestRateLimiterScript`，参数依次是速率、容量、空字符串（表示用 Redis 的 `TIME`）、请求令牌数），键是 `gw:rl:{<sub>}:*` |
+| 429 和 401 没有响应体 | `RequestRateLimiter` 和 Spring Security 都只设状态码，然后调用 `setComplete()` | 在最前面加一个 WebFilter，用响应装饰器补上 Problem Details |
+| Swagger UI 的 OAuth2 回调地址不匹配 | springdoc 在 WebFlux 下把 Swagger UI 放在 `/webjars/swagger-ui/` | `springdoc.webjars.prefix` 设为空，Swagger UI 改到 `/swagger-ui/` |
+| 启动时 ERROR `Unable to load io.netty.resolver.dns.macos.MacOSDnsServerAddressStreamProvider` | macOS 上缺少 Netty 的原生 DNS 解析库 | 只在 Mac 上构建时加 `io.netty:netty-resolver-dns-native-macos::osx-<架构>` |
+| 启动时 3 条 WARN `HV000271: Using @Valid on a container (java.util.List) is deprecated`（routes / predicates / filters） | Hibernate Validator 9 对 Spring Cloud Gateway 自己的 `GatewayProperties` / `RouteDefinition` 的写法提示弃用 | 是库内部的写法，只把 `CascadingMetaDataBuilder` 这一个 logger 调到 ERROR；Spring Cloud Gateway 改掉之后删除这项设置（P10 时检查） |
+| 用普通 `JsonMapper` 序列化 `ProblemDetail` 时，`code`、`traceId` 没有被展开到顶层 | 展开靠的是 `ProblemDetailJacksonMixin`，Boot 的 `JsonMapper` 里已经注册了（`JacksonAutoConfiguration.JsonProblemDetailsConfiguration`，条件只有 classpath 上有 `ProblemDetail`） | 生产代码注入 Boot 的 `JsonMapper`；单元测试自己 new 的 mapper 要手动加这个 mixin |
+
+- 属性前缀是 `spring.cloud.gateway.server.webflux.*`（4.x 的 `spring.cloud.gateway.*` 已改名）。starter 是 `spring-cloud-starter-gateway-server-webflux`。
+- 同时引入 `caffeine`，LoadBalancer 用它缓存实例列表；不引入的话启动时有 WARN。
+- 自定义 `RateLimiter` 和 `KeyResolver` 的 bean 要标 `@Primary`：`RedisRateLimiter` 是条件 bean，不会因为有了别的 `RateLimiter` 就不创建，`RequestRateLimiter` 过滤器工厂需要唯一的默认值。

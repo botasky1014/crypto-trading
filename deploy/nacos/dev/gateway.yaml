@@ -1,0 +1,45 @@
+# Routes and limits of the gateway (P1-T04). Published to namespace `dev` by `scripts/dev.sh up core`
+# only when it does not exist yet; later edits are made in Nacos and are never overwritten.
+# Routes, rate limits and CORS origins are refreshed without a restart; trusted-proxies is read at
+# startup.
+#
+# Adding a service = one API route (with RequestRateLimiter), one docs route, one Swagger UI entry.
+# /internal/** is never routed (design.md 7.2).
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          # Remote addresses whose X-Forwarded-* headers are trusted and extended. Without this
+          # property the gateway sends no X-Forwarded-For at all. Locally the browser connects from
+          # loopback; private ranges cover Docker and, from P9, the Envoy pods.
+          trusted-proxies: 127\.0\.0\.1|0:0:0:0:0:0:0:1|10\..*|172\.(1[6-9]|2[0-9]|3[01])\..*|192\.168\..*
+          routes:
+            - id: account
+              uri: lb://account
+              predicates:
+                - Path=/api/me/**
+              filters:
+                - RequestRateLimiter
+            # OpenAPI document of account for Swagger UI (anonymous, not rate limited).
+            - id: account-api-docs
+              uri: lb://account
+              predicates:
+                - Path=/api-docs/account
+              filters:
+                - SetPath=/v3/api-docs
+
+springdoc:
+  swagger-ui:
+    urls:
+      - name: account
+        url: /api-docs/account
+
+gateway:
+  # Per user (JWT sub), across all routes: design.md 6.3 gw:rl:{userId}.
+  rate-limit:
+    replenish-rate: 20
+    burst-capacity: 40
+  cors:
+    allowed-origins:
+      - http://localhost:5173

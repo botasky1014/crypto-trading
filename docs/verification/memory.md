@@ -115,3 +115,16 @@ hello 的 JVM：堆已用 81 MiB、已提交 249 MiB（SerialGC 的初始堆按�
 - 比 P0-T10 的 hello（RSS 234 MiB）多约 70 MiB：多了 MyBatis-Plus、Flyway、Hikari 连接池（最多 10 个连接）、springdoc 和 MapStruct 生成的类，非堆从 65 MiB 涨到 108 MiB。
 - 堆已提交 248 MiB，原因和 hello 一样：SerialGC 在 16GB 机器上的初始堆约 256 MiB，一启动就提交到上限。实际只用了 93 MiB。
 - 不需要调整 design.md 10.1。容器的内存本次没有重新记录（和 P1-T01 相同的组合，没有变化）。
+
+## P1-T04：gateway（2026-11-30）
+
+`scripts/dev.sh up core obs`，gateway 和 account 都用 `bootRun` 在宿主机运行（`-Xmx256m -XX:+UseSerialGC`）。经网关发 100 次连续请求（触发限流）、再以约每秒 15 次的速度发 300 次之后读取。
+
+| 组件 | 读数 | design.md 10.1 估算 | 差异 |
+| --- | --- | --- | --- |
+| gateway（宿主机进程，WebFlux / Netty） | RSS 232 MiB（堆已用 62 MiB / 已提交 248 MiB，非堆 112 MiB，线程 121 个） | 每个服务约 0.4 GB | −43% |
+| account（同时运行，刚重启过） | RSS 215 MiB | 每个服务约 0.4 GB | −46% |
+
+- gateway 的非堆（112 MiB）和 account 差不多：Spring Cloud Gateway、Reactor Netty、Lettuce、springdoc 的类加起来和 account 的 MyBatis-Plus、Flyway、Tomcat 相当。
+- account 这次比 P1-T03 的 304 MiB 低，因为刚重启、只经网关处理了几百个请求；P1-T03 的读数是更多预热之后的。两次读数都在估算以内。
+- 不需要调整 design.md 10.1。

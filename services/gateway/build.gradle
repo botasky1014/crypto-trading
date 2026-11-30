@@ -1,0 +1,42 @@
+// gateway service (design.md 3.3, 8.2): entry point for every browser request. Checks the Keycloak
+// JWT, limits requests per user (Redis), routes to the services found in Nacos and forwards the
+// Authorization header unchanged; serves Swagger UI over the OpenAPI documents of all services.
+plugins {
+    id 'crypto-trading.spring-service'
+}
+
+dependencies {
+    // Jackson conventions, error codes, Resource Server starter and the issuer default. Its servlet
+    // parts (Problem Details advice, security chain) stay off in this reactive application.
+    implementation project(':libs:common-web')
+    implementation project(':libs:common-observability')
+    implementation 'org.springframework.cloud:spring-cloud-starter-gateway-server-webflux'
+    implementation 'org.springframework.cloud:spring-cloud-starter-loadbalancer'
+    // Cache for the LoadBalancer's service instance lists (without it, a WARN at startup).
+    implementation 'com.github.ben-manes.caffeine:caffeine'
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis-reactive'
+    implementation 'com.alibaba.cloud:spring-cloud-starter-alibaba-nacos-discovery'
+    implementation 'com.alibaba.cloud:spring-cloud-starter-alibaba-nacos-config'
+    implementation 'org.springdoc:springdoc-openapi-starter-webflux-ui'
+    // Netty's DNS resolver needs a native library on macOS, otherwise it logs an ERROR at startup
+    // and falls back to the system defaults. Only added when building on a Mac (local bootRun);
+    // Linux builds (CI, images) do not need it. Version from the Netty BOM.
+    if (providers.systemProperty('os.name').get().startsWith('Mac')) {
+        def arch = providers.systemProperty('os.arch').get() == 'aarch64' ? 'aarch_64' : 'x86_64'
+        runtimeOnly "io.netty:netty-resolver-dns-native-macos::osx-${arch}"
+    }
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webflux-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
+    testImplementation 'io.projectreactor:reactor-test'
+
+    // The suite only sees the service's own classes; libraries the tests use are listed again.
+    integrationTestImplementation project(':libs:common-web')
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-redis-reactive'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webflux-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    integrationTestImplementation 'org.springframework.security:spring-security-oauth2-jose'
+    integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+}

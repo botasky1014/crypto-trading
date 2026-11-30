@@ -50,7 +50,15 @@
 
    在 IntelliJ 中打开 `http/account.http`，选择环境 `dev`，执行 `GET /api/me`：会弹出 Keycloak 登录页，用开发账号 `alice` 登录后返回档案。运行配置为 `account`（`.run/account.run.xml`）。
 
-6. 查看指标：
+6. 启动 gateway（端口 8080，所有浏览器请求的入口，account 需要同时运行）：
+
+   ```bash
+   ./gradlew :services:gateway:bootRun
+   ```
+
+   `http/gateway.http` 经网关调用接口；Swagger UI：http://localhost:8080/swagger-ui.html（点 Authorize 用 Keycloak 登录）。
+
+7. 查看指标：
 
    ```bash
    scripts/dev.sh up core obs
@@ -58,7 +66,7 @@
 
    Prometheus：http://localhost:9090/targets；Grafana：http://localhost:3000（用户 `admin`，密码见 `.env.local` 的 `GRAFANA_ADMIN_PASSWORD`），首页就是 `Service Instances` 大盘。
 
-7. 其他命令见 [docs/plan.md](docs/plan.md) 第 5 节。
+8. 其他命令见 [docs/plan.md](docs/plan.md) 第 5 节。
 
 ## 目录
 
@@ -68,7 +76,7 @@
 | `scripts/` | 开发脚本（`doctor.sh`、`dev.sh`） |
 | `build-logic/`、`platform/` | Gradle 约定插件、版本平台 |
 | `libs/` | 公共库（`common-core`、`common-web`、`common-mybatis`、`common-observability`、`architecture-rules`） |
-| `services/` | 微服务：`account`（用户档案与偏好，8081）；临时示例服务 `hello`（P1-T09 删除） |
+| `services/` | 微服务：`gateway`（入口，8080）、`account`（用户档案与偏好，8081）；临时示例服务 `hello`（P1-T09 删除） |
 | `deploy/compose/` | 本地 Docker Compose 中间件 |
 | `deploy/keycloak/` | Keycloak realm 配置（启动时自动导入） |
 | `deploy/nacos/` | Nacos 初始配置（`<命名空间>/<Data ID>`） |

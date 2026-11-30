@@ -242,11 +242,60 @@ curl -i localhost:8080/api/me                       # 401
 浏览器打开 http://localhost:8080/swagger-ui.html，点 Authorize 登录，调用 `GET /api/me` 成功。
 
 **Checklist：**
-- [ ] 无令牌 401，有令牌 200
-- [ ] 令牌原样转发到 account（account 日志中能看到同一用户）
-- [ ] 按用户限流生效，且只影响该用户
-- [ ] Swagger UI 聚合并可登录调用
-- [ ] Nacos 配置脚本可重复执行
+- [x] 无令牌 401，有令牌 200
+- [x] 令牌原样转发到 account（见说明：用集成测试和 account 返回的 `userId` 验证，account 本身不逐请求打日志）
+- [x] 按用户限流生效，且只影响该用户
+- [x] Swagger UI 聚合并可登录调用（登录弹窗里输入密码这一步没有在浏览器里手动做，见说明）
+- [x] Nacos 配置脚本可重复执行
+
+**说明（2026-11-30 完成时）：**
+- **模块。** `services/gateway`，Spring Cloud Gateway Server WebFlux 5.0.5（Spring Cloud 2025.1.5），端口 8080，注册到 Nacos。依赖 common-web：用它的 Jackson 约定、错误码、Resource Server starter 和 `issuer-uri` 默认值；common-web 的 servlet 部分（Problem Details 处理器、安全过滤器链）在响应式应用里不生效。classpath 上没有 spring-webmvc。目录：`config/`、`filter/`（限流）、`problem/`（Problem Details）；gateway 没有 controller / service / mapper。
+- **Nacos 配置：**
+  - 新增 `deploy/nacos/dev/common.yaml`：Redis 地址（design.md 5.10 规定 `common.yaml` 放中间件地址，Kafka、OTel 以后再加）。Redis 密码不放 Nacos，来自 `.env.local` 的 `REDIS_PASSWORD`。
+  - 新增 `deploy/nacos/dev/gateway.yaml`：路由、限流参数、CORS 来源、`trusted-proxies`、Swagger UI 文档列表。新增服务只改这个文件：一条 API 路由（带 `RequestRateLimiter`）、一条文档路由、一个 Swagger UI 条目。
+  - 路由：`/api/me/**` → `lb://account`；`/api-docs/account` → `lb://account` 的 `/v3/api-docs`。`/internal/**` 没有路由，带令牌访问返回 404 Problem Details。
+- **认证。** 响应式 Resource Server，角色映射复用 common-web 的 `KeycloakJwtAuthenticationConverter`。规则：`OPTIONS` 放行；健康检查、`/actuator/info`、`/actuator/prometheus`、Swagger UI（`/swagger-ui.html`、`/swagger-ui/**`、`/webjars/**`）、`/v3/api-docs/**`、`/api-docs/**` 匿名；`/api/admin/**` 需要 `admin`（服务里还会再检查一次）；其余需要登录。无状态，没有会话，关闭 CSRF。不用 TokenRelay，`Authorization` 头由 Spring Cloud Gateway 原样转发（集成测试断言后端收到的头和原请求完全相同）。
+- **按用户限流**（用的是 `RequestRateLimiter` 过滤器，换了限流器）：
+  - Spring Cloud Gateway 自带的 `RedisRateLimiter` 的键是 `request_rate_limiter.{<路由 ID>.<用户>}`，每个用户在**每条路由**上各有一个桶，和 design.md 6.3 的 `gw:rl:{userId}`（每个用户一个桶）不一样。所以写了 `UserRateLimiter`：复用 Spring Cloud Gateway 自带的 Lua 令牌桶脚本，键是 `gw:rl:{<sub>}:tokens` / `gw:rl:{<sub>}:timestamp`，所有路由共用。花括号同时是 Redis Cluster 的 hash tag。和 `UserKeyResolver`（取 JWT 的 `sub`）一起声明为 `@Primary`，`RequestRateLimiter` 默认就用它们，路由里只写过滤器名。
+  - 参数在 Nacos `gateway.rate-limit`（每秒 20、突发 40），每个请求读取当前值，改了立即生效。
+  - Redis 不可用时放行请求并打 WARN（和 Spring Cloud Gateway 自带的限流器行为一致），Redis 故障不会让整个 API 不可用。
+  - 响应头带 `X-RateLimit-Remaining`、`X-RateLimit-Replenish-Rate`、`X-RateLimit-Burst-Capacity`。
+- **Problem Details。** 网关自己产生的错误都是 RFC 9457 格式，字段和 common-web 一样（`code`、`traceId`、`instance`）：
+  - `ProblemDetailsWebFilter`（排在最前面，在 Spring Security 之前）：Spring Security 的 401 / 403、`RequestRateLimiter` 的 429、被拒绝的 CORS 请求，这些组件都只设状态码、不写响应体，这个过滤器给它们补上响应体。从服务转发回来的响应带响应体，原样通过。
+  - `ProblemDetailsErrorWebExceptionHandler` 替换 Boot 默认的错误 JSON：没有路由时返回 404，找不到服务实例时返回 503，其他异常返回 500（`detail` 是通用文案，堆栈只写进日志）。
+- **CORS。** 放在 Spring Security 过滤器链里处理，在认证之前，这样 401、429 响应也带 CORS 头。前端遇到 401 要续期令牌，如果没有 CORS 头，浏览器不会把 401 交给前端，前端只能看到网络错误。允许的来源在 Nacos `gateway.cors.allowed-origins`（目前是 `http://localhost:5173`），每个请求读取当前值。不带 cookie，`allowCredentials=false`。
+- **X-Forwarded-For。** Spring Cloud Gateway 5 只有在设置了 `spring.cloud.gateway.server.webflux.trusted-proxies` 时才添加 `X-Forwarded-*`，否则一个都不发。现在设成本机回环地址加私有网段（本地浏览器从回环地址连过来；P9 中 Envoy 在私有网段）。
+  - 服务这边：common-web 新增默认配置 `server.forward-headers-strategy=native`（`WebDefaults`）。Tomcat 的 `RemoteIpValve` 只信任来自内网地址的 `X-Forwarded-*`，所以服务拿到的客户端 IP 是浏览器的地址（P6 审计用），生成的 OpenAPI 服务器地址也是 `http://localhost:8080`，Swagger UI 的 "Try it out" 会走网关。
+  - gateway 自己是入口，设为 `none`。
+- **Swagger UI。** `springdoc-openapi-starter-webflux-ui` 3.2.0。WebFlux 下 Swagger UI 默认在 `/webjars/swagger-ui/`，它的 OAuth2 回调地址就不在 Keycloak `web` client 允许的 `http://localhost:8080/swagger-ui/*` 范围内；所以设了 `springdoc.webjars.prefix` 为空，页面改到 `/swagger-ui/index.html`，回调地址是 `/swagger-ui/oauth2-redirect.html`，没有改 realm。OAuth 设置：client `web`、开启 PKCE、scope `openid profile email`。文档路由用 `/api-docs/<服务>`，不用 `/v3/api-docs/<服务>`，免得和 gateway 自己的 springdoc 接口（`/v3/api-docs/{group}`）冲突。
+- **启动日志。** 以下几条 WARN / ERROR 已经处理：
+  - Netty 在 macOS 上找不到原生 DNS 解析库，打一条 ERROR：只在 Mac 上构建时加 `netty-resolver-dns-native-macos`（按 CPU 架构取 classifier），Linux 构建不带。
+  - Hibernate Validator 9 对 Spring Cloud Gateway 自己的路由属性类（`@Valid List<...>`）打 3 条弃用 WARN，我们这边没法修改，只把这一个 logger 调到 ERROR。
+  - springdoc 的两个"生产环境请关闭"WARN：显式设置 `enabled: true` 后消失。
+  
+  处理之后 gateway 启动没有 WARN / ERROR。
+- **测试：**
+  - 单元测试 16 个：`UserKeyResolver` 3 个；`UserRateLimiter` 5 个（键、允许 / 拒绝、每次请求读取当前参数、Redis 故障放行）；`ProblemDetailsWebFilter` 4 个；`ProblemDetailsErrorWebExceptionHandler` 3 个；ArchUnit 1 个。common-web 的 `WebDefaultsTest` 2 个。
+  - 集成测试 `GatewayIntegrationTest` 8 个：真实的 gateway、Testcontainers Redis，后端用 JDK HttpServer 代替（记录收到的请求头），只把 `ReactiveJwtDecoder` 换成 mock。覆盖：
+    - 无令牌 401 Problem Details，带 CORS 头和 `WWW-Authenticate`；
+    - 有令牌时转发，`Authorization` 不变，带 `X-Forwarded-For` / `-Proto` / `-Host`；
+    - 按用户限流：429 Problem Details，另一个用户不受影响，Redis 键是 `gw:rl:{sub}:tokens`；
+    - `/api/admin/**` 的角色检查；
+    - `/internal/**` 返回 404；
+    - CORS 预检：允许的来源通过，其他来源返回 403；
+    - Swagger UI 和文档匿名可访问，回调地址正确。
+  - account 的集成测试在 `native` 策略下仍然全部通过。
+- **其他产出：** `http/gateway.http`（`http-client.env.json` 增加 `gatewayUrl`）、`.run/gateway.run.xml`、Prometheus 目标 `host.docker.internal:8080`。
+- 验证（`scripts/dev.sh up core obs`，account 和 gateway 都用 `bootRun` 启动，用 curl 走登录表单拿真实 Keycloak 令牌）：
+  - `curl -i localhost:8080/api/me` → `401`，`application/problem+json`，`code: UNAUTHORIZED`，带 `WWW-Authenticate: Bearer`。
+  - 带 alice 的令牌 → 200，返回 alice 的档案（`userId` 等于令牌的 `sub`），响应头 `X-RateLimit-Remaining: 39`。account 能返回这个用户，说明它收到并重新校验了同一个令牌；集成测试另外断言了请求头没有变化。
+  - 连续发送 100 次 → 59 个 200、41 个 429（Problem Details，`code: TOO_MANY_REQUESTS`）。前 40 个用掉突发容量，之后按每秒 20 个补充，所以 200 比 40 多。同时 admin 的请求返回 200。Redis 中只有 `gw:rl:{<sub>}:tokens` / `:timestamp`，没有 `request_rate_limiter.*` 键。
+  - 动态刷新：通过 Nacos API 把 `burst-capacity` 改成 5，约 1 秒后响应头 `X-RateLimit-Burst-Capacity` 变成 5，日志 `Refresh keys changed: [gateway.rate-limit.burst-capacity]`，没有重启；之后已改回 40。
+  - `/internal/accounts/x/provision`（带 admin 令牌）→ 404 Problem Details。来自 `http://localhost:5173` 的 401 响应带 `Access-Control-Allow-Origin`。
+  - Swagger UI：`/swagger-ui.html` → `/swagger-ui/index.html`，在内置浏览器中打开后显示 account 的文档，服务器地址是 `http://localhost:8080`；Authorize 对话框显示 "authorizationCode with PKCE"、client_id `web`；`swagger-initializer.js` 中 `usePkceWithAuthorizationCodeGrant: true`；Keycloak 接受回调地址 `http://localhost:8080/swagger-ui/oauth2-redirect.html`（授权请求返回登录页，而不是"无效的回调地址"）。**没做的：** 在弹出的 Keycloak 登录页输入密码、再点 "Try it out" 这一步没有在浏览器里手动操作，等价的请求（带同一 client 的令牌经网关调用 `GET /api/me`）用 curl 验证过。
+  - 再次执行 `scripts/dev.sh up core obs`：没有发布任何配置（Nacos 里已有的保持不变）。
+  - Prometheus 目标 `host.docker.internal:8080` 为 `up`，`application` 标签值有 `gateway`，所以 Grafana 大盘里能选到。
+- 内存：gateway 预热后 RSS 232 MiB，比估算的每个服务 0.4 GB 低，见 `docs/verification/memory.md`。
 
 ---
 

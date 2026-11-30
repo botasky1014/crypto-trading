@@ -82,3 +82,5 @@
   - P0-T08 起 `./gradlew build` 会用 `scripts/check-no-chinese.sh` 检查。
 - CI：`.github/workflows/ci.yml`，执行 `./gradlew build integrationTest jacocoTestReport`。Action 固定到 commit SHA 并在注释写版本；改工作流后本地跑 `actionlint`。
 - 服务间通信：order 调 risk 用 gRPC；同步调用用 REST（HTTP Interface + LoadBalancer）；事件走 Kafka（Avro）。内部接口的路径前缀是 `/internal`，gateway 不路由这些接口。
+- gateway（WebFlux）：路由、限流参数、CORS 来源、Swagger UI 文档列表都在 Nacos `gateway.yaml`。新增服务时加一条 API 路由（`lb://<服务>`，带 `RequestRateLimiter`）、一条文档路由（`/api-docs/<服务>` → `SetPath=/v3/api-docs`）、一个 `springdoc.swagger-ui.urls` 条目。限流是每个用户一个桶（`gw:rl:{sub}`，`UserRateLimiter`），不要换回自带的 `RedisRateLimiter`（它是每条路由一个桶）。中间件地址在 Nacos `common.yaml`，密码只在 `.env.local`。
+- 服务默认 `server.forward-headers-strategy=native`（common-web `WebDefaults`），信任内网来源的 `X-Forwarded-*`；gateway 自己设为 `none`。
