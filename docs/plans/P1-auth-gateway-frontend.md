@@ -551,16 +551,35 @@ git diff --stat web/src/shared/api/types.ts
 **验证：** `./gradlew build` 通过；Prometheus 目标中不再有 hello。
 
 **Checklist：**
-- [ ] 所有 hello 相关文件已删除
+- [x] 所有 hello 相关文件已删除
+
+**说明（2026-11-30 完成时）：**
+- 删除：`services/hello`（含本地的 `build/`）、`settings.gradle` 中的 `include 'services:hello'`、`.run/hello.run.xml`、`http/hello.http`、`deploy/nacos/dev/hello.yaml`，以及 Prometheus 目标文件中的 `host.docker.internal:8090`。
+- Nacos：通过管理 API 删除了命名空间 `dev` 中已发布的 `hello.yaml`。删除前确认过内容就是最初的初始配置，没有人改过。现在 `dev` 中只有 `account.yaml`、`common.yaml`、`gateway.yaml`。服务列表里也没有 `hello`：它是临时实例，进程停掉后就自动注销了。`deploy/nacos/dev/` 里已经没有这个文件，以后执行 `scripts/dev.sh up core` 也不会再发布它。
+- 文档：README 删掉了"启动 hello"这一步（后面的步骤重新编号），目录表里去掉 hello；`docs/plan.md` 端口表删掉 8090 一行。P0 的计划说明、`docs/verification/` 中的实测记录、design.md 10.1 里"示例服务 hello RSS 234 MiB"这一实测值是历史记录，保留不改。
+- 验证：
+  - `./gradlew build` 通过，`./gradlew projects` 中不再有 `:services:hello`。
+  - Prometheus 中 `services` 任务的目标只剩 `host.docker.internal:8080`（gateway）和 `:8081`（account）。
+  - `git grep -i hello` 只能在上面说的历史记录里找到。
 
 ---
 
 ## P1 阶段验收
 
-- [ ] 浏览器可注册、登录、退出
-- [ ] 设置页修改语言、主题、涨跌颜色并持久化
-- [ ] 所有请求经过 gateway，未登录 401，超频 429
-- [ ] Swagger UI 可登录调用
-- [x] Grafana 只允许管理员单点登录
-- [ ] E2E 冒烟测试通过
-- [ ] `./gradlew build` 通过（含前端）
+- [x] 浏览器可注册、登录、退出（P1-T05 的浏览器验证，P1-T07 的 E2E）
+- [x] 设置页修改语言、主题、涨跌颜色并持久化（P1-T05：刷新后保持，数据库中有记录）
+- [x] 所有请求经过 gateway，未登录 401，超频 429（P1-T04）
+- [x] Swagger UI 可登录调用（见下面的说明）
+- [x] Grafana 只允许管理员单点登录（P1-T08）
+- [x] E2E 冒烟测试通过（P1-T09 结束时再跑了一次，通过）
+- [x] `./gradlew build` 通过（含前端）
+
+**阶段验收说明（2026-11-30）：**
+- **Swagger UI 可登录调用。** P1-T04 时没有在浏览器里走完登录弹窗这一步，所以阶段验收时补做，用的是一个临时的 Playwright 脚本，跑完就删了，没有加进 E2E 用例：
+  - 先在前端注册一个临时用户（`e2e-sw-<随机串>`），这样已经有了 Keycloak 会话；
+  - 打开 `http://localhost:8080/swagger-ui.html`，点 Authorize，在对话框里确认（"authorizationCode with PKCE"，client `web`）。弹窗直接用已有的 Keycloak 会话完成登录并自动关闭，对话框显示 "Authorized"；
+  - 对 `GET /api/me` 执行 "Try it out"：请求发到 `http://localhost:8080/api/me`，带 `Authorization: Bearer …`，返回 200 和这个用户的档案，响应头里有网关的 `X-RateLimit-*`。
+  
+  截图在本地 `web/test-results/swagger-ui-me.png`（不提交）。
+- P1 的结果：浏览器里可以注册、登录、退出；设置页的语言、主题、涨跌颜色保存在服务端；所有接口都经过网关，带 JWT 校验、按用户限流和 Problem Details 格式的错误；Swagger UI 和 Grafana 都用 Keycloak 登录。前端测试、构建和 E2E 冒烟测试都可以用一条命令运行。
+- 本阶段留在本地 Keycloak 里的测试用户（`e2e-*`、`e2e-sw-*`）用 `scripts/dev.sh reset` 清除。

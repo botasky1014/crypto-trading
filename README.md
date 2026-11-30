@@ -33,24 +33,15 @@
 
    Keycloak：http://localhost:8180（管理员 `kc-admin`，密码见 `.env.local` 的 `KEYCLOAK_ADMIN_PASSWORD`），realm `crypto-trading` 自动导入，开发账号见 [deploy/keycloak/README.md](deploy/keycloak/README.md)。`up core` 同时会创建 Nacos 命名空间 `dev`，发布 `deploy/nacos/` 中的初始配置（已存在的不覆盖），并创建服务用的 Nacos 账号 `svc-dev`、`config-admin`（密码同样在 `.env.local`）。
 
-4. 启动示例服务 `hello`（临时服务，P1 删除），确认能读到 Nacos 配置：
-
-   ```bash
-   ./gradlew :services:hello:bootRun
-   curl -s localhost:8090/hello
-   ```
-
-   `bootRun` 会读取 `.env.local` 中的密钥。IntelliJ 里可以直接用运行配置 `hello`（`.run/hello.run.xml`）。
-
-5. 启动 account 服务（用户档案与偏好，端口 8081）：
+4. 启动 account 服务（用户档案与偏好，端口 8081），`bootRun` 会读取 `.env.local` 中的密钥，IntelliJ 里也可以用运行配置 `account`（`.run/account.run.xml`）：
 
    ```bash
    ./gradlew :services:account:bootRun
    ```
 
-   在 IntelliJ 中打开 `http/account.http`，选择环境 `dev`，执行 `GET /api/me`：会弹出 Keycloak 登录页，用开发账号 `alice` 登录后返回档案。运行配置为 `account`（`.run/account.run.xml`）。
+   在 IntelliJ 中打开 `http/account.http`，选择环境 `dev`，执行 `GET /api/me`：会弹出 Keycloak 登录页，用开发账号 `alice` 登录后返回档案。
 
-6. 启动 gateway（端口 8080，所有浏览器请求的入口，account 需要同时运行）：
+5. 启动 gateway（端口 8080，所有浏览器请求的入口，account 需要同时运行）：
 
    ```bash
    ./gradlew :services:gateway:bootRun
@@ -58,7 +49,7 @@
 
    `http/gateway.http` 经网关调用接口；Swagger UI：http://localhost:8080/swagger-ui.html（点 Authorize 用 Keycloak 登录）。
 
-7. 启动前端（http://localhost:5173，需要 gateway 和 account 同时运行）：
+6. 启动前端（http://localhost:5173，需要 gateway 和 account 同时运行）：
 
    ```bash
    pnpm -C web install
@@ -69,7 +60,7 @@
 
    E2E 冒烟测试（gateway、account 在运行时）：首次先 `pnpm -C web exec playwright install chromium`，之后 `pnpm -C web e2e`。失败时截图、录像在 `web/test-results/`，报告用 `pnpm -C web e2e:report` 打开。
 
-8. 查看指标：
+7. 查看指标：
 
    ```bash
    scripts/dev.sh up core obs
@@ -77,7 +68,7 @@
 
    Prometheus：http://localhost:9090/targets；Grafana：http://localhost:3000，点 "Sign in with Keycloak"，用 Keycloak 中有 `admin` 角色的账号登录（开发账号 `admin`），首页就是 `Service Instances` 大盘；没有 `admin` 角色的用户会被拒绝。Grafana 内置管理员 `grafana-admin`（密码是 `.env.local` 的 `GRAFANA_ADMIN_PASSWORD`）只在应急时用，用法见 [P1 计划](docs/plans/P1-auth-gateway-frontend.md) 中 P1-T08 的说明。
 
-9. 其他命令见 [docs/plan.md](docs/plan.md) 第 5 节。
+8. 其他命令见 [docs/plan.md](docs/plan.md) 第 5 节。
 
 ## 目录
 
@@ -87,7 +78,7 @@
 | `scripts/` | 开发脚本（`doctor.sh`、`dev.sh`） |
 | `build-logic/`、`platform/` | Gradle 约定插件、版本平台 |
 | `libs/` | 公共库（`common-core`、`common-web`、`common-mybatis`、`common-observability`、`architecture-rules`） |
-| `services/` | 微服务：`gateway`（入口，8080）、`account`（用户档案与偏好，8081）；临时示例服务 `hello`（P1-T09 删除） |
+| `services/` | 微服务：`gateway`（入口，8080）、`account`（用户档案与偏好，8081） |
 | `web/` | Vue 前端（Vite、pnpm） |
 | `deploy/compose/` | 本地 Docker Compose 中间件 |
 | `deploy/keycloak/` | Keycloak realm 配置（启动时自动导入） |

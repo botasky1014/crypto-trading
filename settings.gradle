@@ -31,6 +31,3 @@ include 'services:account', 'services:gateway'
 
 // Vue frontend, built with pnpm through the node-gradle plugin (P1-T06).
 include 'web'
-
-// Temporary sample service for the version compatibility check (P0-T06); removed in P1-T09.
-include 'services:hello'
