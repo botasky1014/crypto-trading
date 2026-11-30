@@ -22,7 +22,8 @@ tasks.named('pnpmSetup') {
 
 // Everything the pnpm scripts read, without the outputs of other tasks.
 def sources = fileTree(layout.projectDirectory) {
-    exclude 'node_modules/**', 'dist/**', 'build/**', 'coverage/**', 'build.gradle'
+    exclude 'node_modules/**', 'dist/**', 'build/**', 'coverage/**', 'test-results/**', 'playwright-report/**',
+            'build.gradle'
 }
 
 tasks.named('pnpmInstall') {

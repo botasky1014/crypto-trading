@@ -474,8 +474,31 @@ git diff --stat web/src/shared/api/types.ts
 **验证：** `pnpm -C web e2e` 通过，失败时生成截图和录像。
 
 **Checklist：**
-- [ ] 冒烟测试本地通过
-- [ ] 失败时有截图
+- [x] 冒烟测试本地通过
+- [x] 失败时有截图
+
+**说明（2026-11-30 完成时）：**
+- **工具：** `@playwright/test` 1.65.1，浏览器是 Playwright 自带的 Chromium（Chrome for Testing 159）。浏览器只需下载一次（`pnpm -C web exec playwright install chromium`），放在 `~/Library/Caches/ms-playwright`，不在仓库里。
+- **配置**（`web/playwright.config.ts`）：
+  - `baseURL` 是 `http://localhost:5173`；浏览器语言固定 `en-US`、浅色，测试结果不受本机语言影响；单 worker，不重试，因为所有测试共用一套本地环境。
+  - `webServer` 自动启动 `pnpm dev`，已有 dev server 在跑时直接复用。
+  - **失败时保存截图、录像和 trace**（`screenshot: 'only-on-failure'`、`video` / `trace: 'retain-on-failure'`），放在 `web/test-results/`；HTML 报告在 `web/playwright-report/`（`pnpm -C web e2e:report` 打开）。这两个目录已经在 `.gitignore` 里，也排除出了 Gradle 前端任务的输入和 Prettier 检查。
+  - `e2e/global-setup.ts` 先检查 Keycloak、gateway、account 是否在运行，缺哪个就报哪个，并给出启动命令，不会等到测试超时。
+- **场景**（`e2e/smoke.spec.ts`，一个测试分 5 步）：
+  1. 首页显示标题；
+  2. 点右上角"登录"，跳到 Keycloak，检查 `ui_locales=en`、PKCE `S256`；在注册页注册一个随机用户 `e2e-<随机串>`（随机密码，只在这次运行里存在）；回到首页，右上角显示这个用户名；
+  3. 导航到设置页，显示这个用户的邮箱和用户名；
+  4. 切换到简体中文：等到 `PUT /api/me/preferences` 返回 200 且 `language` 为 `zh-CN`；标题、导航变成中文，`<html lang="zh-CN">`；刷新后仍是中文（偏好从服务端取回）；
+  5. 从账户菜单退出：回到首页，显示"登录"按钮；再访问 `/settings`，跳到 Keycloak 并显示登录表单（说明 Keycloak 会话也结束了），`ui_locales=zh-CN`。
+  
+  文案全部从 `src/locales/*.json` 读取，测试代码里没有中文，文案改了测试也不用跟着改。Keycloak 页面用字段 id 定位（`#username`、`#password-confirm` 等），不依赖 Keycloak 页面上的文字。
+- **类型检查：** 新增 `tsconfig.e2e.json`（加入根 `tsconfig.json` 的 references），`pnpm build` 的 `vue-tsc --build` 也会检查 E2E 代码，ESLint、Prettier 也覆盖。Vitest 只跑 `src/**/*.spec.ts`，`./gradlew build` 不运行 E2E。按计划 CI 中暂不运行，P8 加入每日任务。
+- 验证（`scripts/dev.sh up core obs`，account、gateway 用 `bootRun`，dev server 由 Playwright 启动）：
+  - `pnpm -C web e2e`：1 个通过（约 3 秒）。再用 `--repeat-each=3` 连续跑 3 次也全部通过，没有出现不稳定。
+  - 失败时的产物：临时加了一个故意失败的测试（跑完就删了），失败后 `web/test-results/<测试名>/` 下生成了 `test-failed-1.png`（截图，打开确认是失败时的页面）、`video.webm`、`trace.zip`、`error-context.md`。
+  - 停掉 gateway 后运行：在 global setup 阶段直接失败，列出 gateway、account 两项和启动命令。
+  - `./gradlew build` 和中文检查都通过。
+  - 每次运行都会在本地 Keycloak 留下一个 `e2e-*` 用户（这次验证留下了 4 个），`scripts/dev.sh reset` 会清掉。
 
 ---
 

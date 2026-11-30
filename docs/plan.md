@@ -107,6 +107,7 @@ Prometheus 的抓取目标写在 `deploy/compose/prometheus/targets/*.json`（`f
 | 启动某个服务 | `./gradlew :services:<name>:bootRun`，或 IntelliJ 中对应的运行配置（`.run/*.run.xml`，随代码提交） |
 | 前端开发 | `pnpm -C web dev` |
 | 生成前端 API 类型 | `pnpm -C web gen:api`（gateway 和服务运行时） |
+| E2E 冒烟测试 | `pnpm -C web e2e`（`core`、account、gateway 运行时；首次先 `pnpm -C web exec playwright install chromium`） |
 
 ---
 

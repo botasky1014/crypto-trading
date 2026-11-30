@@ -45,6 +45,7 @@
 | 启动服务 | `./gradlew :services:<name>:bootRun` |
 | 前端开发 | `pnpm -C web dev` |
 | 生成前端 API 类型 | `pnpm -C web gen:api`（需要 gateway 和服务在运行） |
+| E2E 冒烟测试 | `pnpm -C web e2e`（需要 `core` 与 account、gateway 在运行；失败时截图、录像在 `web/test-results/`） |
 
 新增服务时，在 `deploy/compose/prometheus/targets/*.json` 里加一条抓取目标（`host.docker.internal:<端口>`），并依赖 `libs:common-observability`（Actuator、Prometheus 指标、公共标签、ECS JSON 日志，零配置）。Grafana 大盘只改 `deploy/grafana/dashboards/*.json`，标题和面板名用英文。
 
@@ -86,6 +87,7 @@
   - 接口统一走 `shared/api/http.ts` 的 `request()`（带令牌、401 续期重试、`ApiError`）；错误用 `ErrorAlert` / `useErrorMessage` 显示。服务端数据用 TanStack Query，全局状态放 `shared/stores/`。
   - 需要登录的路由加 `meta: { requiresAuth: true }`。
   - 测试用 Vitest + MSW（`src/test/server.ts`），挂载组件用 `src/test/render.ts`；测试里的中文断言读 `zh-CN.json` 的值。
+  - E2E 用 Playwright（`web/e2e/`），每个阶段往里加场景；文案从语言包读取，Keycloak 页面用字段 id 定位。
 - **多语言与代码语言**（design.md 12.4）：
   - 前端所有页面必须支持中英文切换，文案全部走 vue-i18n，不硬编码（ESLint `@intlify/vue-i18n/no-raw-text` 检查模板）。新文案同时加进 `web/src/locales/en-US.json` 和 `zh-CN.json`，key 一致性有测试。
   - 代码里只能用英文，不能出现任何中文：注释、日志、异常信息、配置、脚本、SQL、测试名和测试数据都算代码。唯一例外是 `web/src/locales/zh-CN.*` 语言包；Markdown 文档不算代码，继续用中文。
