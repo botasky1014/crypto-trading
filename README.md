@@ -75,7 +75,7 @@
    scripts/dev.sh up core obs
    ```
 
-   Prometheus：http://localhost:9090/targets；Grafana：http://localhost:3000（用户 `admin`，密码见 `.env.local` 的 `GRAFANA_ADMIN_PASSWORD`），首页就是 `Service Instances` 大盘。
+   Prometheus：http://localhost:9090/targets；Grafana：http://localhost:3000，点 "Sign in with Keycloak"，用 Keycloak 中有 `admin` 角色的账号登录（开发账号 `admin`），首页就是 `Service Instances` 大盘；没有 `admin` 角色的用户会被拒绝。Grafana 内置管理员 `grafana-admin`（密码是 `.env.local` 的 `GRAFANA_ADMIN_PASSWORD`）只在应急时用，用法见 [P1 计划](docs/plans/P1-auth-gateway-frontend.md) 中 P1-T08 的说明。
 
 9. 其他命令见 [docs/plan.md](docs/plan.md) 第 5 节。
 

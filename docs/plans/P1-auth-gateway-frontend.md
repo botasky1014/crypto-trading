@@ -515,9 +515,30 @@ git diff --stat web/src/shared/api/types.ts
 2. 用 `alice` 登录被拒绝。
 
 **Checklist：**
-- [ ] 管理员可登录
-- [ ] 普通用户被拒绝
-- [ ] 本地登录表单已隐藏
+- [x] 管理员可登录
+- [x] 普通用户被拒绝
+- [x] 本地登录表单已隐藏
+
+**说明（2026-11-30 完成时）：**
+- **配置**全部是 Compose 里 Grafana 的环境变量（`deploy/compose/docker-compose.yml`），没有新增文件：
+  - Generic OAuth，client `grafana`（confidential，密钥 `GRAFANA_OAUTH_CLIENT_SECRET`，P1-T01 已经放进 realm 和 `.env.local`），scope `openid profile email`，开启 PKCE（S256）。
+  - 浏览器跳转用 `http://localhost:8180`；Grafana 容器换令牌、取 userinfo 时走 Compose 内部网络 `http://keycloak:8180`。issuer 不变，靠的是 P1-T01 的 `KC_HOSTNAME_BACKCHANNEL_DYNAMIC`。
+  - `GF_SERVER_ROOT_URL=http://localhost:3000/`，所以回调地址正好是 realm 里登记的 `http://localhost:3000/login/generic_oauth`。
+  - 登录名取 `preferred_username`，邮箱、姓名取对应声明。用户在第一次用 Keycloak 登录时创建（`allow_sign_up`）；Grafana 自己的注册仍然关闭。
+  - **角色：** `role_attribute_path = contains(roles[*], 'admin') && 'Editor'`，`roles` 声明来自 `grafana` client 的 realm 角色映射器。`role_attribute_strict = true`：表达式没有给出角色的用户（没有 `admin` 角色的人）登录被拒绝，而不是变成 Viewer。不能通过 SSO 获得 Grafana Server Admin。每次登录都会按 Keycloak 重新同步角色。
+  - 退出：`signout_redirect_url` 指向 Keycloak 的 logout 端点（`client_id=grafana`，回到 `/login`），所以 Keycloak 会话也一起结束。实测 Keycloak 接受这个回跳地址。
+- **本地登录表单关闭**：`GF_AUTH_DISABLE_LOGIN_FORM`，默认 `true`。登录页只剩 "Sign in with Keycloak" 按钮，`POST /login` 用户名密码登录也被拒绝（返回 400 `auth.client.notConfigured`）。
+- **内置管理员只作应急：**
+  - 改名为 `grafana-admin`，原来叫 `admin`，和 Keycloak 开发账号 `admin` 同名，Grafana 可能把两者关联起来，或者拒绝 SSO 登录。新建的数据卷由 `GF_SECURITY_ADMIN_USER` 直接创建为这个名字；已有的数据卷用 Grafana API（`PUT /api/users/1`）改名，没有删卷，原有数据都在。密码仍是 `.env.local` 的 `GRAFANA_ADMIN_PASSWORD`。
+  - 应急用法：
+    - 临时打开登录表单：`GRAFANA_LOGIN_FORM_DISABLED=false scripts/dev.sh up obs`，用完执行一次 `scripts/dev.sh up obs` 恢复（实测两个方向都生效）；
+    - 或者直接用 HTTP Basic 认证调用 API（`curl -u grafana-admin:<密码> http://localhost:3000/api/...`）。Basic 认证没有关闭，端口只绑定 `127.0.0.1`。
+- 验证（`scripts/dev.sh up core obs`）：
+  - 登录页（内置浏览器截图确认）：只有 "Sign in with Keycloak"，没有用户名、密码输入框。
+  - 1、2 两步用脚本走完真实的 SSO 流程：Grafana `/login/generic_oauth` → Keycloak 登录表单（PKCE S256）→ 回调 Grafana。脚本自己从 `.env.local` 读取开发账号密码，没有在浏览器里手动操作：
+    1. `admin`：回调后跳到 `/`，`/api/user` 显示 `admin`（`admin@example.com`，`authLabels: Generic OAuth`，不是 Server Admin），组织角色 `Editor`；用这个会话创建大盘返回 200（测试用的大盘已删除）。
+    2. `alice`：回调后被送回 `/login`，没有会话（`/api/user` 401）。Grafana 日志：`role_attribute_strict_violation ... could not evaluate any valid roles`。Grafana 里也没有创建 alice 这个用户，用户列表只有 `admin`（Generic OAuth）和 `grafana-admin`。
+  - Grafana 启动日志里的 WARN 都是 Grafana 自己的提示（插件去重、`x_xss_protection` 弃用、搜索清单），和本次修改无关。
 
 ---
 
@@ -540,6 +561,6 @@ git diff --stat web/src/shared/api/types.ts
 - [ ] 设置页修改语言、主题、涨跌颜色并持久化
 - [ ] 所有请求经过 gateway，未登录 401，超频 429
 - [ ] Swagger UI 可登录调用
-- [ ] Grafana 只允许管理员单点登录
+- [x] Grafana 只允许管理员单点登录
 - [ ] E2E 冒烟测试通过
 - [ ] `./gradlew build` 通过（含前端）
