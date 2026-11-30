@@ -332,12 +332,82 @@ pnpm -C web dev
 3. 退出登录后访问设置页，自动跳到登录。
 
 **Checklist：**
-- [ ] 目录结构符合 design.md 12.1
-- [ ] 登录、退出、静默续期可用
-- [ ] 中英文切换完整（无硬编码文案），`zh-CN` 与 `en-US` 的 key 一致性测试通过
-- [ ] 除 `web/src/locales/zh-CN.*` 外，`web/` 中没有中文（`scripts/check-no-chinese.sh` 通过）
-- [ ] 亮 / 暗主题、涨跌颜色切换生效并持久化到服务端
-- [ ] 单元测试通过，构建无警告
+- [x] 目录结构符合 design.md 12.1（`shared/` 多了 `auth/`、`stores/`，已补进 design.md 12.1）
+- [x] 登录、退出、静默续期可用
+- [x] 中英文切换完整（无硬编码文案），`zh-CN` 与 `en-US` 的 key 一致性测试通过
+- [x] 除 `web/src/locales/zh-CN.*` 外，`web/` 中没有中文（`scripts/check-no-chinese.sh` 通过）
+- [x] 亮 / 暗主题、涨跌颜色切换生效并持久化到服务端
+- [x] 单元测试通过，构建无警告
+
+**说明（2026-11-30 完成时）：**
+- **版本**（2026-11-30 的最新稳定版）：Vite 8.4、Vue 3.5.46、vue-router 5.5、Pinia 4.1、TanStack Vue Query 5.108、vue-i18n 11.4、oidc-client-ts 3.5、Tailwind CSS 4.3、reka-ui 2.12（shadcn-vue 2.9 的 CLI 生成组件）、`@lucide/vue`（`lucide-vue-next` 已弃用）、Vitest 5.1、MSW 3.0、ESLint 10、Prettier 3.10。pnpm 12.21（`packageManager` 固定），Node 26 LTS（`engines` 要求 ≥ 22.12）。
+  - **TypeScript 用 6.0.3，不用最新的 7.0。** typescript-eslint 8.74 只支持 `typescript <6.1.0`；TS 7 是原生编译器，vue-tsc、typescript-eslint 依赖的 JS API 还没有完全跟上。P10 再看。
+  - pnpm 12 默认拒绝执行依赖的安装脚本。唯一有脚本的依赖是 `vue-demi`（TanStack Query 带进来的），它的 postinstall 只负责在 Vue 2 / 3 的构建之间切换，Vue 3 是默认值，所以在 `web/pnpm-workspace.yaml` 里用 `allowBuilds: { vue-demi: false }` 明确禁止。
+  - shadcn-vue CLI 生成组件时有两个问题，已手工修正：多装了一个无关的 npm 包 `cn`（CLI 把 utils 别名误当成包名，组件里的 `import { cn } from "cn"` 也改成了 `@/shared/utils/cn`）；根 `tsconfig.json` 必须带 `paths`，否则 CLI 报 `resolvedPaths: Required`。
+- **目录**（design.md 12.1）：`modules/{market,trade,portfolio,orders,strategies,settings}`、`shared/{components/ui,components,composables,api,utils}`、`locales/`、`router/`、`styles/`、`main.ts`；`admin` 模块到 P4 再建。另外加了两个目录，已补进 design.md 12.1：
+  - `shared/auth/`：OIDC 客户端和登录回调页；
+  - `shared/stores/`：全局 Pinia store（登录状态、偏好），这两个 store 每个页面都要用，不属于某一个模块。
+  
+  测试辅助代码在 `src/test/`（MSW 模拟服务、挂载辅助函数）。
+- **视觉。** 设计令牌在 `styles/tokens.css`（CSS 变量），Tailwind 通过 `@theme inline` 读取：
+  - 主色蓝（oklch）、中性灰阶；
+  - 圆角：卡片 16px，按钮全圆角（生成的 `Button` 改成了 `rounded-full`）；
+  - 亮 / 暗两套主题：`<html>` 上的 `.dark` 类；
+  - 涨跌色：`<html data-price-color="red-up|green-up">` 切换 `--up` / `--down`，组件里用 `text-up` / `text-down`；
+  - 字体 Inter（`@fontsource-variable/inter`，本地打包，不走 CDN），中文回退到系统字体；数字用 `tabular-nums`。
+  
+  Logo 是自己画的折线图标加文字，名称走语言包（`app.name`）。没有使用 Coinbase 的名称、Logo、字体。
+- **偏好**（`shared/stores/preferences.ts` + `shared/composables/useApplyPreferences.ts`）：
+  - 偏好为 `null` 时跟随浏览器语言 / 系统主题（P1-T03 的用户决定）。浏览器语言里第一个受支持的语言生效，任何 `zh*` 都映射到 `zh-CN`，都不支持时用英文。
+  - 登录后 `GET /api/me` 返回的服务端偏好覆盖本地值。
+  - 修改时先在页面上生效（乐观更新），然后 `PUT /api/me/preferences`，失败就回滚并提示错误。多次修改放在同一个 TanStack mutation scope 里依次执行，快速连续点击不会互相冲突，触发乐观锁的 409。
+  - 最近一次的偏好缓存在 `localStorage`，刷新页面时先用缓存显示，不会先闪一下浏览器语言。
+  - **退出登录不清除偏好**：退出后的页面和下一次登录页仍然是用户选的语言。最初写的是退出时恢复"跟随浏览器"，实测发现选了英文的用户退出后，登录页变成了中文，不符合"登录页也跟着变"，所以改掉了。
+- **认证**（oidc-client-ts，`shared/auth/userManager.ts` + `shared/stores/auth.ts`）：
+  - 授权码 + PKCE（S256），client `web`，回调地址 `/callback`，scope `openid profile email`。
+  - 令牌存在 `sessionStorage`（当前标签页），刷新页面后保持登录。
+  - 静默续期用刷新令牌：在访问令牌到期前 60 秒自动续期；不用隐藏 iframe，也不用 check-session iframe（`monitorSession: false`，大多数浏览器默认拦截第三方 cookie）。
+  - 跳转登录和退出时都带上 `ui_locales`：`zh-CN` / `en`，是 realm 的语言代码。
+  - 路由守卫：`meta.requiresAuth` 的页面（交易、资产、订单、策略、设置）未登录时先跳登录，登录完成后回到原来要去的地址。首页（行情）不需要登录。
+- **HTTP 客户端**（`shared/api/http.ts`）：直接请求网关 `VITE_API_BASE_URL`（`web/.env`，默认 `http://localhost:8080`，跨域由网关的 CORS 处理），不用 Vite 代理。
+  - 自动带令牌；收到 401 时续期一次再重试。
+  - 错误转成 `ApiError`（`status`、`code`、`traceId`、`detail`）；连不上服务器时 `code` 是前端自己定义的 `NETWORK_ERROR`。
+  - 界面上通过 `useErrorMessage` 显示：语言包里有 `errors.<code>` 就用它，没有就显示通用提示并附 `traceId`。语言包里覆盖了 common-core 的全部错误码。
+- **接口类型。** `shared/api/me.ts` 里的类型暂时是手写的，P1-T06 改成从 OpenAPI 生成。
+- **页面：**
+  - 顶部导航：图标、行情、交易、资产、订单、策略、设置；右上角已登录时显示用户名和下拉菜单（设置、退出），未登录时显示"登录"。
+  - 首页：简介和登录按钮，下面是行情的"即将推出"占位。
+  - 交易、资产、订单、策略：显示"即将推出"占位。
+  - 设置页：
+    - 个人信息：用户名、邮箱、注册时间（按当前语言用 `Intl` 格式化）、状态、用户 ID；
+    - 偏好：语言（跟随浏览器 / 简体中文 / 英文）、主题（跟随系统 / 浅色 / 深色）、涨跌颜色，带涨跌示例，示例的百分比也用 `Intl` 格式化。
+  - 404 页面、登录回调页、错误提示（可重试）。
+- **语言包与检查：**
+  - `locales/en-US.json`、`zh-CN.json` 是纯 JSON。语言名称在英文包里写英文（`Chinese (Simplified)`），因为中文只能出现在 `zh-CN.*` 里。
+  - ESLint 打开了 `@intlify/vue-i18n/no-raw-text`：模板里出现任何文字（包括 `+2.35%`、`404` 这样的数字文本）都报错，实际抓到了这几处，已改成走 `Intl` 或变量。还打开了 `no-missing-keys`。
+  - 测试代码同样不能有中文：中文断言一律读 `zh-CN.json` 的值，CJK 正则用 `\u` 转义写。
+- **工具。** `pnpm lint`（ESLint，`--max-warnings 0`）、`pnpm format` / `format:check`（Prettier）、`pnpm test`（Vitest + jsdom + MSW）、`pnpm build`（`vue-tsc --build` 加 `vite build`）。生成的 shadcn-vue 组件保持原样，只调整了按钮圆角和 `cn` 的导入路径。
+- **测试**（9 个文件，49 个）：
+  - 语言包：key 完全一致、没有空文案、两种语言的占位符相同、英文包里没有中文、覆盖后端全部错误码；浏览器语言识别；Keycloak 语言代码。
+  - HTTP 客户端：带令牌、401 后续期一次再重试、续期失败、未登录时不续期、解析 Problem Details、没有 `code` 时按状态码推断、网络错误、JSON 请求体。
+  - 错误文案：中英文、`traceId`、未知错误码。
+  - 偏好 store：跟随浏览器 / 系统、选定的值优先、`localStorage` 缓存；应用到 `<html>`（`lang`、`.dark`、`data-price-color`）。
+  - 登录 store（用假的 UserManager）：恢复会话、过期后用刷新令牌续期、HTTP 客户端拿到令牌、登录带 `ui_locales` 和返回地址、回调后回到原页面、续期失败视为退出、退出带 `id_token_hint` 和 `ui_locales` 并保留偏好。
+  - 导航：中英文、未登录显示登录按钮、已登录显示用户名、当前页高亮。
+  - 路由守卫；"即将推出"占位（中英文）。
+  - 设置页（MSW 模拟 `/api/me`）：显示档案、默认红涨绿跌、修改后 PUT 的请求体和页面效果、切换语言后整页变中文、保存失败回滚并提示、服务端偏好、加载失败的中文提示。
+- **其他产出：** `.claude/launch.json`，给 Claude Code 的浏览器预览启动 `pnpm -C web dev` 用。
+- 验证：
+  - `pnpm -C web install`、`test`（49 个通过）、`build`（无警告）、`lint`、`format:check` 都通过；`./gradlew build` 通过（包含中文检查）。
+  - 浏览器验证（Claude Code 的内置浏览器，系统语言中文、深色模式；`scripts/dev.sh up core obs` 加 account、gateway 的 `bootRun` 和 `pnpm -C web dev`）：
+    1. 首页按浏览器语言显示中文、按系统设置显示深色。点"登录"跳到 Keycloak 中文登录页（`ui_locales=zh-CN`、`code_challenge_method=S256`），自助注册一个测试用户 `e2e-bob` 后回到首页，右上角显示 `e2e-bob`；account 日志出现 `Created profile`，请求经过网关（`OPTIONS` 预检和 `GET http://localhost:8080/api/me` 都返回 200）。
+    2. 设置页切换为英文、深色、绿涨红跌：整页（导航、日期格式、"即将推出"占位）立即变成英文，状态显示 "Saved"，数据库中是 `en-US / DARK / GREEN_UP`。刷新后保持不变。切换浅色同样生效。
+       - 清空本地缓存后，页面先按浏览器显示中文；重新登录后，页面换成服务端保存的英文、浅色、绿涨红跌，并回到原来要去的 `/settings`。
+       - 停掉 gateway 再打开设置页，显示英文错误提示 "Cannot reach the server…" 和重试按钮。
+    3. 从菜单退出（Keycloak 会话一起结束）后访问 `/settings`，自动跳到 Keycloak 登录页，而且是英文（`ui_locales=en`），因为保留了用户选的语言。
+  - 静默续期：把 `sessionStorage` 中令牌的到期时间改成 65 秒后再刷新页面，几秒内自动续期，换成了新的访问令牌、重新有 5 分钟有效期，Keycloak 令牌端点返回 200，页面没有跳转。没有等真实的 4 分钟。
+  - 浏览器控制台没有错误。
+  - 测试用户 `e2e-bob` 留在了本地 Keycloak 里（`scripts/dev.sh reset` 会清掉）。它的密码是临时生成的，没有写进仓库。
 
 ---
 

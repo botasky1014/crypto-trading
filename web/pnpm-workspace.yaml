@@ -1,0 +1,7 @@
+# pnpm settings for web/ (a single package, not a workspace of several).
+# Install scripts of dependencies only run when listed here with `true`.
+allowBuilds:
+  # Its postinstall only switches between the Vue 2 and Vue 3 builds; Vue 3 is the default.
+  vue-demi: false
+minimumReleaseAgeExclude:
+  - eslint-plugin-vue@10.13.0

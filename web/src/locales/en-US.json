@@ -1,0 +1,111 @@
+{
+  "app": {
+    "name": "Crypto Trading",
+    "tagline": "Paper trading for crypto, on a real exchange sandbox"
+  },
+  "nav": {
+    "main": "Main navigation",
+    "market": "Market",
+    "trade": "Trade",
+    "portfolio": "Portfolio",
+    "orders": "Orders",
+    "strategies": "Strategies",
+    "settings": "Settings"
+  },
+  "auth": {
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "accountMenu": "Account menu",
+    "signingIn": "Signing you in…",
+    "callbackFailed": "Sign-in could not be completed.",
+    "backHome": "Back to home"
+  },
+  "home": {
+    "title": "Trade crypto with virtual funds",
+    "subtitle": "Sign up to get your own account with virtual USD and follow the market in real time.",
+    "getStarted": "Sign in or register",
+    "openSettings": "Your settings"
+  },
+  "pages": {
+    "market": "Market",
+    "trade": "Trade",
+    "portfolio": "Portfolio",
+    "orders": "Orders",
+    "strategies": "Strategies",
+    "settings": "Settings",
+    "notFound": "Page not found"
+  },
+  "comingSoon": {
+    "badge": "Coming soon",
+    "description": "{page} is not available yet. It is being built and will appear here soon."
+  },
+  "notFound": {
+    "description": "The page you are looking for does not exist.",
+    "backHome": "Back to home"
+  },
+  "settings": {
+    "profile": {
+      "title": "Profile",
+      "description": "Your account details from the sign-in service.",
+      "username": "Username",
+      "email": "Email",
+      "userId": "User ID",
+      "memberSince": "Member since",
+      "status": "Status",
+      "notProvided": "Not provided"
+    },
+    "status": {
+      "ACTIVE": "Active",
+      "RESETTING": "Resetting"
+    },
+    "preferences": {
+      "title": "Preferences",
+      "description": "Saved to your account and applied on every device.",
+      "saving": "Saving…",
+      "saved": "Saved"
+    },
+    "language": {
+      "label": "Language",
+      "followBrowser": "Same as browser",
+      "zhCN": "Chinese (Simplified)",
+      "enUS": "English"
+    },
+    "theme": {
+      "label": "Theme",
+      "followSystem": "Same as system",
+      "LIGHT": "Light",
+      "DARK": "Dark"
+    },
+    "priceColor": {
+      "label": "Price colors",
+      "RED_UP": "Red up, green down",
+      "GREEN_UP": "Green up, red down",
+      "rising": "Rising",
+      "falling": "Falling"
+    }
+  },
+  "common": {
+    "loading": "Loading…",
+    "retry": "Try again"
+  },
+  "errors": {
+    "title": "Something went wrong",
+    "generic": "An unexpected error occurred. Reference: {traceId}",
+    "genericNoTrace": "An unexpected error occurred.",
+    "NETWORK_ERROR": "Cannot reach the server. Check your connection and try again.",
+    "BAD_REQUEST": "The request is not valid.",
+    "VALIDATION_FAILED": "Some values are not valid.",
+    "UNSUPPORTED_API_VERSION": "This version of the app is not supported anymore. Reload the page.",
+    "UNAUTHORIZED": "Your session has expired. Please sign in again.",
+    "FORBIDDEN": "You do not have permission to do this.",
+    "NOT_FOUND": "The requested item was not found.",
+    "METHOD_NOT_ALLOWED": "This action is not supported.",
+    "NOT_ACCEPTABLE": "The server cannot answer in the requested format.",
+    "CONFLICT": "The data was changed at the same time elsewhere. Please try again.",
+    "PAYLOAD_TOO_LARGE": "The request is too large.",
+    "UNSUPPORTED_MEDIA_TYPE": "The request format is not supported.",
+    "TOO_MANY_REQUESTS": "Too many requests. Please wait a moment and try again.",
+    "INTERNAL_ERROR": "The server ran into a problem. Reference: {traceId}",
+    "SERVICE_UNAVAILABLE": "The service is temporarily unavailable. Please try again later."
+  }
+}

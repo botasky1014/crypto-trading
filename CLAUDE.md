@@ -75,8 +75,15 @@
   - 数据源连自己的 schema：用户和 schema 同名，密码 `DB_PASSWORD_<服务>`，Hikari 写 `schema: <服务>`，Flyway `schemas` / `default-schema` 指向它且 `create-schemas: false`（集成测试里设为 `true`）。参照 `services/account`。
   - 并发安全的"不存在就创建"用 `INSERT ... ON CONFLICT DO NOTHING`（实体作唯一参数的 `@Insert` 方法也会自动填充），不要用"INSERT + 捕获主键冲突"（PostgreSQL 中会让事务作废）。要能写回 `NULL` 的字段加 `@TableField(updateStrategy = FieldStrategy.ALWAYS)`。
   - `integrationTest` 套件看不到服务的 `implementation` 依赖，测试代码直接用到的库（common-web、webmvc 等）要在 `integrationTestImplementation` 里再列一次。
+- 前端（`web/`）：
+  - TypeScript 固定在 6.0.x（typescript-eslint 还不支持 TS 7）。依赖的安装脚本默认被 pnpm 拒绝，需要的话在 `web/pnpm-workspace.yaml` 的 `allowBuilds` 里逐个放行。
+  - shadcn-vue 组件用 CLI 生成到 `src/shared/components/ui`（`pnpm dlx shadcn-vue@<版本> add <组件>`），之后检查 `import { cn }` 的路径应为 `@/shared/utils/cn`，并删掉 CLI 可能多装的包。
+  - 颜色、圆角只用 `styles/tokens.css` 中的令牌（Tailwind 类 `bg-primary`、`text-up` / `text-down` 等），不写死颜色。数字、金额、日期用 `shared/utils/format.ts`（`Intl`）格式化。
+  - 接口统一走 `shared/api/http.ts` 的 `request()`（带令牌、401 续期重试、`ApiError`）；错误用 `ErrorAlert` / `useErrorMessage` 显示。服务端数据用 TanStack Query，全局状态放 `shared/stores/`。
+  - 需要登录的路由加 `meta: { requiresAuth: true }`。
+  - 测试用 Vitest + MSW（`src/test/server.ts`），挂载组件用 `src/test/render.ts`；测试里的中文断言读 `zh-CN.json` 的值。
 - **多语言与代码语言**（design.md 12.4）：
-  - 前端所有页面必须支持中英文切换，文案全部走 vue-i18n，不硬编码。
+  - 前端所有页面必须支持中英文切换，文案全部走 vue-i18n，不硬编码（ESLint `@intlify/vue-i18n/no-raw-text` 检查模板）。新文案同时加进 `web/src/locales/en-US.json` 和 `zh-CN.json`，key 一致性有测试。
   - 代码里只能用英文，不能出现任何中文：注释、日志、异常信息、配置、脚本、SQL、测试名和测试数据都算代码。唯一例外是 `web/src/locales/zh-CN.*` 语言包；Markdown 文档不算代码，继续用中文。
   - 后端不做国际化，只返回英文错误码（Problem Details 的 `code`、风控 `rule` 等），由前端翻译。
   - P0-T08 起 `./gradlew build` 会用 `scripts/check-no-chinese.sh` 检查。

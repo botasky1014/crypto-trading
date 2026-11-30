@@ -1,0 +1,111 @@
+{
+  "app": {
+    "name": "加密交易",
+    "tagline": "在真实交易所的模拟环境中练习加密货币交易"
+  },
+  "nav": {
+    "main": "主导航",
+    "market": "行情",
+    "trade": "交易",
+    "portfolio": "资产",
+    "orders": "订单",
+    "strategies": "策略",
+    "settings": "设置"
+  },
+  "auth": {
+    "signIn": "登录",
+    "signOut": "退出登录",
+    "accountMenu": "账户菜单",
+    "signingIn": "正在登录…",
+    "callbackFailed": "登录未能完成。",
+    "backHome": "返回首页"
+  },
+  "home": {
+    "title": "用虚拟资金交易加密货币",
+    "subtitle": "注册即可获得带有虚拟美元的账户，实时查看行情。",
+    "getStarted": "登录或注册",
+    "openSettings": "我的设置"
+  },
+  "pages": {
+    "market": "行情",
+    "trade": "交易",
+    "portfolio": "资产",
+    "orders": "订单",
+    "strategies": "策略",
+    "settings": "设置",
+    "notFound": "页面不存在"
+  },
+  "comingSoon": {
+    "badge": "即将推出",
+    "description": "{page}功能正在开发中，很快就会在这里上线。"
+  },
+  "notFound": {
+    "description": "你访问的页面不存在。",
+    "backHome": "返回首页"
+  },
+  "settings": {
+    "profile": {
+      "title": "个人信息",
+      "description": "来自登录服务的账户信息。",
+      "username": "用户名",
+      "email": "邮箱",
+      "userId": "用户 ID",
+      "memberSince": "注册时间",
+      "status": "状态",
+      "notProvided": "未提供"
+    },
+    "status": {
+      "ACTIVE": "正常",
+      "RESETTING": "重置中"
+    },
+    "preferences": {
+      "title": "偏好设置",
+      "description": "保存在你的账户中，所有设备通用。",
+      "saving": "正在保存…",
+      "saved": "已保存"
+    },
+    "language": {
+      "label": "语言",
+      "followBrowser": "跟随浏览器",
+      "zhCN": "简体中文",
+      "enUS": "英文"
+    },
+    "theme": {
+      "label": "主题",
+      "followSystem": "跟随系统",
+      "LIGHT": "浅色",
+      "DARK": "深色"
+    },
+    "priceColor": {
+      "label": "涨跌颜色",
+      "RED_UP": "红涨绿跌",
+      "GREEN_UP": "绿涨红跌",
+      "rising": "上涨",
+      "falling": "下跌"
+    }
+  },
+  "common": {
+    "loading": "加载中…",
+    "retry": "重试"
+  },
+  "errors": {
+    "title": "出错了",
+    "generic": "发生了意外错误。参考编号：{traceId}",
+    "genericNoTrace": "发生了意外错误。",
+    "NETWORK_ERROR": "无法连接服务器，请检查网络后重试。",
+    "BAD_REQUEST": "请求无效。",
+    "VALIDATION_FAILED": "部分内容填写有误。",
+    "UNSUPPORTED_API_VERSION": "当前页面版本已不再支持，请刷新页面。",
+    "UNAUTHORIZED": "登录已过期，请重新登录。",
+    "FORBIDDEN": "你没有执行此操作的权限。",
+    "NOT_FOUND": "找不到要访问的内容。",
+    "METHOD_NOT_ALLOWED": "不支持此操作。",
+    "NOT_ACCEPTABLE": "服务器无法按要求的格式返回结果。",
+    "CONFLICT": "数据同时在别处被修改，请重试。",
+    "PAYLOAD_TOO_LARGE": "请求内容过大。",
+    "UNSUPPORTED_MEDIA_TYPE": "不支持的请求格式。",
+    "TOO_MANY_REQUESTS": "请求过于频繁，请稍后再试。",
+    "INTERNAL_ERROR": "服务器出现问题。参考编号：{traceId}",
+    "SERVICE_UNAVAILABLE": "服务暂时不可用，请稍后再试。"
+  }
+}

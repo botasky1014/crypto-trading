@@ -58,7 +58,16 @@
 
    `http/gateway.http` 经网关调用接口；Swagger UI：http://localhost:8080/swagger-ui.html（点 Authorize 用 Keycloak 登录）。
 
-7. 查看指标：
+7. 启动前端（http://localhost:5173，需要 gateway 和 account 同时运行）：
+
+   ```bash
+   pnpm -C web install
+   pnpm -C web dev
+   ```
+
+   点"登录"跳到 Keycloak，可以自助注册，也可以用开发账号 `alice`。前端检查：`pnpm -C web test`、`pnpm -C web lint`、`pnpm -C web build`。
+
+8. 查看指标：
 
    ```bash
    scripts/dev.sh up core obs
@@ -66,7 +75,7 @@
 
    Prometheus：http://localhost:9090/targets；Grafana：http://localhost:3000（用户 `admin`，密码见 `.env.local` 的 `GRAFANA_ADMIN_PASSWORD`），首页就是 `Service Instances` 大盘。
 
-8. 其他命令见 [docs/plan.md](docs/plan.md) 第 5 节。
+9. 其他命令见 [docs/plan.md](docs/plan.md) 第 5 节。
 
 ## 目录
 
@@ -77,6 +86,7 @@
 | `build-logic/`、`platform/` | Gradle 约定插件、版本平台 |
 | `libs/` | 公共库（`common-core`、`common-web`、`common-mybatis`、`common-observability`、`architecture-rules`） |
 | `services/` | 微服务：`gateway`（入口，8080）、`account`（用户档案与偏好，8081）；临时示例服务 `hello`（P1-T09 删除） |
+| `web/` | Vue 前端（Vite、pnpm） |
 | `deploy/compose/` | 本地 Docker Compose 中间件 |
 | `deploy/keycloak/` | Keycloak realm 配置（启动时自动导入） |
 | `deploy/nacos/` | Nacos 初始配置（`<命名空间>/<Data ID>`） |

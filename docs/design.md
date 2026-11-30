@@ -1219,9 +1219,11 @@ web/src/
 │   ├── settings/
 │   └── admin/
 ├── shared/
-│   ├── components/ui/     # shadcn-vue 组件
+│   ├── components/ui/     # shadcn-vue 组件（components/ 下放公共组件：顶栏、占位、错误提示）
 │   ├── composables/       # useMarketStream 等
 │   ├── api/               # HTTP 客户端、OpenAPI 生成的类型
+│   ├── auth/              # OIDC 客户端（oidc-client-ts）、登录回调页
+│   ├── stores/            # 全局 Pinia store：登录状态、偏好
 │   └── utils/             # decimal、格式化
 ├── locales/               # zh-CN、en-US
 ├── router/
