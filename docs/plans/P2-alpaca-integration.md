@@ -73,9 +73,21 @@ vault kv get -field=key-id secret/crypto-trading/alpaca   # 能读到
 测试覆盖：配置为 live 地址时上下文启动失败；`Symbol` 三种格式互转。
 
 **Checklist：**
-- [ ] live 地址会导致启动失败
-- [ ] 凭据不出现在日志中（测试断言）
-- [ ] `Symbol` 测试覆盖 5 个默认交易对
+- [x] live 地址会导致启动失败
+- [x] 凭据不出现在日志中（测试断言）
+- [x] `Symbol` 测试覆盖 5 个默认交易对
+
+**说明（2026-12-01 完成时）：**
+- 模块 `libs/alpaca-spring-boot-starter`，根包 `com.cryptotrading.alpaca`：`config/`（`AlpacaProperties`、`AlpacaAutoConfiguration`、`AlpacaLiveGuard`、`AlpacaLiveEndpointException`、`AlpacaLiveGuardFailureAnalyzer`、`AlpacaVaultCredentials`）、`model/Symbol`、`AlpacaMetrics`（指标名常量）。自动配置登记在 `META-INF/spring/...AutoConfiguration.imports`，`EnvironmentPostProcessor` 和 `FailureAnalyzer` 登记在 `spring.factories`。依赖：`api` 引入 `spring-boot-starter` 和 `spring-cloud-starter-vault-config`（5.0.4，由 Spring Cloud BOM 管理，没有新增版本）；`spring-boot-configuration-processor` 生成属性元数据。
+- `AlpacaProperties`（`alpaca.*`，可变类，令牌桶参数以后要从 Nacos 刷新）：`key-id`、`secret-key`、`trading-url`（默认 `https://paper-api.alpaca.markets`）、`data-url`（`https://data.alpaca.markets`）、`market-data-stream-url`（`wss://stream.data.alpaca.markets/v1beta3/crypto/us`）、`trade-updates-stream-url`（`wss://paper-api.alpaca.markets/stream`）、`mock-hosts`、`timeouts.connect / query / order`（2s / 3s / 5s，取自 P2-T05）、`rate-limit.*`（全局 180 / 用户 20 次每分钟、系统查询 30%、后台 50%、429 后冻结 10s，取自 design.md 5.6）。`toString()` 把两个凭据替换为 `******`。
+- **live 保护的具体规则（执行时自定）：** 交易类地址（交易 REST、成交回报 WS）的主机只能是 `paper-api.alpaca.markets`；行情类（行情 REST、行情 WS）只能是 `data.alpaca.markets` / `stream.data.alpaca.markets`；Alpaca 主机必须用 `https` / `wss`；URL 里不能带用户信息。`alpaca.markets` 以外的主机必须在 `alpaca.mock-hosts` 中（默认 `localhost`、`127.0.0.1`、`::1`、`alpaca-mock`，供 alpaca-mock 使用），而 `alpaca.markets` 下的主机写进 `mock-hosts` 也无效。所以不论怎么配置，`api.alpaca.markets` 都会让启动失败。另外 `key-id` / `secret-key` 为空也让启动失败。所有问题一次列出，信息里不含凭据。P2-T03 起客户端创建时再调用一次 `AlpacaLiveGuard.check`。
+- **凭据注入方式与计划的差异：** 原打算用 `vault://secret/crypto-trading/alpaca?prefix=alpaca.` 直接映射到 `alpaca.*`，但 Spring Cloud Vault 5.0.4 的 `?prefix=` 有问题（查询串留在了 Vault 路径里，详见 `docs/verification/compatibility.md` P2-T02）。改为：服务导入 `vault://secret/crypto-trading/alpaca`（字段成为顶层属性 `key-id` / `secret-key`），starter 的 `AlpacaVaultCredentials` 以最低优先级提供 `alpaca.key-id=${key-id:}`、`alpaca.secret-key=${secret-key:}`；测试直接设 `alpaca.*` 即可覆盖。Vault 中的字段名保持 P2-T01 的 `key-id` / `secret-key` 不变。
+- 引入 starter 后，classpath 上就有 Spring Cloud Vault，不连 Vault 的程序或测试要设 `spring.cloud.vault.enabled=false`。
+- `Symbol`（record，`base` / `quote`）：`parse("BTC/USD")`、`fromPath("BTC-USD")`、`fromUrlEncoded("BTC%2FUSD")`，`value()` / `toString()`、`toPath()`、`toUrlEncoded()`。资产代码只允许大写字母和数字，解析严格（不去空格、不转大小写）。
+- 验证：
+  - `./gradlew :libs:alpaca-spring-boot-starter:test`：44 个测试通过。其中 `AlpacaAutoConfigurationTest` 21 个：默认地址；12 种不合规地址（live 交易 REST / 成交回报 WS、大小写和末尾点号变体、broker-api、交易与行情域名互换、仿冒域名、未知主机、`http` / `ws` 明文、URL 带用户信息）启动失败；live 主机写进 `mock-hosts` 仍然失败；4 种 mock 主机可以启动；缺少凭据失败；`FailureAnalyzer` 的说明；DEBUG 日志和 `toString()` 中没有密钥。`SymbolTest` 20 个（5 个默认交易对的三种格式互转，以及非法输入）。`AlpacaVaultCredentialsTest` 3 个、ArchUnit 1 个。
+  - 额外加了 `./gradlew :libs:alpaca-spring-boot-starter:integrationTest`（Testcontainers Vault，按 `vault-init.sh` 的方式建 KV v2、`order` 策略和 AppRole），4 个测试通过：`order` 身份登录后 `alpaca.key-id` / `secret-key` 取到 Vault 中的值，DEBUG 日志中没有密钥；无策略的 `account` 身份 403、启动失败；错误的 secret-id 启动失败；关闭 Vault 时直接设属性可以启动。
+  - `./gradlew build` 通过。
 
 ---
 

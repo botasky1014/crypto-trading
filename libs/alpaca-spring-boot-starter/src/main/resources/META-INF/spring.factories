@@ -1,0 +1,4 @@
+org.springframework.boot.EnvironmentPostProcessor=\
+com.cryptotrading.alpaca.config.AlpacaVaultCredentials
+org.springframework.boot.diagnostics.FailureAnalyzer=\
+com.cryptotrading.alpaca.config.AlpacaLiveGuardFailureAnalyzer

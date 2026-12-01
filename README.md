@@ -77,7 +77,7 @@
 | `docs/` | 设计、计划、环境准备、验证记录 |
 | `scripts/` | 开发脚本（`doctor.sh`、`dev.sh`） |
 | `build-logic/`、`platform/` | Gradle 约定插件、版本平台 |
-| `libs/` | 公共库（`common-core`、`common-web`、`common-mybatis`、`common-observability`、`architecture-rules`） |
+| `libs/` | 公共库（`common-core`、`common-web`、`common-mybatis`、`common-observability`、`architecture-rules`、`alpaca-spring-boot-starter`） |
 | `services/` | 微服务：`gateway`（入口，8080）、`account`（用户档案与偏好，8081） |
 | `web/` | Vue 前端（Vite、pnpm） |
 | `deploy/compose/` | 本地 Docker Compose 中间件 |

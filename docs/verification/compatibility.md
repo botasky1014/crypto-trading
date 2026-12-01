@@ -149,3 +149,32 @@ class XxxMapperTest {
 | node-gradle（`com.github.node-gradle.node`） | 7.1.0 | 和 Gradle 9、配置缓存一起使用没有问题。`download = false` 时不会往项目里加仓库，所以不和 `FAIL_ON_PROJECT_REPOS` 冲突。注意：默认的 `pnpmSetup` 会用 npm 往 `web/.gradle` 里装最新版 pnpm，不管 `packageManager` 写的是哪个版本，所以要禁用这个任务，改用 corepack 的 pnpm |
 | openapi-typescript | 7.13.0 | 它声明的 peer 依赖是 `typescript ^5.x`，在 TypeScript 6.0.3 下生成也正常；pnpm 会报 peer 不匹配的提示 |
 | springdoc 3.2.0 + swagger-core 2.2.55 | — | 默认把所有属性都当成可选、都不能为 `null`，不识别 JSpecify 的 `@Nullable`（它是 TYPE_USE 注解，在字段的 `getAnnotatedType()` 上，不在字段本身上）。common-web 的 `NullabilityModelConverter`（实现 swagger 的 `ModelConverter`，springdoc 自动注册这类 bean）把规则改成和代码一致。OpenAPI 3.1 下用 `type: [X, "null"]` 表示可为空；有 `enum` 的属性还要把 `null` 加进 `enum`，否则 openapi-typescript 生成的类型里没有 `\| null` |
+
+## P2-T02：Spring Cloud Vault 5.0.4（2026-12-01）
+
+**结论：Spring Cloud Vault 5.0.4（Spring Cloud 2025.1.5，spring-vault-core 4.0.5）在 Boot 4.1.3 上可用。** 用 config data 导入 KV v2 secret、AppRole 登录都正常（`alpaca-spring-boot-starter` 的 `integrationTest`，Testcontainers 2.0.5 的 `testcontainers-vault`，镜像 `hashicorp/vault:2.2.2`）。
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| `spring.config.import: vault://secret/crypto-trading/alpaca?prefix=alpaca.` 读不到任何值，日志 `Path segment must not contain control characters` | 5.0.4 能从查询串里解析出 `prefix`，但构造 `KeyValueSecretBackendMetadata` 时用的是带查询串的整个路径，请求的路径变成 `secret/crypto-trading/alpaca?prefix=alpaca.` | 不用 `?prefix=`。导入写成 `vault://secret/crypto-trading/alpaca`，字段成为顶层属性 `key-id` / `secret-key`；starter 的 `AlpacaVaultCredentials`（`EnvironmentPostProcessor`，最低优先级）提供 `alpaca.key-id=${key-id:}`、`alpaca.secret-key=${secret-key:}`。P10 升级时再检查是否修复 |
+| 读取被拒（403）、AppRole 登录失败时启动并不失败，只有 INFO `Vault location [...] not resolvable` 和一条 WARN | `spring.cloud.vault.fail-fast` 默认为 `false`，导入结果为空 | starter 的 live 保护要求 `alpaca.key-id` / `alpaca.secret-key` 非空，启动仍然失败，并由 `FailureAnalyzer` 给出说明；根因看前面的 403 / `invalid role or secret ID` 日志 |
+| classpath 上有 Spring Cloud Vault、但没有配置 Vault 时启动失败：`Cannot create authentication mechanism for TOKEN` | `VaultAutoConfiguration` 默认启用、默认 TOKEN 认证 | 不连 Vault 的测试和程序设置 `spring.cloud.vault.enabled=false` |
+
+- KV v2 的路径写法和 CLI 一样（`secret/crypto-trading/alpaca`，不写 `data/`）。Spring Cloud Vault 先用 `sys/internal/ui/mounts` 判断挂载点的版本，再去读 `secret/data/...`；只有 `default` 策略的身份也能查到挂载点信息，所以 403 只发生在读数据这一步。
+- 服务配置（P3 起，order / market-data / ledger）：
+
+  ```yaml
+  spring:
+    config:
+      import:
+        - nacos:<服务名>.yaml
+        - vault://secret/crypto-trading/alpaca
+    cloud:
+      vault:
+        uri: ${VAULT_ADDR:http://127.0.0.1:8200}
+        authentication: APPROLE
+        app-role:
+          role-id: ${VAULT_ROLE_ID_<SVC>}
+          secret-id: ${VAULT_SECRET_ID_<SVC>}
+  ```
+

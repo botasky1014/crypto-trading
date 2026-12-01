@@ -1,0 +1,23 @@
+// Alpaca integration library (design.md 3.2, 5.6, 8.3): configuration with live protection, the
+// symbol value object, and (later in P2) the REST / WebSocket clients and the rate limiter.
+// Activated through Spring Boot auto-configuration; order, market-data and ledger depend on it.
+plugins {
+    id 'java-library'
+    id 'crypto-trading.java-conventions'
+    id 'crypto-trading.test-conventions'
+}
+
+dependencies {
+    api 'org.springframework.boot:spring-boot-starter'
+    // The platform key is read from Vault (secret/crypto-trading/alpaca) through Spring Cloud Vault's
+    // config data import; every user of the starter needs it.
+    api 'org.springframework.cloud:spring-cloud-starter-vault-config'
+    annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+
+    // Vault in a container: the key really arrives through Spring Cloud Vault with AppRole login.
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'
+    integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    integrationTestImplementation 'org.testcontainers:testcontainers-vault'
+}
