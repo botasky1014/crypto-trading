@@ -29,11 +29,28 @@ scripts/dev.sh up core
 vault kv get -field=key-id secret/crypto-trading/alpaca   # 能读到
 # 使用 account 服务的身份（无策略）读取同一路径   # 被拒绝
 ```
+本机没有装 `vault` CLI，用容器里的：`docker exec -e VAULT_TOKEN=<VAULT_DEV_ROOT_TOKEN> crypto-trading-vault-1 vault kv get -field=key-id secret/crypto-trading/alpaca`。
 
 **Checklist：**
-- [ ] Key 只在 `.env.local` 与 Vault 中
-- [ ] 三个策略只读、其他身份无权访问
-- [ ] 重启 Vault 后重新执行可恢复
+- [x] Key 只在 `.env.local` 与 Vault 中
+- [x] 三个策略只读、其他身份无权访问
+- [x] 重启 Vault 后重新执行可恢复
+
+**说明（2026-12-01 完成时）：**
+- `scripts/vault-init.sh` 只用 Vault HTTP API（curl + jq），本机不需要 `vault` CLI；幂等，可以单独执行。root token 通过 header 文件、密钥通过 stdin / 环境变量传给 curl / jq，不出现在进程参数里。依次做：
+  - 确认 `secret/` 是 KV v2（dev 模式自带，没有就挂载）；
+  - `.env.local` 中 `ALPACA_KEY_ID`、`ALPACA_SECRET_KEY` 都有值时写入 `secret/crypto-trading/alpaca`（字段 `key-id`、`secret-key`），内容没变就不写新版本；为空时只打印警告、不失败，所以没有 Alpaca Key 也能正常 `up core`；
+  - 策略 `order`、`market-data`、`ledger`：只有 `path "secret/data/crypto-trading/alpaca" { capabilities = ["read"] }`；
+  - 启用 AppRole，每个服务一个同名角色：`order`、`market-data`、`ledger` 绑定同名策略；`account` 不绑定策略（只有 `default`），用来验证"其他身份无权访问"。token TTL 1 小时、最长 24 小时，secret-id 不过期、不限次数。
+- **role-id / secret-id 不由 Vault 生成，而是固定取自 `.env.local`**（`VAULT_ROLE_ID_<SVC>` / `VAULT_SECRET_ID_<SVC>`，`<SVC>` 为 `ORDER`、`MARKET`、`LEDGER`、`ACCOUNT`，与 `DB_PASSWORD_*` 的后缀一致），用 AppRole 的自定义 role-id 和 `custom-secret-id` 写入。这样它们和其他密钥一样由 `dev.sh` 生成随机值，Vault 重启后再执行脚本得到的是同一套凭据，服务配置不用改。其他服务需要 Vault 时，在脚本的 `APPROLES` 和 `.env.example` 里各加一项。
+- `dev.sh`：`up core` 在 Nacos 初始化之后执行 `vault-init.sh`（失败只打印警告，与 Nacos 初始化一致）；`ALPACA_KEY_ID`、`ALPACA_SECRET_KEY` 列在 `USER_PROVIDED_KEYS` 中，不生成随机值，只在 `.env.local` 中补一个空行并提示用户自己填写。`.env.example` 新增上述 10 个键。
+- 验证（`.env.local` 里还没有 Alpaca Key，Key 相关的步骤用占位值做，测完已删除）：
+  - `scripts/dev.sh up core`：生成 8 个 AppRole 凭据，提示需要填写 Alpaca Key，创建 4 个 AppRole。
+  - 用 root token 在 `secret/crypto-trading/alpaca` 写入占位值后，容器内 `vault kv get -field=key-id` 能读到。
+  - 用各 AppRole 登录后读同一路径：`order`、`market-data`、`ledger` 返回 200，写入 403，读 `secret/data/crypto-trading/other` 403；`account`（策略只有 `default`）读取 403（`permission denied`）。错误的 secret-id 登录返回 400。
+  - `docker restart` Vault 后登录返回 403（数据已丢失）；再执行脚本（用 scratchpad 中的副本和占位 Key）后，4 个角色用原来的凭据登录都返回 200，secret 从 `.env.local` 写入；第二次执行没有任何输出（幂等），secret 仍是版本 1。
+  - `./gradlew build` 通过；`shellcheck scripts/vault-init.sh` 无警告。
+- **待用户完成：** 在 `.env.local` 填入 `ALPACA_KEY_ID`、`ALPACA_SECRET_KEY`（P2 前置条件），再执行 `scripts/vault-init.sh`（或 `scripts/dev.sh up core`）。
 
 ---
 

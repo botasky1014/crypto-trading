@@ -31,7 +31,7 @@
 
    首次运行会在 `.env.local` 中生成本地密码。Nacos 控制台：http://localhost:8849（用户 `nacos`，密码见 `.env.local` 的 `NACOS_ADMIN_PASSWORD`）。
 
-   Keycloak：http://localhost:8180（管理员 `kc-admin`，密码见 `.env.local` 的 `KEYCLOAK_ADMIN_PASSWORD`），realm `crypto-trading` 自动导入，开发账号见 [deploy/keycloak/README.md](deploy/keycloak/README.md)。`up core` 同时会创建 Nacos 命名空间 `dev`，发布 `deploy/nacos/` 中的初始配置（已存在的不覆盖），并创建服务用的 Nacos 账号 `svc-dev`、`config-admin`（密码同样在 `.env.local`）。
+   Keycloak：http://localhost:8180（管理员 `kc-admin`，密码见 `.env.local` 的 `KEYCLOAK_ADMIN_PASSWORD`），realm `crypto-trading` 自动导入，开发账号见 [deploy/keycloak/README.md](deploy/keycloak/README.md)。`up core` 同时会创建 Nacos 命名空间 `dev`，发布 `deploy/nacos/` 中的初始配置（已存在的不覆盖），并创建服务用的 Nacos 账号 `svc-dev`、`config-admin`（密码同样在 `.env.local`），最后执行 `scripts/vault-init.sh` 初始化 Vault（见下面的"密钥"一节）。
 
 4. 启动 account 服务（用户档案与偏好，端口 8081），`bootRun` 会读取 `.env.local` 中的密钥，IntelliJ 里也可以用运行配置 `account`（`.run/account.run.xml`）：
 
@@ -90,3 +90,5 @@
 ## 密钥
 
 密钥只放在 `.env.local`（已被 git 忽略）或 Vault，不要提交到仓库。
+
+平台的 Alpaca 模拟盘 Key 需要自己填进 `.env.local` 的 `ALPACA_KEY_ID`、`ALPACA_SECRET_KEY`（`dev.sh` 不会为它们生成值）。`scripts/vault-init.sh` 把它写入 Vault `secret/crypto-trading/alpaca`，并为服务创建只读策略和 AppRole（role-id / secret-id 也在 `.env.local`）。Vault 是 dev 模式，重启会丢数据，`scripts/dev.sh up core` 每次都会重新执行这个脚本，填好 Key 后也可以单独执行。

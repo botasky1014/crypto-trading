@@ -38,6 +38,7 @@
 | 启动 / 停止中间件 | `scripts/dev.sh up core [mq] [obs] [mock]` / `scripts/dev.sh down` |
 | 查看容器状态 / 内存 | `scripts/dev.sh ps` / `scripts/dev.sh stats` |
 | 环境自检 | `scripts/doctor.sh` |
+| 初始化 Vault | `scripts/vault-init.sh`（`up core` 会自动执行） |
 | 构建与全部检查 | `./gradlew build` |
 | 自动格式化 | `./gradlew spotlessApply` |
 | 覆盖率报告 | `./gradlew test integrationTest jacocoTestReport`（`build/reports/jacoco/`） |
@@ -51,6 +52,7 @@
 
 - `bootRun` 会把根目录 `.env.local` 读成环境变量（`crypto-trading.spring-service` 插件），服务配置里用 `${KEY}` 引用密钥；IntelliJ 运行配置（`.run/*.run.xml`）用 Gradle 类型执行 `bootRun`。
 - Nacos 初始配置放在 `deploy/nacos/<命名空间>/<Data ID>`（分组 `DEFAULT_GROUP`），`scripts/dev.sh up core` 只发布 Nacos 中还不存在的配置，不覆盖已有修改。服务用 `spring.config.import: nacos:<服务名>.yaml`（命名空间 `dev`）。
+- Vault（`core`，dev 模式，http://localhost:8200，重启丢数据）：`scripts/vault-init.sh` 幂等地写入平台 Alpaca Key（`secret/crypto-trading/alpaca`，字段 `key-id` / `secret-key`，来自 `.env.local` 的 `ALPACA_KEY_ID` / `ALPACA_SECRET_KEY`，这两个键由用户填写，`dev.sh` 不生成）、只读策略 `order` / `market-data` / `ledger`，以及每个服务一个 AppRole。AppRole 的 role-id / secret-id 固定取自 `.env.local`（`VAULT_ROLE_ID_<SVC>` / `VAULT_SECRET_ID_<SVC>`，后缀同 `DB_PASSWORD_*`），重启后凭据不变；新服务要用 Vault 时在脚本的 `APPROLES` 和 `.env.example` 里各加一项。本机没有 `vault` CLI，用 `docker exec -e VAULT_TOKEN=... crypto-trading-vault-1 vault ...` 或 HTTP API。
 - Nacos 账号：服务一律用 `svc-dev`（配置只读、注册读写，密码 `NACOS_SERVICE_PASSWORD`）；只有 account 写配置时用 `config-admin`；管理员 `nacos` 不给服务用。账号由 `scripts/dev.sh up core` 创建。
 - Grafana（`obs`，http://localhost:3000）只能用 Keycloak 中有 `admin` 角色的账号单点登录（Editor），其他用户被拒绝。内置管理员 `grafana-admin` 只作应急：`GRAFANA_LOGIN_FORM_DISABLED=false scripts/dev.sh up obs` 临时打开登录表单，或用 Basic 认证调 API。
 - Keycloak（`core`，http://localhost:8180）：realm 文件 `deploy/keycloak/realm-crypto-trading.json` 只在 realm 不存在时导入，文件里的密钥一律写成 `${ENV}` 占位符（值在 `.env.local`，经 Compose 传给容器）；控制台改了 realm 后用 `scripts/keycloak-export.sh` 导出回仓库。令牌 issuer 固定为 `http://localhost:8180/realms/crypto-trading`。

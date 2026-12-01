@@ -9,9 +9,10 @@
 #   scripts/dev.sh reset             stop everything and DELETE all volumes (asks first)
 #
 # Secrets come from .env.local in the repository root. `up` generates a random value for
-# every key of .env.example that is missing from .env.local; existing values are never changed.
-# `up core` also creates the Nacos namespaces, publishes missing initial configs (deploy/nacos/)
-# and sets up the Nacos service accounts (svc-dev, config-admin).
+# every key of .env.example that is missing from .env.local (except the Alpaca key, which you
+# fill in yourself); existing values are never changed.
+# `up core` also creates the Nacos namespaces, publishes missing initial configs (deploy/nacos/),
+# sets up the Nacos service accounts (svc-dev, config-admin) and runs scripts/vault-init.sh.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,6 +20,8 @@ COMPOSE_FILE="$ROOT_DIR/deploy/compose/docker-compose.yml"
 ENV_FILE="$ROOT_DIR/.env.local"
 ENV_EXAMPLE="$ROOT_DIR/.env.example"
 ALL_PROFILES=(core mq obs mock)
+# Keys of .env.example that you fill in yourself: never generated.
+USER_PROVIDED_KEYS=(ALPACA_KEY_ID ALPACA_SECRET_KEY)
 NACOS_API=http://127.0.0.1:8848/nacos
 # Nacos accounts with least privilege (namespace `dev`); the admin user `nacos` is for the console only.
 #   svc-dev       all services: read config, register / discover services
@@ -35,15 +38,20 @@ NACOS_ACCOUNTS=(
 die() { echo "error: $*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
 # Fill in missing keys of .env.local with random values.
 ensure_env() {
   [ -f "$ENV_FILE" ] || { umask 077; : >"$ENV_FILE"; }
-  local key generated=()
+  local key generated=() missing=()
   while IFS= read -r key; do
+    if [[ " ${USER_PROVIDED_KEYS[*]} " == *" $key "* ]]; then
+      grep -qE "^${key}=" "$ENV_FILE" || printf '%s=\n' "$key" >>"$ENV_FILE"
+      grep -qE "^${key}=.+" "$ENV_FILE" || missing+=("$key")
+      continue
+    fi
     if ! grep -qE "^${key}=.+" "$ENV_FILE"; then
       local value
       case "$key" in
@@ -58,6 +66,9 @@ ensure_env() {
   done < <(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' "$ENV_EXAMPLE")
   if [ "${#generated[@]}" -gt 0 ]; then
     echo "Generated random values in .env.local for: ${generated[*]}"
+  fi
+  if [ "${#missing[@]}" -gt 0 ]; then
+    echo "note: fill in .env.local yourself (needed from P2 on): ${missing[*]}"
   fi
 }
 
@@ -196,7 +207,11 @@ cmd_up() {
   for p in "$@"; do args+=(--profile "$p"); done
   docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "${args[@]}" up -d --wait --wait-timeout 300
   for p in "$@"; do
-    if [ "$p" = core ]; then init_nacos_admin; init_nacos_configs; init_nacos_accounts; fi
+    if [ "$p" = core ]; then
+      init_nacos_admin; init_nacos_configs; init_nacos_accounts
+      # Vault dev mode loses everything on restart: re-create the secrets, policies and AppRoles.
+      "$ROOT_DIR/scripts/vault-init.sh" || echo "warning: scripts/vault-init.sh failed" >&2
+    fi
   done
   compose ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
 }
