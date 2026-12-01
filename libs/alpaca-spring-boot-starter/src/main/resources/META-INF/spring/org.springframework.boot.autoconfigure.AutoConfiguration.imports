@@ -1,1 +1,2 @@
 com.cryptotrading.alpaca.config.AlpacaAutoConfiguration
+com.cryptotrading.alpaca.config.AlpacaRateLimiterAutoConfiguration

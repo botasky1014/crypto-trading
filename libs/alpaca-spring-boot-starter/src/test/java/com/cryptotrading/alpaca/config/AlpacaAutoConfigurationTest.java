@@ -42,8 +42,14 @@ class AlpacaAutoConfigurationTest {
             assertThat(properties.getTradeUpdatesStreamUrl()).hasToString("wss://paper-api.alpaca.markets/stream");
             assertThat(properties.getTimeouts().getQuery()).isEqualTo(Duration.ofSeconds(3));
             assertThat(properties.getTimeouts().getOrder()).isEqualTo(Duration.ofSeconds(5));
-            assertThat(properties.getRateLimit().getGlobalPerMinute()).isEqualTo(180);
-            assertThat(properties.getRateLimit().getUserPerMinute()).isEqualTo(20);
+            assertThat(properties.getRateLimit().getGlobalCapacity()).isEqualTo(180);
+            assertThat(properties.getRateLimit().getUserCapacity()).isEqualTo(20);
+            assertThat(properties.getRateLimit().getRefillPeriod()).isEqualTo(Duration.ofMinutes(1));
+            assertThat(properties.getRateLimit().getSystemQueryMinRemainingPercent())
+                    .isEqualTo(30);
+            assertThat(properties.getRateLimit().getBackgroundMinRemainingPercent())
+                    .isEqualTo(50);
+            assertThat(properties.getRateLimit().getFreezeAfterRateLimited()).isEqualTo(Duration.ofSeconds(10));
             assertThat(properties.getKeyId()).isEqualTo(KEY_ID);
             assertThat(properties.getSecretKey()).isEqualTo(SECRET_KEY);
         });

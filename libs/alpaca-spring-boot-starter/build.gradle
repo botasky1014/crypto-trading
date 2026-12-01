@@ -12,6 +12,9 @@ dependencies {
     // REST clients: Spring HTTP Interface over RestClient with the JDK HttpClient (P2-T03).
     api 'org.springframework.boot:spring-boot-starter-restclient'
     api 'org.springframework.boot:spring-boot-starter-jackson'
+    // Two-level token bucket shared by all instances (P2-T04) and its rejection counter.
+    api 'org.springframework.boot:spring-boot-starter-data-redis'
+    api 'io.micrometer:micrometer-core'
     // The platform key is read from Vault (secret/crypto-trading/alpaca) through Spring Cloud Vault's
     // config data import; every user of the starter needs it.
     api 'org.springframework.cloud:spring-cloud-starter-vault-config'
@@ -20,10 +23,13 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     // Alpaca REST API stubbed with samples from the official documentation.
     testImplementation 'org.wiremock:wiremock-standalone'
-    testImplementation 'io.micrometer:micrometer-core'
 
     // Vault in a container: the key really arrives through Spring Cloud Vault with AppRole login.
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'
     integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     integrationTestImplementation 'org.testcontainers:testcontainers-vault'
+    // Rate limiter against a real Redis, and its counter on /actuator/prometheus.
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-actuator'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    integrationTestImplementation 'io.micrometer:micrometer-registry-prometheus'
 }

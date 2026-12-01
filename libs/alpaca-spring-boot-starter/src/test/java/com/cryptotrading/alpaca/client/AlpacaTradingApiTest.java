@@ -125,6 +125,30 @@ class AlpacaTradingApiTest extends AlpacaApiTestSupport {
     }
 
     @Test
+    void rateLimitedFreezesTheGlobalBucket() {
+        CountingRateLimiter limiter = new CountingRateLimiter(false);
+        AlpacaTradingApi limited = AlpacaClientFactory.trading(properties, observations, limiter);
+        ALPACA.stubFor(
+                get("/v2/positions").willReturn(aResponse().withStatus(429).withBody(sample("error-429.json"))));
+        ALPACA.stubFor(get("/v2/account").willReturn(aResponse().withStatus(500)));
+
+        assertThatThrownBy(limited::listPositions).isInstanceOf(AlpacaRateLimitedException.class);
+        assertThatThrownBy(limited::getAccount).isInstanceOf(AlpacaUnavailableException.class);
+
+        assertThat(limiter.rateLimited).hasValue(1);
+    }
+
+    @Test
+    void failingRateLimiterDoesNotHideThe429() {
+        CountingRateLimiter limiter = new CountingRateLimiter(true);
+        AlpacaTradingApi limited = AlpacaClientFactory.trading(properties, observations, limiter);
+        ALPACA.stubFor(get("/v2/positions").willReturn(aResponse().withStatus(429)));
+
+        assertThatThrownBy(limited::listPositions).isInstanceOf(AlpacaRateLimitedException.class);
+        assertThat(limiter.rateLimited).hasValue(1);
+    }
+
+    @Test
     void getAssetEncodesTheSlashOfThePair() {
         ALPACA.stubFor(get(urlEqualTo("/v2/assets/BTC%2FUSD")).willReturn(okJson(sample("asset-btc-usd.json"))));
 

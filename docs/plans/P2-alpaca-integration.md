@@ -79,7 +79,7 @@ vault kv get -field=key-id secret/crypto-trading/alpaca   # 能读到
 
 **说明（2026-12-01 完成时）：**
 - 模块 `libs/alpaca-spring-boot-starter`，根包 `com.cryptotrading.alpaca`：`config/`（`AlpacaProperties`、`AlpacaAutoConfiguration`、`AlpacaLiveGuard`、`AlpacaLiveEndpointException`、`AlpacaLiveGuardFailureAnalyzer`、`AlpacaVaultCredentials`）、`model/Symbol`、`AlpacaMetrics`（指标名常量）。自动配置登记在 `META-INF/spring/...AutoConfiguration.imports`，`EnvironmentPostProcessor` 和 `FailureAnalyzer` 登记在 `spring.factories`。依赖：`api` 引入 `spring-boot-starter` 和 `spring-cloud-starter-vault-config`（5.0.4，由 Spring Cloud BOM 管理，没有新增版本）；`spring-boot-configuration-processor` 生成属性元数据。
-- `AlpacaProperties`（`alpaca.*`，可变类，令牌桶参数以后要从 Nacos 刷新）：`key-id`、`secret-key`、`trading-url`（默认 `https://paper-api.alpaca.markets`）、`data-url`（`https://data.alpaca.markets`）、`market-data-stream-url`（`wss://stream.data.alpaca.markets/v1beta3/crypto/us`）、`trade-updates-stream-url`（`wss://paper-api.alpaca.markets/stream`）、`mock-hosts`、`timeouts.connect / query / order`（2s / 3s / 5s，取自 P2-T05）、`rate-limit.*`（全局 180 / 用户 20 次每分钟、系统查询 30%、后台 50%、429 后冻结 10s，取自 design.md 5.6）。`toString()` 把两个凭据替换为 `******`。
+- `AlpacaProperties`（`alpaca.*`，可变类，令牌桶参数以后要从 Nacos 刷新）：`key-id`、`secret-key`、`trading-url`（默认 `https://paper-api.alpaca.markets`）、`data-url`（`https://data.alpaca.markets`）、`market-data-stream-url`（`wss://stream.data.alpaca.markets/v1beta3/crypto/us`）、`trade-updates-stream-url`（`wss://paper-api.alpaca.markets/stream`）、`mock-hosts`、`timeouts.connect / query / order`（2s / 3s / 5s，取自 P2-T05）、`rate-limit.*`（全局 180 / 用户 20 次每分钟、系统查询 30%、后台 50%、429 后冻结 10s，取自 design.md 5.6；P2-T04 把属性名改为 `global-capacity` / `user-capacity` / `refill-period`）。`toString()` 把两个凭据替换为 `******`。
 - **live 保护的具体规则（执行时自定）：** 交易类地址（交易 REST、成交回报 WS）的主机只能是 `paper-api.alpaca.markets`；行情类（行情 REST、行情 WS）只能是 `data.alpaca.markets` / `stream.data.alpaca.markets`；Alpaca 主机必须用 `https` / `wss`；URL 里不能带用户信息。`alpaca.markets` 以外的主机必须在 `alpaca.mock-hosts` 中（默认 `localhost`、`127.0.0.1`、`::1`、`alpaca-mock`，供 alpaca-mock 使用），而 `alpaca.markets` 下的主机写进 `mock-hosts` 也无效。所以不论怎么配置，`api.alpaca.markets` 都会让启动失败。另外 `key-id` / `secret-key` 为空也让启动失败。所有问题一次列出，信息里不含凭据。P2-T03 起客户端创建时再调用一次 `AlpacaLiveGuard.check`。
 - **凭据注入方式与计划的差异：** 原打算用 `vault://secret/crypto-trading/alpaca?prefix=alpaca.` 直接映射到 `alpaca.*`，但 Spring Cloud Vault 5.0.4 的 `?prefix=` 有问题（查询串留在了 Vault 路径里，详见 `docs/verification/compatibility.md` P2-T02）。改为：服务导入 `vault://secret/crypto-trading/alpaca`（字段成为顶层属性 `key-id` / `secret-key`），starter 的 `AlpacaVaultCredentials` 以最低优先级提供 `alpaca.key-id=${key-id:}`、`alpaca.secret-key=${secret-key:}`；测试直接设 `alpaca.*` 即可覆盖。Vault 中的字段名保持 P2-T01 的 `key-id` / `secret-key` 不变。
 - 引入 starter 后，classpath 上就有 Spring Cloud Vault，不连 Vault 的程序或测试要设 `spring.cloud.vault.enabled=false`。
@@ -170,10 +170,41 @@ vault kv get -field=key-id secret/crypto-trading/alpaca   # 能读到
 - 模拟 429 后 10 秒内全部拒绝。
 
 **Checklist：**
-- [ ] Lua 脚本原子性有并发测试
-- [ ] 三种优先级行为正确
-- [ ] 429 冻结行为正确
-- [ ] 指标可在 `/actuator/prometheus` 中看到
+- [x] Lua 脚本原子性有并发测试
+- [x] 三种优先级行为正确
+- [x] 429 冻结行为正确
+- [x] 指标可在 `/actuator/prometheus` 中看到
+
+**说明（2026-12-02 完成时）：**
+- 包 `com.cryptotrading.alpaca.ratelimit`：
+  - 接口 `AlpacaRateLimiter`：`tryAcquireUserOrder(userId)` 用于用户订单的下单和撤单，同时扣用户桶和全局桶；`tryAcquire(priority)` 用于没有用户的调用，只扣全局桶，其中 `ORDER` 用于系统订单（例如重置时的卖单，design.md 5.6）；`onRateLimited()` 用于 429。
+  - 实现 `RedisAlpacaRateLimiter`。
+  - 结果 `RateLimitDecision(allowed, rejectedBy, retryAfter)`：被拒绝时什么都没有扣，`retryAfter` 是预计要等的时间，供 Outbox 延迟投递使用。
+  - 枚举 `RateLimitPriority`（`ORDER` / `SYSTEM_QUERY` / `BACKGROUND`）和 `RateLimitBucket`（`GLOBAL` / `USER`）。
+  - 自动配置 `AlpacaRateLimiterAutoConfiguration`：只在有 `StringRedisTemplate`（即配置了 Redis）时创建。starter 新增 `api` 依赖 `spring-boot-starter-data-redis`、`micrometer-core`。
+- Lua 脚本：
+  - `acquire.lua`：一个脚本内先检查用户桶，再检查全局桶，两者都够才一起扣，所以"任一不足则都不扣"是原子的。时间取 Redis 的 `TIME`，各实例共用一个时钟。桶是 Hash，字段为 `tokens`（允许小数）、`ts`、`frozen_until`。令牌按"容量 / 周期"连续补充。`PEXPIRE` 设为 2 个周期，空闲的桶过期后等同于满桶。
+  - `freeze.lua`：429 时把全局桶清零，冻结 `freeze-after-rate-limited`（默认 10s），并把 `ts` 设为冻结结束时刻。
+- 键：`alpaca:rl:global`、`alpaca:rl:user:<userId>`。`userId` 就是 JWT `sub`，不加花括号（gateway 的 `gw:rl:{sub}` 带花括号，是因为复用了 Spring 自带的脚本）。
+- **执行时自定的几点（如需调整请告知）：**
+  1. **属性改名：** `global-per-minute` / `user-per-minute` 改为 `global-capacity` / `user-capacity` 加 `refill-period`（默认 180、20、1 分钟，含义不变）。这样测试可以把周期设成 1 小时，"并发 200 次、成功数等于容量"能精确断言。这些参数之后放在 Nacos `order.yaml` 的 `alpaca.rate-limit.*` 下（design.md 5.6），每次调用都重新读取，刷新后立即生效。
+  2. **"剩余低于 X%"的判定：** 全局桶当前令牌数 ≥ 容量 × X%（并且 ≥ 1）才放行。所以正好剩 30% 时系统查询还能通过一次，之后低于 30% 就拒绝。
+  3. **429 之后：** 冻结期间不补充，冻结结束后从 0 开始按正常速率补充（不会在冻结结束时一下子放出一批积攒的令牌）。冻结期间被拒时，`retryAfter` = 冻结剩余时间 + 补到所需令牌数的时间：订单约 10.3s，系统查询约 28s，后台约 40s。
+  4. **429 自动处理：** 客户端的错误处理器收到 429 就调用 `onRateLimited()`（自动配置把限流器传给两个客户端）；限流器本身出错（例如 Redis 不可用）只记 WARN，调用方照样收到 `AlpacaRateLimitedException`。**行情 API 的 429 也会冻结全局桶。** 行情是否有独立的限额要到 P2-T09（A3）才知道，在那之前先按保守做法处理。
+  5. **扣令牌由调用方显式进行**（计划写的是"调用方声明优先级"）。客户端不会自动扣，因为优先级和用户 ID 只有调用方知道。P5 的 Outbox、未完结订单轮询、对账在调用 Alpaca 前各自调用 `tryAcquire…`。
+- 指标：`alpaca.ratelimit.rejected`（Prometheus 中为 `alpaca_ratelimit_rejected_total`），标签 `bucket`（`global` / `user`）和 `priority`（`order` / `system_query` / `background`）。
+- 验证：
+  - `./gradlew :libs:alpaca-spring-boot-starter:integrationTest --tests '*RateLimiter*'`（Testcontainers `redis:8.8.4-alpine`，与 Compose 相同），11 个测试通过，连续跑 3 次结果相同：
+    - 并发 200 次 `ORDER`（容量 180）：成功正好 180 次，拒绝计数 20；
+    - 同一用户并发 200 次：成功正好 20 次，全局桶也只扣了 20；
+    - 用户 A 耗尽后 A 被用户桶拒绝（`retryAfter` 约 3 分钟），用户 B 和系统查询不受影响（关键场景 12 的底层）；
+    - 全局桶不足时用户订单被拒，且用户桶的键根本没有被写入；用户桶不足时全局桶也没有被扣；
+    - 优先级：剩 50% 时后台还能通过一次，之后被拒，系统查询照常；剩 30% 时系统查询还能通过一次，之后被拒；下单可以用完最后一个令牌；
+    - 429 后四类调用全部被全局桶拒绝，`retryAfter` 分别约为 10s、10s、28s、40s，键的 TTL 大于 10s；冻结 1s 后从 0 开始补充；
+    - 桶会补充、会过期；运行时修改配置立即生效；
+    - `RateLimiterPrometheusTest`：Boot 应用加 Actuator、Prometheus 和 Redis，触发一次用户桶拒绝后，`/actuator/prometheus` 中有 `alpaca_ratelimit_rejected_total{bucket="user",priority="order"} 1.0`。
+  - `./gradlew :libs:alpaca-spring-boot-starter:test`：新增客户端收到 429 时通知限流器的测试（交易和行情各一个），以及限流器出错不影响抛出 429 的测试。
+  - `./gradlew build` 通过。
 
 ---
 

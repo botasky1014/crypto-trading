@@ -131,6 +131,16 @@ class AlpacaMarketDataApiTest extends AlpacaApiTestSupport {
     }
 
     @Test
+    void rateLimitedMarketDataAlsoFreezesTheGlobalBucket() {
+        CountingRateLimiter limiter = new CountingRateLimiter(false);
+        AlpacaMarketDataApi limited = AlpacaClientFactory.marketData(properties, observations, limiter);
+        ALPACA.stubFor(get(urlPathEqualTo(QUOTES)).willReturn(aResponse().withStatus(429)));
+
+        assertThatThrownBy(() -> limited.getLatestQuotes("BTC/USD")).isInstanceOf(AlpacaRateLimitedException.class);
+        assertThat(limiter.rateLimited).hasValue(1);
+    }
+
+    @Test
     void slowMarketDataIsUnavailable() {
         ALPACA.stubFor(get(urlPathEqualTo(QUOTES))
                 .willReturn(okJson(sample("quotes.json")).withFixedDelay(2_000)));

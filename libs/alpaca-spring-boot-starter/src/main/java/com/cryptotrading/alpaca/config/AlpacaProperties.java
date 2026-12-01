@@ -82,16 +82,22 @@ public class AlpacaProperties {
         private Duration order = Duration.ofSeconds(5);
     }
 
-    /** Two-level token bucket (design.md 5.6, used from P2-T04). */
+    /**
+     * Two-level token bucket (design.md 5.6). Each bucket holds up to its capacity and refills evenly to
+     * full over {@link #refillPeriod}: by default 180 / 20 calls per minute.
+     */
     @Getter
     @Setter
     public static class RateLimit {
 
-        /** Global bucket shared by all instances: tokens per minute (= capacity). */
-        private int globalPerMinute = 180;
+        /** Global bucket shared by all instances and callers. */
+        private int globalCapacity = 180;
 
-        /** Per-user bucket for user orders (place / cancel): tokens per minute (= capacity). */
-        private int userPerMinute = 20;
+        /** Per-user bucket, charged only by user orders (place / cancel). */
+        private int userCapacity = 20;
+
+        /** Time in which an empty bucket refills to its capacity. */
+        private Duration refillPeriod = Duration.ofMinutes(1);
 
         /** System queries are rejected when the global bucket has less than this share left. */
         private int systemQueryMinRemainingPercent = 30;

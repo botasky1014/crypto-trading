@@ -3,6 +3,7 @@ package com.cryptotrading.alpaca.config;
 import com.cryptotrading.alpaca.client.AlpacaClientFactory;
 import com.cryptotrading.alpaca.client.AlpacaMarketDataApi;
 import com.cryptotrading.alpaca.client.AlpacaTradingApi;
+import com.cryptotrading.alpaca.ratelimit.AlpacaRateLimiter;
 import io.micrometer.observation.ObservationRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -25,14 +26,22 @@ public class AlpacaAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     AlpacaTradingApi alpacaTradingApi(
-            AlpacaLiveGuard guard, AlpacaProperties properties, ObjectProvider<ObservationRegistry> registry) {
-        return AlpacaClientFactory.trading(properties, registry.getIfAvailable(() -> ObservationRegistry.NOOP));
+            AlpacaLiveGuard guard,
+            AlpacaProperties properties,
+            ObjectProvider<ObservationRegistry> registry,
+            ObjectProvider<AlpacaRateLimiter> rateLimiter) {
+        return AlpacaClientFactory.trading(
+                properties, registry.getIfAvailable(() -> ObservationRegistry.NOOP), rateLimiter.getIfAvailable());
     }
 
     @Bean
     @ConditionalOnMissingBean
     AlpacaMarketDataApi alpacaMarketDataApi(
-            AlpacaLiveGuard guard, AlpacaProperties properties, ObjectProvider<ObservationRegistry> registry) {
-        return AlpacaClientFactory.marketData(properties, registry.getIfAvailable(() -> ObservationRegistry.NOOP));
+            AlpacaLiveGuard guard,
+            AlpacaProperties properties,
+            ObjectProvider<ObservationRegistry> registry,
+            ObjectProvider<AlpacaRateLimiter> rateLimiter) {
+        return AlpacaClientFactory.marketData(
+                properties, registry.getIfAvailable(() -> ObservationRegistry.NOOP), rateLimiter.getIfAvailable());
     }
 }
