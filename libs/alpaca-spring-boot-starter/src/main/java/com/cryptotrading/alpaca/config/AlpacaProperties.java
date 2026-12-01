@@ -1,6 +1,7 @@
 package com.cryptotrading.alpaca.config;
 
 import java.net.URI;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,6 +59,10 @@ public class AlpacaProperties {
 
     private final Resilience resilience = new Resilience();
 
+    private final Streams streams = new Streams();
+
+    private final Recording recording = new Recording();
+
     /** Keeps the credentials out of logs and error messages. */
     @Override
     public String toString() {
@@ -85,6 +90,47 @@ public class AlpacaProperties {
 
         /** Placing and canceling orders. */
         private Duration order = Duration.ofSeconds(5);
+    }
+
+    /** The two WebSocket streams (design.md 5.2.3, 5.3.5). */
+    @Getter
+    @Setter
+    public static class Streams {
+
+        /**
+         * No frame (message or pong) for this long means the connection is dead: it is dropped and opened
+         * again (design.md 5.2.3).
+         */
+        private Duration idleTimeout = Duration.ofSeconds(30);
+
+        /**
+         * Interval of the client's WebSocket pings; their pongs count as traffic, so a quiet stream (no
+         * trade updates for minutes) is not taken for dead. Zero turns pings off.
+         */
+        private Duration pingInterval = Duration.ofSeconds(10);
+
+        /** First reconnect delay; doubles after every failed attempt up to {@link #maxBackoff}. */
+        private Duration initialBackoff = Duration.ofSeconds(1);
+
+        private Duration maxBackoff = Duration.ofSeconds(60);
+
+        /** Each delay is randomly up to this share shorter or longer, in percent. */
+        private int backoffJitterPercent = 20;
+    }
+
+    /**
+     * Recording of the raw market data messages for alpaca-mock's replay (format:
+     * docs/alpaca-mock/replay-format.md).
+     */
+    @Getter
+    @Setter
+    public static class Recording {
+
+        /** Record every received market data message while the stream runs. */
+        private boolean enabled;
+
+        /** Directory of the recordings; one file per stream start. */
+        private Path directory = Path.of("recordings");
     }
 
     /**

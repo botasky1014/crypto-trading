@@ -62,3 +62,6 @@ kubeconfig*
 
 # ---- Claude Code (personal settings) ----
 .claude/settings.local.json
+
+# Raw market data recordings of the Alpaca stream (alpaca.recording.enabled)
+recordings/

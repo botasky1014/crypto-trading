@@ -273,10 +273,39 @@ vault kv get -field=key-id secret/crypto-trading/alpaca   # 能读到
 测试使用本地 WebSocket 测试服务器：正常订阅收消息；服务端断开后按退避重连并重新订阅；30 秒无消息触发重连（测试中缩短为 1 秒）；订阅差量正确。
 
 **Checklist：**
-- [ ] 重连与重新订阅有测试
-- [ ] 假死检测有测试
-- [ ] 未知事件类型不会导致崩溃
-- [ ] 录制文件格式有说明（`docs/alpaca-mock/replay-format.md`）
+- [x] 重连与重新订阅有测试
+- [x] 假死检测有测试
+- [x] 未知事件类型不会导致崩溃
+- [x] 录制文件格式有说明（`docs/alpaca-mock/replay-format.md`）
+
+**说明（2026-12-02 完成时）：**
+- **协议依据**：Alpaca 文档 "Real-time Crypto Data"、"WebSocket Stream"、"Websocket Streaming"（2026-12-02 读取），与 design.md 没有冲突。
+  - 行情流：服务端先发 `connected`；客户端发 `{"action":"auth","key","secret"}`，收到 `authenticated` 后订阅；消息都是 JSON 数组；`subscribe` / `unsubscribe` 的回复里总是带完整的订阅列表；错误消息为 `{"T":"error","code","msg"}`，错误码有 400 到 410 和 500。
+  - 成交回报流：客户端发 `auth`，收到 `authorization / authorized` 后发 `listen`，服务端回 `listening`。**模拟盘用二进制帧**（内容仍是 JSON）。事件类型共 17 种，按文档全部列入 `TradeUpdateEvent`。
+  - 文档没有写的：心跳；同一 Key / 账户开第二条连接时，已有的那条会怎样（只写了第二条会收到 406）。后者是 A1 / A2，留到 P2-T09 验证。
+- **心跳（执行时补充，请确认）：** 两个流的服务端都没有文档化的心跳，而成交回报流在没有订单时本来就会长时间没有消息，严格按"30 秒无消息就重连"会被误判为假死。所以客户端每 `ping-interval`（默认 10s）发一次 WebSocket ping，收到的 pong 也算有流量，"30 秒没有任何帧（消息或 pong）视为假死"不变。测试确认了：没有 ping 时服务端静默会触发重连；有 ping 时，安静的流保持连接。
+- 包 `com.cryptotrading.alpaca.stream`：
+  - `AlpacaStream`（基类）：用 JDK `java.net.http.WebSocket`。`start()` / `stop()`；连接 → 认证 → 订阅（由子类实现）；断开、出错、超时都会重连。退避从 `initial-backoff` 1s 开始翻倍，上限 `max-backoff` 60s，±`backoff-jitter-percent` 20%，重新连上后计数清零。同一时间只保留一条连接，旧连接的回调会被忽略；发送按顺序排队（JDK WebSocket 同一时间只允许一个未完成的发送）；文本帧和二进制帧都按 UTF-8 解码。定时任务都包了异常保护，一次出错不会停掉后续执行。
+  - `MarketDataStream`：订阅 `trades`、`quotes`、`orderbooks`、`bars`（分钟）四个频道。`setSymbols(...)` 随时可以调用：连接中只发差量（先 `unsubscribe` 删掉的，再 `subscribe` 新增的）；重连后重新订阅全部。数据解码为 `model.stream` 下的 `TradeTick`、`QuoteTick`、`OrderbookUpdate`（含 `reset`）、`MinuteBar`，交给 `MarketDataListener`；重连成功时回调 `onConnected()`，提示订单簿需要按下一条 `r = true` 的消息重建（design.md 5.2.3）。认证阶段的错误（401、402、403、404、406）和 500 会触发重连；订阅类错误（400、405、409、410）只记日志。未知的消息类型忽略。
+  - `TradeUpdatesStream`：解码为 `TradeUpdate`（event、eventName、order、timestamp、executionId、price、qty、positionQty、raw）。**未知事件**映射为 `UNRECOGNIZED`，记 WARN（带原文）后照常交给监听器；订单解析失败时 `order` 为 null，原文保留在 `raw` 中。
+  - 两个流都提供状态（`CONNECTING` / `CONNECTED` / `DISCONNECTED`）、`connectedSince`、`consecutiveFailures`、`lastError`。监听器在流自己的线程上被调用，抛出的异常会被捕获并记日志，不影响后续消息。
+  - 自动配置注册 `MarketDataStream`、`TradeUpdatesStream` 两个 bean，**创建后不启动**，由 Leader 调用 `start()`（design.md 5.2.2、5.3.5），上下文关闭时会自动 `stop()`。
+  - 健康检查（服务有 Actuator 时）：`alpacaMarketDataStream`、`alpacaTradeUpdatesStream`。未启动（不是 Leader）或已连接时为 UP；已启动但没连上时为 DOWN。详情里有 running、state、connectedSince、consecutiveFailures、lastError。`spring-boot-health` 是 `compileOnly`，没有 Actuator 的服务不受影响。
+- 指标：`md_ws_reconnect_total{stream, reason}`（reason：`closed` / `error` / `idle` / `connect_failed` / `auth_failed` / `server_error`），消息速率用 `md_ws_messages_total{stream, type}` 的 rate。比计划多了一个 `stream` 标签（`market-data` / `trade-updates`），用来区分两个流。
+- 录制：`alpaca.recording.enabled` / `alpaca.recording.directory`（默认 `recordings/`，已加入 `.gitignore`），也可以调用 `startRecording(Path)`（给 P2-T08 的 `record` 命令用）。格式是 gzip 压缩的 JSON Lines，`{"receivedAt", "message"}`，消息原文不做改动，每行都做一次 sync flush；详见 `docs/alpaca-mock/replay-format.md`（其中也写了给 P2-T07 的回放约定）。
+- 新增属性：`alpaca.streams.idle-timeout`（30s）、`ping-interval`（10s）、`initial-backoff`（1s）、`max-backoff`（60s）、`backoff-jitter-percent`（20），以及 `alpaca.recording.*`。
+- 测试用的 WebSocket 服务端是 Jetty 12.1.15 的 `jetty-websocket-jetty-server`（`testImplementation`，版本来自 Boot BOM），按文档模拟两种协议（`FakeAlpacaStreamServer`）。注意：Jetty 通过 MethodHandle 调用端点，端点类必须是 public。
+- 验证：
+  - `./gradlew :libs:alpaca-spring-boot-starter:test --tests '*Stream*'`：22 个测试通过，连续 3 次结果相同。
+    - 行情 12 个：认证消息带正确的 Key；订阅四个频道；服务端确认后 `confirmedSubscriptions` 一致；一个数组里的成交、报价、订单簿、K 线都精确解码成 `BigDecimal`，未知类型被忽略；
+    - 服务端正常关闭和直接断开后各重连一次，延迟在 150ms 到 1s 之间（初始 200ms）；重连后重新认证并订阅全部交易对；重连计数为 2；连上后失败计数清零；
+    - 服务端停掉后失败次数不断增加（`connect_failed`）；服务端静默 1s 后以 `idle` 原因重连，恢复后又能连上；有 200ms 的 ping 时安静的连接保持 3s 不断；
+    - `setSymbols` 只发差量（`unsubscribe BTC/USD`、`subscribe SOL/USD`），重复设置同样的集合不发消息；连接后才设置的交易对也会订阅；
+    - Key 错误时以 `auth_failed`（402）不断重试；监听器抛异常不影响后续消息；录制文件可以按 gzip 读出 4 行，原文一致；live 地址拒绝启动；`stop()` 后不再重连；日志中没有密钥。
+    - 成交回报 8 个：用二进制帧完成认证和 `listen`；`new` 和 `fill`（订单、价格、数量、持仓、时间）解码正确；17 种文档列出的事件都能映射，`trade_bust` 映射为 `UNRECOGNIZED`；未知事件记 WARN、保留原文，后面的事件照常送达；订单无法解析时仍然送达；服务端关闭后重新认证并 `listen`；未授权时不断重试；有 ping 时安静的连接保持不断；服务端的 error 消息会记日志。
+    - `StreamHealthTest` 2 个：两个流和它们的健康检查 bean 都已注册，创建后未启动，状态 UP；已启动但连不上时 DOWN 且带 `lastError`，连上后 UP 且带 `connectedSince`。
+  - `BackoffTest`：默认配置下第 1 到第 9 次分别是 1、2、4…32、60、60s，±20%。
+  - starter 全部 129 个单元测试和 16 个集成测试通过；`./gradlew build` 通过。
 
 ---
 

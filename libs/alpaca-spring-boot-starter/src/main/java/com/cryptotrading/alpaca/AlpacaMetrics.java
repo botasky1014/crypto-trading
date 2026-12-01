@@ -9,6 +9,12 @@ public final class AlpacaMetrics {
     /** Counter of calls rejected by the token buckets: {@code alpaca_ratelimit_rejected_total} (P2-T04). */
     public static final String RATE_LIMIT_REJECTED = "alpaca.ratelimit.rejected";
 
+    /** Reconnects of the WebSocket streams: {@code md_ws_reconnect_total{stream,reason}} (P2-T06). */
+    public static final String WS_RECONNECT = "md.ws.reconnect";
+
+    /** Messages received by the WebSocket streams: {@code md_ws_messages_total{stream,type}} (P2-T06). */
+    public static final String WS_MESSAGES = "md.ws.messages";
+
     public static final String TAG_ENDPOINT = "endpoint";
     public static final String TAG_STATUS = "status";
     public static final String TAG_BUCKET = "bucket";
