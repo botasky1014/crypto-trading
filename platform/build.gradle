@@ -29,5 +29,6 @@ dependencies {
         api libs.mapstruct
         api libs.mapstruct.processor
         api libs.lombok.mapstruct.binding
+        api libs.wiremock.standalone
     }
 }

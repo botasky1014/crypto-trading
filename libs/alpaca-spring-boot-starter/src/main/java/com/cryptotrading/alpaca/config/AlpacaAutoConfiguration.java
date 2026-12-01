@@ -1,6 +1,12 @@
 package com.cryptotrading.alpaca.config;
 
+import com.cryptotrading.alpaca.client.AlpacaClientFactory;
+import com.cryptotrading.alpaca.client.AlpacaMarketDataApi;
+import com.cryptotrading.alpaca.client.AlpacaTradingApi;
+import io.micrometer.observation.ObservationRegistry;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
@@ -13,5 +19,20 @@ public class AlpacaAutoConfiguration {
     @Bean
     AlpacaLiveGuard alpacaLiveGuard(AlpacaProperties properties) {
         return AlpacaLiveGuard.verify(properties);
+    }
+
+    /** The guard parameter makes the check run before any client exists. */
+    @Bean
+    @ConditionalOnMissingBean
+    AlpacaTradingApi alpacaTradingApi(
+            AlpacaLiveGuard guard, AlpacaProperties properties, ObjectProvider<ObservationRegistry> registry) {
+        return AlpacaClientFactory.trading(properties, registry.getIfAvailable(() -> ObservationRegistry.NOOP));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    AlpacaMarketDataApi alpacaMarketDataApi(
+            AlpacaLiveGuard guard, AlpacaProperties properties, ObjectProvider<ObservationRegistry> registry) {
+        return AlpacaClientFactory.marketData(properties, registry.getIfAvailable(() -> ObservationRegistry.NOOP));
     }
 }

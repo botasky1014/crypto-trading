@@ -23,12 +23,14 @@ import java.util.List;
  */
 public final class ArchitectureRules {
 
-    static final String CONTROLLER = "..controller..";
-    static final String SERVICE = "..service..";
-    static final String SERVICE_IMPL = "..service.impl..";
-    static final String MAPPER = "..mapper..";
-    static final String CLIENT = "..client..";
-    static final String MODEL = "..model..";
+    // Layers are packages of our own code only: third-party packages with the same names (e.g. Spring's
+    // org.springframework.web.service.annotation used by HTTP Interface clients) are not layers.
+    static final String CONTROLLER = "com.cryptotrading..controller..";
+    static final String SERVICE = "com.cryptotrading..service..";
+    static final String SERVICE_IMPL = "com.cryptotrading..service.impl..";
+    static final String MAPPER = "com.cryptotrading..mapper..";
+    static final String CLIENT = "com.cryptotrading..client..";
+    static final String MODEL = "com.cryptotrading..model..";
 
     static final String SPRING_TRANSACTIONAL = "org.springframework.transaction.annotation.Transactional";
     static final String JAKARTA_TRANSACTIONAL = "jakarta.transaction.Transactional";

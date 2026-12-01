@@ -178,3 +178,17 @@ class XxxMapperTest {
           secret-id: ${VAULT_SECRET_ID_<SVC>}
   ```
 
+## P2-T03：Spring Framework 7.0.11 的 RestClient 与 HTTP Interface（2026-12-01）
+
+**结论：用 HTTP Interface + RestClient + JDK HttpClient 调用 Alpaca REST 可行**（`alpaca-spring-boot-starter`，WireMock 3.13.2 standalone 测试）。
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| `RestClient.Builder.messageConverters(...)` 编译时警告"已弃用并将移除" | Spring 7 改用 `HttpMessageConverters` 构建器 | 改用 `configureMessageConverters(c -> c.withJsonConverter(new JacksonJsonHttpMessageConverter(mapper)))` |
+| 自定义 `ClientRequestObservationConvention` 拿到的 `uriTemplate` 里带着 baseUrl（`http://localhost:50221/v2/orders/{orderId}`）和查询串模板 | RestClient 把 baseUrl 拼到模板前面；HTTP Interface 把 `@RequestParam` 也写进模板 | 生成标签时去掉 scheme、主机和 `?` 之后的部分 |
+| ArchUnit 分层规则把 HTTP Interface 客户端判为"client 依赖 service 层" | 规则用 `..service..` 匹配包，命中了 Spring 的 `org.springframework.web.service.annotation` | 规则只匹配 `com.cryptotrading..` 下的包 |
+
+- WireMock 选用 `org.wiremock:wiremock-standalone`：它把 Jetty 和 Jackson 2 都 shade 进去了，不会和 Boot 4 的 Jackson 3、Jetty 版本冲突。4.0 还是 beta，暂时不用。
+- JDK `HttpClient` 设为 HTTP/1.1：默认的 HTTP/2 在明文 HTTP 下要做 h2c 升级，对 alpaca-mock 和 WireMock 没有好处。
+- 路径变量中的 `/` 会被编码成 `%2F`（`DefaultUriBuilderFactory` 的 `TEMPLATE_AND_VALUES` 模式），所以 `getAsset("BTC/USD")` 发出去的是 `/v2/assets/BTC%2FUSD`；查询参数里的 `/` 和 `,` 也会被编码，服务端解码后能还原。
+

@@ -1,0 +1,13 @@
+[
+  {
+    "id": "20220812000000000::53be51ba-46f9-43de-b81f-576f241dc680",
+    "activity_type": "CFEE",
+    "date": "2022-08-12",
+    "net_amount": "0",
+    "description": "Coin Pair Transaction Fee (Non USD)",
+    "symbol": "ETHUSD",
+    "qty": "-0.000195",
+    "price": "1884.5",
+    "status": "executed"
+  }
+]

@@ -114,10 +114,37 @@ vault kv get -field=key-id secret/crypto-trading/alpaca   # 能读到
 **停止条件：** 官方文档的字段与 design.md 的假设不一致（例如加密货币下单参数不同），记录差异并报告。
 
 **Checklist：**
-- [ ] 全部接口实现并有测试
-- [ ] 金额字段全部为 `BigDecimal`
-- [ ] 错误映射完整
-- [ ] 样例文件注明来源
+- [x] 全部接口实现并有测试
+- [x] 金额字段全部为 `BigDecimal`
+- [x] 错误映射完整
+- [x] 样例文件注明来源
+
+**说明（2026-12-01 完成时）：**
+- **对照官方文档（2026-12-01 读取）与 design.md：没有触发停止条件。** 加密货币订单类型（market / limit / stop_limit）、有效期（只有 `gtc`、`ioc`）、`qty` / `notional` 二选一、`client_order_id`（≤ 128 字符）都与 design.md 2.1 一致。文档本身有几处说法不一致或没写的地方，留到 P2-T09 在真实模拟盘上确认：
+  - 按 `notional` 下加密货币单：加密货币页面说 `qty`、`notional` 都可以；但通用的下单参数说明写的是 `notional` 只能用于 market + `day`，而加密货币没有 `day`。
+  - `GET /v2/assets/{symbol}` 的交易对写法：页面说要把斜杠编码（`BTC%2FUSDT`），同一页又说加密货币要用旧写法 `BTCUSD`。客户端发送 `BTC%2FUSD`。另外 `GET /v2/orders` 的 `symbols` 参数和持仓里的 `symbol` 用的是不带斜杠的写法（`BTCUSD`）。
+  - REST 限流数值（A3）和 429 行为：交易 API 文档里没有写；行情 API 文档写了 429 和 `X-RateLimit-Limit / -Remaining / -Reset` 头。
+  - 错误响应体：只有一个例子 `{"code": 42210000, "message": "..."}`，没有通用格式。
+  - 手续费：加密货币手续费的活动类型是 **`CFEE`**（以收到的资产计，日终入账），`FEE` 是美元计价的费用。已把 P2-T08 / P2-T09 中的 `activities --type FEE` 改为 `CFEE`。design.md 只说"通过 Activities API 查询"，不受影响。
+  - 数值格式：交易 API 的金额、数量都是 JSON 字符串；行情 API 是 JSON 数字（不是字符串）。两种都直接读成 `BigDecimal`，不经过 `double`。
+- 新增内容（`libs/alpaca-spring-boot-starter`）：
+  - `client/AlpacaTradingApi`（`/v2`）：`getAccount`、`listAssets` / `listCryptoAssets`、`getAsset`（字符串或 `Symbol`）、`placeOrder`、`getOrder`、`getOrderByClientOrderId`（`/v2/orders:by_client_order_id`）、`cancelOrder`（204；不可撤时 422）、`listOpenOrders`（`status=open&limit=500&direction=desc`）、`listPositions`、`listActivities`（`/v2/account/activities/{type}`，按 `after` / `until` / `page_token` 翻页，每页 100 条）。
+  - `client/AlpacaMarketDataApi`（`/v1beta3/crypto/us`）：`getBars`（`timeframe`、`start`、`end`、`limit`、`page_token`，`sort=asc`）、`getLatestOrderbooks`、`getLatestQuotes`。`symbols` 用逗号分隔，有接受 `Collection<Symbol>` 的重载。
+  - `model/trading`（`Account`、`Asset`、`Order`、`PlaceOrderRequest`、`Position`、`Activity`，以及枚举 `OrderSide`、`OrderType`、`TimeInForce`、`OrderStatus`）和 `model/marketdata`（`Bar`、`BarsPage`、`Orderbook`、`PriceLevel`、`LatestOrderbooks`、`Quote`、`LatestQuotes`）。字段只保留本项目会用到的，其余忽略。未知的枚举值读成 `UNRECOGNIZED`，不会报错。`PlaceOrderRequest` 只允许 market / limit、`gtc` / `ioc`，`qty` / `notional` 二选一，`clientOrderId` 必填且不超过 128 字符。
+  - `error/`：`AlpacaRejectedException`（4xx，带 HTTP 状态和 Alpaca 的 `code` / `message`）、`AlpacaNotFoundException`（404，是前者的子类）、`AlpacaRateLimitedException`（429）、`AlpacaUnavailableException`（5xx、连接失败、超时），共同的父类是 `AlpacaException`（无法解析的响应直接抛它）。
+  - `client/AlpacaClientFactory`：RestClient 加 JDK `HttpClient`（固定用 HTTP/1.1，对 alpaca-mock 的明文 HTTP 也适用）；拦截器加认证头；Alpaca 专用的 `JsonMapper`（`AlpacaJson`：snake_case、`BigDecimal` 写成普通字符串、请求里不发 null 字段）；状态码处理器做错误映射；最外层套一个代理，把 `ResourceAccessException` 之类的 `RestClientException` 转成上面的异常。工厂创建客户端前会再调用一次 `AlpacaLiveGuard.check`。自动配置注册两个客户端 bean（`@ConditionalOnMissingBean`）。
+  - 超时：连接超时取 `alpaca.timeouts.connect`；读超时交易 API 取 `order`（5s），行情 API 取 `query`（3s）。交易查询更短的 3s 限制在 P2-T05 用 Resilience4j 加。
+  - 指标：通过 RestClient 的 Observation 记录 `alpaca.http.requests`（Prometheus 中为 `alpaca_http_requests_seconds`），标签 `endpoint`（如 `GET /v2/orders/{orderId}`，去掉了主机和查询串，所以 Alpaca 和 alpaca-mock 是同一个序列）和 `status`（没有响应时为 `CLIENT_ERROR`）。另外还有 Micrometer 默认的 `error` 标签和 `.active` 长任务计时器。
+- 测试数据：`src/test/resources/alpaca-samples/` 下 13 个 JSON 文件，来源和说明见同目录的 `README.md`。子代理读取文档时，原文只能引用很短一段，所以这些文件是按文档列出的字段、类型和示例值重新拼出来的，不是逐字复制；文档里没有示例值的地方在 README 中标为 illustrative。
+- **顺带修复 `libs/architecture-rules`：** 分层规则的包名写的是 `..service..`、`..client..` 等，会匹配到第三方包。HTTP Interface 的注解在 `org.springframework.web.service.annotation`，于是所有 `client/` 都会被判为"依赖 service 层"。改成只匹配本项目的包（`com.cryptotrading..service..` 等）；用测试样例里的第三方注解 `org.example.web.service.annotation.ThirdPartyExchange` 做回归测试。规则的意图没有变。
+- 验证：
+  - `./gradlew :libs:alpaca-spring-boot-starter:test`：85 个测试通过。
+    - `AlpacaTradingApiTest` 28 个：每个接口至少一个成功用例和一个错误用例。错误用例覆盖 401、403、404（资产、订单 ID、`client_order_id`）、422（下单、撤单、非 JSON 错误体）、429、500、503。另外还测了：认证头、请求体中 `BigDecimal` 写成普通字符串且不发 null 字段、`notional` 下单、未知状态和未知字段、读超时、连接被重置、无法解析的响应、各接口的指标标签、打开 TRACE 日志时输出中没有密钥、live 地址不能创建客户端。
+    - `AlpacaMarketDataApiTest` 7 个：K 线（包括查询参数，以及 JSON 数字精确转成 `BigDecimal`）、订单簿、报价，错误用例 400、403、429 和超时。
+    - 其余：`PlaceOrderRequestTest` 5 个、`AlpacaAutoConfigurationTest` 21 个（新增两个客户端 bean 的断言）、Symbol 20 个、Vault 映射 3 个、ArchUnit 1 个。
+  - `./gradlew :libs:alpaca-spring-boot-starter:integrationTest`：4 个通过。
+  - `./gradlew :libs:architecture-rules:test`：15 个通过。
+  - `./gradlew build` 通过。
 
 ---
 
@@ -235,7 +262,7 @@ curl -X POST localhost:8099/admin/faults -d '{"rate429":1.0}'   # 之后请求�
 
 **实现要点：**
 - `tools/alpaca-probe`，Spring Shell 应用，依赖 starter；`--target=paper|mock` 选择目标。
-- 命令：`account`、`assets <symbol...>`、`quote <symbol>`、`book <symbol>`、`stream-market <symbols> <秒数>`、`stream-trades <秒数>`、`order-limit <symbol> <side> <qty> <price> <tif>`、`order-market <symbol> <side> --qty|--notional`、`order-get <clientOrderId>`、`order-cancel <id>`、`orders-open`、`positions`、`activities --type FEE`、`record <symbols> <分钟> <文件>`。
+- 命令：`account`、`assets <symbol...>`、`quote <symbol>`、`book <symbol>`、`stream-market <symbols> <秒数>`、`stream-trades <秒数>`、`order-limit <symbol> <side> <qty> <price> <tif>`、`order-market <symbol> <side> --qty|--notional`、`order-get <clientOrderId>`、`order-cancel <id>`、`orders-open`、`positions`、`activities --type CFEE`（加密货币手续费的活动类型是 `CFEE`，`FEE` 是美元计价的费用，P2-T03 查文档确认）、`record <symbols> <分钟> <文件>`。
 - 下单前打印订单摘要并要求输入 `yes` 确认。
 
 **验证：** 对 mock 执行每个命令一次，输出合理。
@@ -262,7 +289,7 @@ curl -X POST localhost:8099/admin/faults -d '{"rate429":1.0}'   # 之后请求�
 | Q6 | 免费行情额度 | 同时订阅 5 个交易对的成交、报价、订单簿、K 线 10 分钟，观察是否被限制 |
 | Q8 | 成交回报事件类型 | 对照官方文档列出全部类型；下单、部分成交、撤单时记录实际收到的事件 |
 | Q11 | 同一账户的买卖单能否互相成交 | 先市价买入少量 BTC；再挂一个高于市价的卖单和一个同价的买单，观察是否被拒、是否成交 |
-| Q5 | 模拟盘是否收取手续费 | 成交后次日查 `activities --type FEE` |
+| Q5 | 模拟盘是否收取手续费 | 成交后次日查 `activities --type CFEE`（必要时也查 `FEE`） |
 | — | 5 个默认交易对是否都可交易，各自的最小下单量与精度 | `assets` |
 
 完成后录制回放：`record BTC/USD,ETH/USD,SOL/USD,LTC/USD,DOGE/USD 10 replay-default.jsonl.gz`，放入 alpaca-mock 资源目录；文件超过 10MB 时停止并询问存放方式。

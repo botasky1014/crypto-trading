@@ -2,6 +2,8 @@ package com.cryptotrading.alpaca.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.cryptotrading.alpaca.client.AlpacaMarketDataApi;
+import com.cryptotrading.alpaca.client.AlpacaTradingApi;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,7 +29,11 @@ class AlpacaAutoConfigurationTest {
     @Test
     void defaultsPointToPaperTradingAndMarketData() {
         runner.run(context -> {
-            assertThat(context).hasNotFailed().hasSingleBean(AlpacaLiveGuard.class);
+            assertThat(context)
+                    .hasNotFailed()
+                    .hasSingleBean(AlpacaLiveGuard.class)
+                    .hasSingleBean(AlpacaTradingApi.class)
+                    .hasSingleBean(AlpacaMarketDataApi.class);
             AlpacaProperties properties = context.getBean(AlpacaProperties.class);
             assertThat(properties.getTradingUrl()).hasToString("https://paper-api.alpaca.markets");
             assertThat(properties.getDataUrl()).hasToString("https://data.alpaca.markets");
