@@ -56,6 +56,8 @@ public class AlpacaProperties {
 
     private final RateLimit rateLimit = new RateLimit();
 
+    private final Resilience resilience = new Resilience();
+
     /** Keeps the credentials out of logs and error messages. */
     @Override
     public String toString() {
@@ -68,18 +70,86 @@ public class AlpacaProperties {
         return value == null || value.isEmpty() ? "<unset>" : "******";
     }
 
-    /** HTTP timeouts (Resilience4j time limits are added in P2-T05). */
+    /**
+     * HTTP timeouts. {@code query} and {@code order} are the time until the response headers arrive; the
+     * trading API uses a separate HTTP client for each, so the limit depends on the call.
+     */
     @Getter
     @Setter
     public static class Timeouts {
 
         private Duration connect = Duration.ofSeconds(2);
 
-        /** Queries: account, assets, orders, positions, market data. */
+        /** Queries: account, assets, orders, positions, activities, market data. */
         private Duration query = Duration.ofSeconds(3);
 
         /** Placing and canceling orders. */
         private Duration order = Duration.ofSeconds(5);
+    }
+
+    /**
+     * Resilience4j around every Alpaca call (P2-T05). Read once when the clients are built: changes need a
+     * restart.
+     */
+    @Getter
+    public static class Resilience {
+
+        private final Retry retry = new Retry();
+        private final CircuitBreaker circuitBreaker = new CircuitBreaker();
+        private final Bulkhead bulkhead = new Bulkhead();
+
+        /**
+         * Exponential backoff with jitter. Retried: queries and cancels on 429, 5xx, I/O errors and
+         * timeouts; orders with a {@code client_order_id} only on 429 (design.md 5.3.4, 5.6).
+         */
+        @Getter
+        @Setter
+        public static class Retry {
+
+            /** Attempts including the first call. */
+            private int maxAttempts = 3;
+
+            private Duration initialInterval = Duration.ofMillis(200);
+
+            private int multiplier = 2;
+
+            /** Jitter: each wait is randomly up to this share shorter or longer, in percent. */
+            private int randomizationPercent = 50;
+        }
+
+        /** One breaker per API (trading, market data). Only unavailability counts as failure. */
+        @Getter
+        @Setter
+        public static class CircuitBreaker {
+
+            /** Opens when at least this share of the recorded calls failed, in percent. */
+            private int failureRatePercent = 50;
+
+            /** No decision before this many calls. */
+            private int minimumNumberOfCalls = 20;
+
+            /** The failure rate is computed over the last this many calls. */
+            private int slidingWindowSize = 20;
+
+            /** How long an open breaker rejects calls before it lets test calls through (half-open). */
+            private Duration waitInOpenState = Duration.ofSeconds(30);
+
+            /** Test calls in the half-open state. */
+            private int permittedCallsInHalfOpenState = 5;
+        }
+
+        /** Separate concurrency limits, so slow market data calls cannot block trading. */
+        @Getter
+        @Setter
+        public static class Bulkhead {
+
+            private int tradingMaxConcurrentCalls = 20;
+
+            private int marketDataMaxConcurrentCalls = 10;
+
+            /** How long a call waits for a free slot before it fails. */
+            private Duration maxWait = Duration.ofMillis(500);
+        }
     }
 
     /**

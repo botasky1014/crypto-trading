@@ -50,6 +50,13 @@ class AlpacaAutoConfigurationTest {
             assertThat(properties.getRateLimit().getBackgroundMinRemainingPercent())
                     .isEqualTo(50);
             assertThat(properties.getRateLimit().getFreezeAfterRateLimited()).isEqualTo(Duration.ofSeconds(10));
+            AlpacaProperties.Resilience resilience = properties.getResilience();
+            assertThat(resilience.getRetry().getMaxAttempts()).isEqualTo(3);
+            assertThat(resilience.getRetry().getInitialInterval()).isEqualTo(Duration.ofMillis(200));
+            assertThat(resilience.getRetry().getMultiplier()).isEqualTo(2);
+            assertThat(resilience.getCircuitBreaker().getFailureRatePercent()).isEqualTo(50);
+            assertThat(resilience.getCircuitBreaker().getMinimumNumberOfCalls()).isEqualTo(20);
+            assertThat(resilience.getCircuitBreaker().getWaitInOpenState()).isEqualTo(Duration.ofSeconds(30));
             assertThat(properties.getKeyId()).isEqualTo(KEY_ID);
             assertThat(properties.getSecretKey()).isEqualTo(SECRET_KEY);
         });

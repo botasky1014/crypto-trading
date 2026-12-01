@@ -26,6 +26,10 @@ springdoc = "3.2.0"
 # stable 3.x, 4.0 is still beta). The standalone jar shades Jetty and Jackson 2, so it does not clash
 # with Boot 4's Jackson 3. Used by the Alpaca starter's REST client tests (P2-T03).
 wiremock = "3.13.2"
+# Source: https://repo1.maven.org/maven2/com/google/code/findbugs/jsr305/ (final release, 2017). Compile-only:
+# Resilience4j's classes carry JSR-305 annotations; without them javac warns "unknown enum constant
+# When.MAYBE" (P2-T05). Not shipped.
+jsr305 = "3.0.2"
 # Source: https://plugins.gradle.org/plugin/com.github.node-gradle.node (checked 2026-11-30).
 # Runs the pnpm scripts of web/ from Gradle (P1-T06).
 node-gradle = "7.1.0"
@@ -64,6 +68,7 @@ nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullaway" }
 mapstruct = { module = "org.mapstruct:mapstruct", version.ref = "mapstruct" }
 mapstruct-processor = { module = "org.mapstruct:mapstruct-processor", version.ref = "mapstruct" }
 lombok-mapstruct-binding = { module = "org.projectlombok:lombok-mapstruct-binding", version.ref = "lombok-mapstruct-binding" }
+jsr305 = { module = "com.google.code.findbugs:jsr305", version.ref = "jsr305" }
 wiremock-standalone = { module = "org.wiremock:wiremock-standalone", version.ref = "wiremock" }
 
 # Gradle plugins used as dependencies of build-logic

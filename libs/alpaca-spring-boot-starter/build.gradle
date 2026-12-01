@@ -15,6 +15,13 @@ dependencies {
     // Two-level token bucket shared by all instances (P2-T04) and its rejection counter.
     api 'org.springframework.boot:spring-boot-starter-data-redis'
     api 'io.micrometer:micrometer-core'
+    // Retry, circuit breaker and bulkhead around every Alpaca call (P2-T05). Version 2.3.0 comes from the
+    // Spring Cloud BOM; the core modules are used directly, their state is exported through Micrometer.
+    implementation 'io.github.resilience4j:resilience4j-circuitbreaker'
+    implementation 'io.github.resilience4j:resilience4j-retry'
+    implementation 'io.github.resilience4j:resilience4j-bulkhead'
+    implementation 'io.github.resilience4j:resilience4j-micrometer'
+    compileOnly 'com.google.code.findbugs:jsr305'
     // The platform key is read from Vault (secret/crypto-trading/alpaca) through Spring Cloud Vault's
     // config data import; every user of the starter needs it.
     api 'org.springframework.cloud:spring-cloud-starter-vault-config'

@@ -44,6 +44,8 @@ abstract class AlpacaApiTestSupport {
         properties.setMarketDataStreamUrl(URI.create("ws://localhost:" + base.getPort() + "/v1beta3/crypto/us"));
         properties.getTimeouts().setOrder(Duration.ofMillis(500));
         properties.getTimeouts().setQuery(Duration.ofMillis(500));
+        // One attempt: these tests check single responses; retries are covered by AlpacaResilienceTest.
+        properties.getResilience().getRetry().setMaxAttempts(1);
     }
 
     static String sample(String name) {

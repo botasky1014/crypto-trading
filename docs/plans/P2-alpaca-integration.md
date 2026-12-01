@@ -222,9 +222,35 @@ vault kv get -field=key-id secret/crypto-trading/alpaca   # 能读到
 **验证：** WireMock 注入 5xx、延迟、429，测试重试次数、熔断打开与恢复、超时生效。
 
 **Checklist：**
-- [ ] 不带 `client_order_id` 的下单不会被重试（测试断言）
-- [ ] 熔断状态通过 Actuator 可见
-- [ ] 行情调用失败不影响交易调用
+- [x] 不带 `client_order_id` 的下单不会被重试（测试断言）
+- [x] 熔断状态通过 Actuator 可见
+- [x] 行情调用失败不影响交易调用
+
+**说明（2026-12-02 完成时）：**
+- **下单的重试条件以 design.md 为准（计划没有写哪些失败可以重试）：** 5.3.4 规定"提交超时或连接异常 → UNKNOWN，**不直接重试**"，5.6 规定"收到 429：指数退避重试（仅限查询和带 `client_order_id` 的下单）"。因此：
+  - **查询**（含行情）和**撤单**（幂等）：遇到 429、5xx、I/O 错误、超时时重试；
+  - **下单**：只在 **429** 时重试（Alpaca 明确没有处理这个请求），并且必须带 `client_order_id`。5xx、超时、连接错误时结果未知，**不重试**，直接抛 `AlpacaUnavailableException`，由 P5 置为 UNKNOWN 后按 `client_order_id` 查询；
+  - 4xx（含 404、422）都不重试；熔断器打开时也不重试。
+  - 为了能测"不带 `client_order_id` 不重试"，`PlaceOrderRequest.clientOrderId` 改为可空（Alpaca 允许不填，会自动生成），但三个工厂方法仍然要求必填。
+- 实现：`AlpacaResilienceInterceptor` 套在两个客户端的最外层，顺序是 Bulkhead → Retry → CircuitBreaker → HTTP 调用。直接用 Resilience4j 2.3.0 的核心模块（circuitbreaker、retry、bulkhead、micrometer），版本由 Spring Cloud BOM 管理；没有用 Spring Cloud CircuitBreaker 或 resilience4j-spring-boot 的自动配置。
+  - **重试**：最多 3 次（含第一次），间隔从 200ms 开始、倍数 2，抖动 ±50%（`IntervalFunction.ofExponentialRandomBackoff`）。每次重试记 WARN。实例为 `alpaca-trading`（查询和撤单）、`alpaca-trading-order`（下单）、`alpaca-market-data`。
+  - **熔断**：交易、行情各一个（`alpaca-trading` / `alpaca-market-data`）。按调用次数的滑动窗口，窗口 20 次、至少 20 次后才判断，失败率 50% 打开，打开 30 秒后进入半开，半开时放行 5 次试探调用。只把不可用（5xx、I/O 错误、超时）算作失败，4xx 和 429 说明 Alpaca 正常，算成功。打开时抛 `AlpacaCircuitOpenException`（`AlpacaUnavailableException` 的子类），请求不会发出去，也不重试。状态变化记 WARN。
+  - **超时**：交易 API 改为两个 HTTP 客户端，查询的读超时是 `timeouts.query`（3s），下单和撤单是 `timeouts.order`（5s）；行情 API 用 `query`。没有用 Resilience4j 的 TimeLimiter，因为它对同步调用要额外占一个线程池，而 HTTP 自身的超时就够了。
+  - **隔离**：交易、行情各一个信号量 Bulkhead，默认并发上限分别为 20、10，最多等 500ms；满了抛 `AlpacaUnavailableException`（不重试）。这两个数值计划和设计都没有给，是我按全局限额每分钟 180 次估的，可以通过 `alpaca.resilience.bulkhead.*` 调整。
+  - 配置在 `alpaca.resilience.retry.*` / `circuit-breaker.*` / `bulkhead.*`，**只在创建客户端时读取一次，改了要重启**。超时仍然在 `alpaca.timeouts.*`。
+- 可观测性：创建客户端时如果有 `MeterRegistry`，就把 Resilience4j 的指标绑定上去。`/actuator/prometheus` 中会出现 `resilience4j_circuitbreaker_state{name,state}`、`resilience4j_bulkhead_available_concurrent_calls`、`resilience4j_retry_calls` 等。没有另外做健康检查：熔断打开时不应该让服务变成 DOWN（否则会被重启）。
+- 注意：重试发出的请求不会再扣令牌桶（令牌在调用前由调用方扣一次），最坏情况一次调用会多发 2 次请求。
+- 顺带：Resilience4j 的类带有 JSR-305 注解，编译时会警告 `unknown enum constant When.MAYBE`，所以以 `compileOnly` 引入 `com.google.code.findbugs:jsr305:3.0.2`（版本写在 `libs.versions.toml`，注明了来源；不会被打包）。
+- 验证：
+  - `./gradlew :libs:alpaca-spring-boot-starter:test`：`AlpacaResilienceTest` 18 个测试（用 WireMock 注入 5xx、429、404、延迟），连续跑 2 次都通过：
+    - 查询依次收到 503、502、200 时共发 3 次请求并成功；一直 500 时正好 3 次后失败；退避总时长在 300ms 到 2s 之间；429 之后重试成功；404 不重试；撤单 503 之后重试成功；行情查询会重试；
+    - 带 `client_order_id` 的下单收到 429、429、200 时共 3 次请求并成功；**不带 `client_order_id` 的下单收到 429 只发 1 次**；下单收到 503 或超时都只发 1 次（结果未知）；422 只发 1 次；
+    - 超时：查询 300ms 超时而下单、撤单 1.5s 内正常返回；行情使用查询超时；
+    - 熔断：4 次 503 后打开，第 5 次直接抛 `AlpacaCircuitOpenException`，没有发出请求；500ms 后半开，试探成功后关闭；状态通过 `resilience4j.circuitbreaker.state` 指标确认；10 次 404 加 10 次 429 不会让熔断打开；
+    - 隔离：行情熔断打开时交易调用正常，交易的熔断仍是关闭；行情 Bulkhead 被一个慢调用占满时，第二个行情调用立即失败，交易调用正常。
+  - 其余单元测试的基类把重试关掉（1 次），专门测错误映射，共 106 个测试全部通过。默认配置值（3 次、200ms、×2、50%、20、30s）由 `AlpacaAutoConfigurationTest` 断言。
+  - `./gradlew :libs:alpaca-spring-boot-starter:integrationTest`：`ActuatorPrometheusTest`（由 P2-T04 的 `RateLimiterPrometheusTest` 改名而来）启动 Boot 应用，`/actuator/prometheus` 中有 `resilience4j_circuitbreaker_state{name="alpaca-trading",state="closed"} 1.0` 和 `alpaca-market-data` 的同一项，以及 Bulkhead、重试的指标。共 16 个集成测试通过。
+  - `./gradlew build` 通过。
 
 ---
 

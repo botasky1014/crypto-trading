@@ -192,3 +192,11 @@ class XxxMapperTest {
 - JDK `HttpClient` 设为 HTTP/1.1：默认的 HTTP/2 在明文 HTTP 下要做 h2c 升级，对 alpaca-mock 和 WireMock 没有好处。
 - 路径变量中的 `/` 会被编码成 `%2F`（`DefaultUriBuilderFactory` 的 `TEMPLATE_AND_VALUES` 模式），所以 `getAsset("BTC/USD")` 发出去的是 `/v2/assets/BTC%2FUSD`；查询参数里的 `/` 和 `,` 也会被编码，服务端解码后能还原。
 
+## P2-T05：Resilience4j 2.3.0（2026-12-02）
+
+**结论：Resilience4j 2.3.0 的核心模块（circuitbreaker、retry、bulkhead、micrometer）在 Boot 4.1.3 / Micrometer 1.17 上可用。** 版本由 Spring Cloud 2025.1.5 BOM 管理。starter 直接使用这些模块，没有用 Spring Boot 自动配置模块。
+
+- 编译警告 `unknown enum constant When.MAYBE`：Resilience4j 的类上有 JSR-305 注解，而编译 classpath 上没有 `javax.annotation.meta.When`。以 `compileOnly` 引入 `com.google.code.findbugs:jsr305:3.0.2` 后警告消失。
+- `TaggedCircuitBreakerMetrics` / `TaggedBulkheadMetrics` / `TaggedRetryMetrics` 绑定到 Boot 的 `MeterRegistry` 后，`/actuator/prometheus` 中出现 `resilience4j_circuitbreaker_state`、`resilience4j_bulkhead_*`、`resilience4j_retry_calls`。
+- `CircuitBreakerConfig.recordException(predicate)`：不满足谓词的异常算作**成功**（不是忽略）。这里正好需要这样：4xx 和 429 说明对方正常。
+
