@@ -29,8 +29,9 @@ include 'libs:common-core', 'libs:common-web', 'libs:common-mybatis', 'libs:comm
 
 include 'services:account', 'services:gateway'
 
-// Alpaca stand-in for development, integration tests and CI (P2-T07).
-include 'tools:alpaca-mock'
+// Alpaca stand-in for development, integration tests and CI (P2-T07), and the command line tool that
+// talks to Alpaca or the mock (P2-T08).
+include 'tools:alpaca-mock', 'tools:alpaca-probe'
 
 // Vue frontend, built with pnpm through the node-gradle plugin (P1-T06).
 include 'web'

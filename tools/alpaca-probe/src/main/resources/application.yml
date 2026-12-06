@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: alpaca-probe
+  main:
+    web-application-type: none
+    banner-mode: off
+  # --target=paper|mock (default mock) is the active profile: application-<target>.yml.
+  profiles:
+    active: ${target:mock}
+  cloud:
+    # Only --target=paper reads the key from Vault (application-paper.yml).
+    vault:
+      enabled: false
+  autoconfigure:
+    # No Redis: the probe uses the clients without the shared rate limiter.
+    exclude:
+      - org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration
+      - org.springframework.boot.data.redis.autoconfigure.DataRedisReactiveAutoConfiguration
+      - org.springframework.boot.data.redis.autoconfigure.DataRedisRepositoriesAutoConfiguration
+  shell:
+    history:
+      enabled: false
+
+logging:
+  # Short lines between the command output.
+  pattern:
+    console: "%d{HH:mm:ss} %-5level %msg%n"
+  level:
+    root: WARN
+    # Stream connects, reconnects and recordings are worth seeing.
+    com.cryptotrading.alpaca.stream: INFO

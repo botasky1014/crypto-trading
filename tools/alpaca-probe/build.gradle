@@ -1,0 +1,59 @@
+// alpaca-probe (P2-T08): Spring Shell tool that talks to the Alpaca paper account or to alpaca-mock
+// through the starter's clients, for verification and troubleshooting.
+//
+//   scripts/alpaca-probe.sh --target=mock                 interactive shell
+//   scripts/alpaca-probe.sh --target=paper account        one command, then exit
+plugins {
+    id 'crypto-trading.spring-service'
+}
+
+dependencies {
+    implementation project(':libs:alpaca-spring-boot-starter')
+    implementation 'org.springframework.shell:spring-shell-starter'
+    // Compile-time use of the JLine prompt API (the starter only has it at runtime).
+    implementation 'org.springframework.shell:spring-shell-jline'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.awaitility:awaitility'
+    // The commands run against a real alpaca-mock started in the same JVM.
+    testImplementation project(':tools:alpaca-mock')
+
+    // --target=paper reads the key from a Vault in a container (AppRole `probe`, as scripts/vault-init.sh).
+    integrationTestImplementation project(':libs:alpaca-spring-boot-starter')
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'
+    integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    integrationTestImplementation 'org.testcontainers:testcontainers-vault'
+}
+
+tasks.named('integrationTest', Test).configure {
+    jvmArgs('--enable-native-access=ALL-UNNAMED')
+}
+
+tasks.named('bootRun', org.springframework.boot.gradle.tasks.run.BootRun).configure {
+    // The shell reads commands and the order confirmation from the terminal.
+    standardInput = System.in
+    // JLine's FFM terminal provider uses restricted methods (JDK warning otherwise).
+    jvmArgs('--enable-native-access=ALL-UNNAMED')
+}
+
+tasks.named('test', Test).configure {
+    jvmArgs('--enable-native-access=ALL-UNNAMED')
+}
+
+// scripts/alpaca-probe.sh runs the jar with the toolchain JDK directly (a real terminal for the shell, the
+// command's own exit code, no Gradle output). This task builds the jar and writes both paths for the script.
+def launchInfo = layout.buildDirectory.file('alpaca-probe-launch.txt')
+def toolchainJava = javaToolchains.launcherFor(java.toolchain).map { it.executablePath.asFile.absolutePath }
+def bootJarPath = tasks.named('bootJar', org.springframework.boot.gradle.tasks.bundling.BootJar)
+        .flatMap { it.archiveFile }
+        .map { it.asFile.absolutePath }
+tasks.register('launchInfo') {
+    description = 'Builds the probe jar and writes the java and jar paths for scripts/alpaca-probe.sh.'
+    dependsOn 'bootJar'
+    inputs.property('java', toolchainJava)
+    inputs.property('jar', bootJarPath)
+    outputs.file(launchInfo)
+    doLast {
+        launchInfo.get().asFile.text = toolchainJava.get() + '\n' + bootJarPath.get() + '\n'
+    }
+}

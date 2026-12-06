@@ -219,3 +219,16 @@ class XxxMapperTest {
 - `@JsonValue` 的枚举也按这个值反序列化（`"market-data"` → `StreamName.MARKET_DATA`）。
 
 **Error Prone 2.53.0**：给 `OrderbookUpdate` 加的 `@JsonCreator` 最初写成静态工厂方法（参数上带 `@JsonProperty`），编译时 `StringConcatToTextBlock` 检查崩溃（`NoSuchElementException`，具体原因没有深查）。改成非规范构造器后正常。
+
+## P2-T08：Spring Shell 4.0.4（2026-12-06）
+
+**结论：Spring Shell 4.0.4（基于 Boot 4.0.10 / Spring Framework 7.0.11 构建）在 Boot 4.1.3 上可用。** BOM `org.springframework.shell:spring-shell-dependencies` 导入到 `platform/`。
+
+- 4.x 的 API 和 3.x 完全不同：注解在 `org.springframework.shell.core.command.annotation`（`@Command(name = "...")`、`@Option(longName = ...)`、`@Argument(index = ...)`、`@Arguments`），命令方法可以接收 `CommandContext`（输出用 `outputWriter()`，输入用 `inputReader()`），返回值会打印出来。所有 bean 上带 `@Command` 的方法都会被注册。
+- 运行器只有两种，由 `spring.shell.interactive.enabled` 决定：交互（JLine，忽略程序参数）或非交互（把全部参数拼成一条命令，`--target=…` 也算进去）。probe 替换了同名 bean `springShellApplicationRunner`，按参数选择运行器。
+- 非交互运行器的 `InputReader` 不支持读取（`readInput` 抛 `UnsupportedOperationException`），需要输入时自己读标准输入。
+- 交互模式（JLine 3.30.17）要求标准输入是终端；接的是管道时，会一直等待，没有输出。
+- JLine 的 FFM 终端会触发 JDK 的 restricted method 警告，加 `--enable-native-access=ALL-UNNAMED` 后消失。
+- `spring-shell-jline` 在 starter 里是 runtime 依赖，要在编译时使用 `PromptProvider`、`AttributedString`，需要显式声明。
+
+**同一个 JVM 里跑两个 Spring Boot 应用（probe 的测试里启动 alpaca-mock）**：两个模块的类路径根目录都有 `application.yml`，只会读到排在前面的那个（probe 的）。所以 mock 的上下文用 `--spring.config.name=<不存在的名字>`，不读任何 `application.yml`，所需配置都用命令行参数传入（优先级最高，`SpringApplicationBuilder.properties(...)` 是默认属性，优先级最低，会被 yml 覆盖）。被依赖模块的 `implementation` 依赖不在测试的编译 classpath 上，取端口用 `local.server.port` 属性，不用 `WebServerApplicationContext`。

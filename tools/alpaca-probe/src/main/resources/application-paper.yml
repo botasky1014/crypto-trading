@@ -1,0 +1,19 @@
+# Alpaca paper account (the starter's default endpoints). The key is read from Vault like the services do
+# (secret/crypto-trading/alpaca, written by scripts/vault-init.sh), with the read-only AppRole `probe`
+# whose IDs are VAULT_ROLE_ID_PROBE / VAULT_SECRET_ID_PROBE in .env.local (scripts/alpaca-probe.sh passes
+# them). Needs the Compose profile `core`. Only one environment may be connected to the real paper
+# account at a time (design.md): stop market-data / order first.
+spring:
+  config:
+    # No "?prefix=" (broken in Spring Cloud Vault 5.0.4): the starter maps key-id / secret-key.
+    import: vault://secret/crypto-trading/alpaca
+  cloud:
+    vault:
+      enabled: true
+      uri: ${VAULT_ADDR:http://127.0.0.1:8200}
+      authentication: APPROLE
+      app-role:
+        role-id: ${VAULT_ROLE_ID_PROBE:}
+        secret-id: ${VAULT_SECRET_ID_PROBE:}
+      # Stop at once with Vault's own error (unreachable, wrong AppRole) instead of an empty key.
+      fail-fast: true

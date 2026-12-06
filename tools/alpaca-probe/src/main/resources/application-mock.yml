@@ -1,0 +1,8 @@
+# alpaca-mock from `scripts/dev.sh up mock` (docs/alpaca-mock/README.md). The mock accepts any key.
+alpaca:
+  key-id: probe-mock-key
+  secret-key: probe-mock-secret
+  trading-url: http://localhost:8099
+  data-url: http://localhost:8099
+  market-data-stream-url: ws://localhost:8098/v1beta3/crypto/us
+  trade-updates-stream-url: ws://localhost:8098/stream

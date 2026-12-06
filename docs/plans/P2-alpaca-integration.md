@@ -381,9 +381,39 @@ curl -X POST localhost:8099/admin/faults -d '{"rate429":1.0}'   # 之后请求�
 **验证：** 对 mock 执行每个命令一次，输出合理。
 
 **Checklist：**
-- [ ] 全部命令可用
-- [ ] 下单需要确认
-- [ ] `--target=paper` 时同样受 live 保护
+- [x] 全部命令可用
+- [x] 下单需要确认
+- [x] `--target=paper` 时同样受 live 保护
+
+**说明（2026-12-06 完成时）：**
+- 模块 `tools/alpaca-probe`（根包 `com.cryptotrading.alpacaprobe`，有 `ArchitectureTest`）：命令在 `controller/ProbeCommands`，经 `service/ProbeService` 调用 starter 的 `AlpacaTradingApi`、`AlpacaMarketDataApi`、`MarketDataStream`、`TradeUpdatesStream`。用法见 `docs/alpaca-mock/alpaca-probe.md`。
+- **Spring Shell 4.0.4**（最新版，基于 Boot 4.0.10 构建）在 Boot 4.1.3 上可用。4.x 的注解是 `org.springframework.shell.core.command.annotation.@Command / @Option / @Argument / @Arguments`，和 3.x 不同。兼容性记录见 `docs/verification/compatibility.md` P2-T08。
+- **运行方式**：`scripts/alpaca-probe.sh` 先用 Gradle 构建 jar（任务 `launchInfo` 写出工具链 JDK 和 jar 的路径），再直接 `java -jar`。这样交互模式有真正的终端，一条命令模式的退出码就是命令自己的，也没有 Gradle 的输出。不带命令时进入交互式 shell；带命令时只执行这一条，失败时退出码为 1。开头的 `--名称=值` 参数是 Spring 属性。为此替换了 Spring Shell 的 `springShellApplicationRunner`（`ProbeShellRunner`）：Spring Shell 自带的运行器要么只做交互，要么只做非交互，而且会把 `--target=…` 也当成命令。
+- **执行中自己决定的细节（2026-12-06 用户确认，只调整了 Key 的来源）**：
+  - `--target` 默认是 `mock`，避免忘写参数时连到真实模拟盘。实现上 target 就是 Spring profile（`application-mock.yml` / `application-paper.yml`），只接受这两个值。
+  - **（按用户要求调整）** `--target=paper` 的 Key 和服务一样从 Vault 读取：`scripts/vault-init.sh` 新增只读策略和 AppRole `probe`，ID 是 `.env.local` 的 `VAULT_ROLE_ID_PROBE` / `VAULT_SECRET_ID_PROBE`（`.env.example` 已加空值键，`dev.sh up core` 生成并注册）。`application-paper.yml` 导入 `vault://secret/crypto-trading/alpaca`，开启 `fail-fast`：Vault 连不上或 AppRole 不对时启动直接失败，并显示 Vault 的错误。脚本只导出这两个 ID，不再读取 `ALPACA_KEY_ID` / `ALPACA_SECRET_KEY`。`target` 命令显示 Key ID 的前 4 位，可以在不访问 Alpaca 的情况下确认 Key 已读到。
+  - probe 不连 Redis，所以不经过 `AlpacaRateLimiter`（手动请求很少）；starter 的重试、熔断照常生效。
+  - 下单确认只认 `yes`，不提供跳过确认的选项。`client_order_id` 自动生成为 `probe-<UUID>`。
+  - 提示符显示目标：`probe:mock>`，paper 时是红色的 `probe:PAPER>`；paper 的下单摘要里也有 `<-- REAL PAPER ACCOUNT`。
+  - 流式命令和录制最长 2 小时；`record` 不覆盖已有文件，`assets` 不带参数时列出全部交易对，`book` 有 `--depth`。
+  - 多了一个 `target` 命令，显示当前连接的目标。
+- `--target=paper` 同样受 live 保护：probe 用的就是 starter 的自动配置，`AlpacaLiveGuard` 在启动时检查地址和 Key。测试里把 `alpaca.trading-url` 改成 `https://api.alpaca.markets`，启动时被拒绝。
+- **执行中的一次误操作**：在 mock 上验证错误输出时，有一条命令同时传了 `--target=mock` 和 `--target=paper`，可能向真实模拟盘发出了一次只读的 `GET /v2/account`。这条命令以失败结束，没有下单。之后对 paper 的检查都放在测试里，只启动上下文、不执行命令，不访问网络。
+- 验证：
+  - **对 mock 逐个执行全部命令**（`scripts/dev.sh up core mock` 的 mock，订单簿用 `/admin/orderbooks` 设置），输出都合理：
+    - `target`、`account`（现金 100000）、`assets BTC/USD ETH/USD`、`quote`、`book --depth 3`；
+    - `order-limit` 回答 `no` 时输出 `Not sent.`；回答 `yes` 时，0.2 BTC 中有 0.05 先成交（`partially_filled`）；
+    - `order-market --notional 500` 成交 0.0051；`orders-open`、`order-get`、`order-cancel`、`positions`、`activities --type CFEE`（两条）、`activities --type FILL`；
+    - 同时开着的 `stream-trades 25` 收到 `new 2, partial_fill 1, fill 1, canceled 1`；
+    - `stream-market ETH/USD,BTC/USD 15` 收到 5 条订单簿快照、3 条报价；`record ETH/USD 1 …` 生成 470 字节、7 行的回放文件，格式正确；
+    - 错误输入、查询不存在的订单、未知命令都输出错误信息，退出码为 1。
+  - 交互模式在伪终端（`script`）中验证：提示符、命令、下单确认（回答 `no` 时不发送）、`exit`。
+  - `./gradlew :tools:alpaca-probe:test`：12 个测试，全部通过（调整前的 15 个连续 3 次通过；paper 的 3 个移到了 integrationTest）。
+    - `ProbeAgainstMockTest` 7 个：在同一个 JVM 里启动一个真实的 alpaca-mock，覆盖只读命令；下单不确认就不发送，确认后部分成交、查询、撤单、按金额下单、活动；非法输入在发送前就被拒绝；两个流同时打印成交和行情；录制文件可以读回，已存在时拒绝覆盖；一条命令模式的输出和退出码（0 / 1 / 未知命令）；一条命令模式从标准输入读取 `yes`。
+    - `TargetTest` 2 个：默认 mock；其他目标被拒绝。
+    - `./gradlew :tools:alpaca-probe:integrationTest`：`PaperTargetTest` 5 个（Testcontainers Vault，按 `vault-init.sh` 的方式建策略和 AppRole）：paper 从 Vault 读到 Key、使用模拟盘地址，`target` 显示 `PKPR****`，日志里没有密钥；paper 加 live 地址被 live 保护拒绝；没有读权限的 AppRole（403）、错误的 secret-id、Vault 连不上，启动都会失败。
+    - 本机：`scripts/dev.sh up core` 生成并注册 AppRole `probe`；`scripts/alpaca-probe.sh --target=paper target` 从本地 Vault 读到 Key（只显示前 4 位，这个命令不发 Alpaca 请求）；用错误的 secret-id 时启动失败（`invalid role or secret ID`）。
+    - `ProbeShellRunnerTest` 2 个、`ArchitectureTest` 1 个。
 
 ---
 
