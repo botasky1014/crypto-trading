@@ -3,7 +3,7 @@
 #
 # Profiles (design.md 10.2):
 #   core  PostgreSQL + TimescaleDB, Redis, Nacos, Vault, Keycloak (P1-T01)
-#   mq    Kafka, Apicurio, Kafka UI                       (P3)
+#   mq    Kafka, Apicurio (API + console), Kafka UI       (P3-T01)
 #   obs   Prometheus, Grafana (P0-T07); OTel Collector, Tempo, Loki, Alloy in P8
 #   mock  alpaca-mock                                     (P2)
 #
@@ -192,6 +192,129 @@ services:
       timeout: 3s
       retries: 20
 
+  kafka:
+    # Single node in KRaft mode (broker + controller in one process), design.md 10.1: heap 512MB.
+    image: apache/kafka:4.4.0
+    profiles: [mq]
+    environment:
+      # Fixed cluster id (kafka-storage.sh random-uuid): the volume is formatted once and reused.
+      CLUSTER_ID: YPvvG56CSyyBvCtR5bqQWQ
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # HOST: services on the host (localhost:9092); INTERNAL: containers (kafka:19092, e.g. Kafka UI).
+      KAFKA_LISTENERS: HOST://:9092,INTERNAL://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: HOST://localhost:9092,INTERNAL://kafka:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: HOST:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      # Topics are created only by scripts/kafka-topics.sh (design.md 6.2), never implicitly.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: "6"
+      # One node: every internal topic has a single replica.
+      KAFKA_DEFAULT_REPLICATION_FACTOR: "1"
+      KAFKA_MIN_INSYNC_REPLICAS: "1"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: "1"
+      # Consumer groups start at once instead of waiting 3s for more members (single developer).
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:9092:9092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    mem_limit: 1g
+    healthcheck:
+      # A port check only: a CLI tool would start a JVM (~200 MB) inside the container every time.
+      test: ["CMD", "nc", "-z", "localhost", "9092"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  apicurio:
+    # Apicurio Registry 3.x REST API (Quarkus), storage in PostgreSQL schema `apicurio`
+    # (role and schema created by postgres/init/10-service-schemas.sh). design.md 10.1: heap 256MB.
+    # Not published directly: the browser and services on the host reach it through apicurio-ui
+    # (http://localhost:8088/apis/...); containers use http://apicurio:8080.
+    image: apicurio/apicurio-registry:3.3.6
+    profiles: [mq]
+    environment:
+      APICURIO_STORAGE_KIND: sql
+      APICURIO_STORAGE_SQL_KIND: postgresql
+      APICURIO_DATASOURCE_URL: jdbc:postgresql://postgres:5432/crypto?currentSchema=apicurio
+      APICURIO_DATASOURCE_USERNAME: apicurio
+      APICURIO_DATASOURCE_PASSWORD: ${DB_PASSWORD_APICURIO:?set in .env.local}
+      # Local development: no authentication; ports are on 127.0.0.1 only.
+      APICURIO_REST_DELETION_ARTIFACT_ENABLED: "true"
+      APICURIO_REST_DELETION_ARTIFACT_VERSION_ENABLED: "true"
+      APICURIO_REST_DELETION_GROUP_ENABLED: "true"
+      # The image picks ParallelGC and 80% of the container limit; override both (Serial GC, fixed heap).
+      GC_CONTAINER_OPTIONS: -XX:+UseSerialGC
+      JAVA_OPTS_APPEND: -Xms256m -Xmx256m -XX:MaxMetaspaceSize=128m -Xss512k
+    mem_limit: 640m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # Quarkus health checks are on the management port 9000 (not published).
+      test: ["CMD", "curl", "-fs", "http://localhost:9000/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  apicurio-ui:
+    # Apicurio Registry 3.x web console (nginx). It also proxies /apis/ to the API container
+    # (apicurio/ui-proxy.conf), so the console and the API share http://localhost:8088.
+    image: apicurio/apicurio-registry-ui:3.3.6
+    profiles: [mq]
+    environment:
+      REGISTRY_API_URL: http://localhost:8088/apis/registry/v3
+    ports:
+      - "127.0.0.1:8088:8080"
+    volumes:
+      - ./apicurio/ui-proxy.conf:/opt/app-root/etc/nginx.default.d/ui-proxy.conf:ro
+    mem_limit: 128m
+    depends_on:
+      apicurio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8080/apis/registry/v3/system/info"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+  kafka-ui:
+    # kafbat Kafka UI. Avro values are decoded through Apicurio's Confluent-compatible API (ccompat).
+    image: kafbat/kafka-ui:v1.5.1
+    profiles: [mq]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:19092
+      KAFKA_CLUSTERS_0_SCHEMAREGISTRY: http://apicurio:8080/apis/ccompat/v7
+      DYNAMIC_CONFIG_ENABLED: "false"
+      # Not in the design.md 10.1 table; small heap, it is the first thing to stop when memory is short (Q10).
+      JAVA_OPTS: -Xms192m -Xmx192m -XX:+UseSerialGC -XX:MaxMetaspaceSize=160m -Xss512k
+    ports:
+      - "127.0.0.1:8089:8080"
+    mem_limit: 512m
+    depends_on:
+      kafka:
+        condition: service_healthy
+      apicurio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
   prometheus:
     image: prom/prometheus:v3.16.0
     profiles: [obs]
@@ -319,4 +442,5 @@ volumes:
   redis-data:
   nacos-data:
   prometheus-data:
+  kafka-data:
   grafana-data:

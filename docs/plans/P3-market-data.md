@@ -32,9 +32,11 @@ scripts/kafka-topics.sh
 **停止条件：** 找不到 arm64 镜像。
 
 **Checklist：**
-- [ ] 镜像固定版本且为 arm64
-- [ ] Topic 配置与 design.md 6.2 一致
-- [ ] 内存占用更新到 `docs/verification/memory.md`
+- [x] 镜像固定版本且为 arm64
+- [x] Topic 配置与 design.md 6.2 一致
+- [x] 内存占用更新到 `docs/verification/memory.md`
+
+**完成记录（2026-12-06）：** 镜像 `apache/kafka:4.4.0`、`apicurio/apicurio-registry:3.3.6` + `apicurio/apicurio-registry-ui:3.3.6`（3.x 控制台是单独镜像，8088 上同时代理 API `/apis/`）、`kafbat/kafka-ui:v1.5.1`。Kafka 关闭了自动建 Topic。Kafka UI 解码 Avro 的配置已就绪，要到 P3-T02 有 Avro 消息后才能实际验证。细节见 `docs/verification/compatibility.md` P3-T01，内存见 `docs/verification/memory.md` P3-T01。
 
 ---
 

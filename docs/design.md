@@ -916,21 +916,22 @@ flowchart LR
 
 ### 10.1 内存预算（本地 16GB）
 
-16GB 机器无法同时运行全部组件，按"**分阶段启动 + 低内存配置**"运行。以下为估算值，已按 P0 实测修正（2026-11-24，详见 `docs/verification/memory.md`），后续阶段继续复测：
+16GB 机器无法同时运行全部组件，按"**分阶段启动 + 低内存配置**"运行。以下为估算值，已按 P0 实测修正（2026-11-24），P3 加入 Kafka UI（2026-12-06），详见 `docs/verification/memory.md`，后续阶段继续复测：
 
 | 组件 | 配置 | 估算内存 | P0 实测（进程实际占用） |
 | --- | --- | --- | --- |
 | PostgreSQL（含 TimescaleDB） | `shared_buffers=128MB` | 0.4 GB | 16 MiB（空库，接入服务后会上涨） |
 | Redis | `maxmemory 128mb` | 0.15 GB | 14 MiB（空库） |
-| Kafka（单节点 KRaft） | 堆 512MB | 0.8 GB | — |
-| Apicurio Registry | 堆 256MB，存储用 PostgreSQL | 0.4 GB | — |
+| Kafka（单节点 KRaft） | 堆 512MB | 0.8 GB | P3 实测 428 MiB（还没有消息） |
+| Apicurio Registry | 堆 256MB，存储用 PostgreSQL；控制台为单独的 nginx 容器 | 0.4 GB | P3 实测 289 MiB + 控制台 13 MiB |
+| Kafka UI（kafbat） | 堆 192MB；内存不够时先关闭（Q10） | **0.35 GB**（P3 新增） | P3 实测 334 MiB |
 | Nacos（单机模式） | 堆 384MB，限制非堆与 malloc arena | **0.75 GB**（原估 0.6 GB） | 712 MiB，运行中缓慢上涨 |
 | Keycloak（开发模式） | 堆 384MB | 0.6 GB | — |
 | Vault（dev 模式） | — | 0.1 GB | 8 MiB |
 | 可观测性（Prometheus、Grafana、Loki、Tempo、Alloy、Collector，均单实例、短保留期） | Prometheus 保留 2 天 | 1.3 GB | Prometheus 54 MiB + Grafana 380 MiB（6 个中的 2 个；Grafana 13 约 0.4 GB，P8 复测） |
 | 8 个 Java 服务（每个 1 副本） | 堆 192–256MB，`-XX:+UseSerialGC`，虚拟线程 | 约 3.2 GB | 示例服务 hello RSS 234 MiB |
 | alpaca-mock | 堆 128MB | 0.25 GB | — |
-| 合计（中间件 + 服务） | | 约 8 GB | |
+| 合计（中间件 + 服务） | | 约 8.3 GB | |
 | 操作系统、IDE、浏览器 | | 约 5–6 GB | |
 
 **测量口径：** 容器内存以 cgroup `memory.stat` 的 `anon`（进程自己申请的内存）为准；`docker stats` 还包含可回收的页缓存，会偏高（P0 中 Vault 读数 135 MiB，实际只有 8 MiB）。Java 服务在宿主机运行时看进程 RSS。

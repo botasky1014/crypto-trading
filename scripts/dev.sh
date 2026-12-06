@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Local middleware helper (Docker Compose).
 #
-#   scripts/dev.sh up <profile...>   start profiles (core, mq, obs, mock) and wait until healthy
+#   scripts/dev.sh up <profile...>   start profiles (core, mq, obs, mock) and wait until healthy;
+#                                    mq needs core (Apicurio stores its data in PostgreSQL)
 #   scripts/dev.sh down              stop all containers (volumes are kept)
 #   scripts/dev.sh ps                list containers and their health
 #   scripts/dev.sh stats             one-off memory / CPU snapshot
@@ -39,7 +40,7 @@ NACOS_ACCOUNTS=(
 die() { echo "error: $*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -203,6 +204,10 @@ cmd_up() {
     for v in "${ALL_PROFILES[@]}"; do [ "$p" = "$v" ] && valid=true; done
     $valid || die "unknown profile '$p' (expected: ${ALL_PROFILES[*]})"
   done
+  # Apicurio (mq) stores its data in PostgreSQL (core).
+  if [[ " $* " == *" mq "* && " $* " != *" core "* ]]; then
+    die "profile mq needs core (Apicurio uses PostgreSQL): scripts/dev.sh up core mq"
+  fi
   ensure_env
   local args=()
   for p in "$@"; do

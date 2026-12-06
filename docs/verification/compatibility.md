@@ -232,3 +232,25 @@ class XxxMapperTest {
 - `spring-shell-jline` 在 starter 里是 runtime 依赖，要在编译时使用 `PromptProvider`、`AttributedString`，需要显式声明。
 
 **同一个 JVM 里跑两个 Spring Boot 应用（probe 的测试里启动 alpaca-mock）**：两个模块的类路径根目录都有 `application.yml`，只会读到排在前面的那个（probe 的）。所以 mock 的上下文用 `--spring.config.name=<不存在的名字>`，不读任何 `application.yml`，所需配置都用命令行参数传入（优先级最高，`SpringApplicationBuilder.properties(...)` 是默认属性，优先级最低，会被 yml 覆盖）。被依赖模块的 `implementation` 依赖不在测试的编译 classpath 上，取端口用 `local.server.port` 属性，不用 `WebServerApplicationContext`。
+
+## P3-T01：Kafka 4.4.0、Apicurio Registry 3.3.6、kafbat Kafka UI 1.5.1（2026-12-06）
+
+镜像都有 `linux/arm64`：`apache/kafka:4.4.0`（Alpine，自带 JDK 25）、`apicurio/apicurio-registry:3.3.6` 和 `apicurio/apicurio-registry-ui:3.3.6`（UBI，后端 JDK 21）、`kafbat/kafka-ui:v1.5.1`（JDK 25）。
+
+**Kafka（KRaft 单节点）**
+- 两个监听器：`HOST://localhost:9092` 给宿主机上的服务（发布到 `127.0.0.1:9092`），`INTERNAL://kafka:19092` 给容器（Kafka UI、`scripts/kafka-topics.sh`）。控制器监听 9093，不发布。
+- `CLUSTER_ID` 写死在 Compose 里（`kafka-storage.sh random-uuid` 生成）：数据卷 `kafka-data` 第一次启动时格式化，以后重启复用，Topic 不丢。
+- `auto.create.topics.enable=false`：Topic 只由 `scripts/kafka-topics.sh` 按 design.md 6.2 创建，拼错 Topic 名会直接报错，而不是悄悄建一个 1 分区的新 Topic。Kafka Streams 的内部 Topic 通过 AdminClient 创建，不受影响。
+- 健康检查只检查端口（`nc -z`）：Kafka 的命令行工具每次都会启动一个 JVM，放在健康检查里会周期性占用约 200 MiB。
+- 启动日志里有一条 CDS 共享归档的 `[error]`（`Mismatched values for property jdk.module.addmods`），是镜像自身的问题，不影响运行。
+
+**Apicurio Registry 3.x**
+- 3.x 的控制台是**单独的镜像**（nginx），后端镜像只提供 REST API。端口表只给 Apicurio 一个端口（8088），所以控制台发布到 8088，并在它的 nginx 里加了 `location /apis/`（`deploy/compose/apicurio/ui-proxy.conf`）转发到后端，控制台和 API 同源，不需要 CORS。宿主机上的服务用 `http://localhost:8088/apis/registry/v3`（Confluent 兼容接口 `http://localhost:8088/apis/ccompat/v7`）；容器内用 `http://apicurio:8080/...`。
+- 存储：`APICURIO_STORAGE_KIND=sql`、`APICURIO_STORAGE_SQL_KIND=postgresql`，JDBC URL 带 `currentSchema=apicurio`，用户 `apicurio`（P0-T04 的初始化脚本已经建好角色和 schema）。首次启动自动建表。
+- 健康检查在管理端口 9000（`/health/ready`），8080 上没有。
+- JVM：镜像的 `run-java.sh` 默认加 `-XX:+UseParallelGC` 和 `MaxRAMPercentage=80`；GC 要用 `GC_CONTAINER_OPTIONS` 改，堆在 `JAVA_OPTS_APPEND` 里写 `-Xms/-Xmx`（排在后面，覆盖百分比）。
+- 控制台首页请求 `/apis/registry/v3/admin/usage/summary` 返回 409（没有启用使用统计），浏览器控制台有一条错误，不影响使用。
+
+**Kafka UI（kafbat）**
+- `KAFKA_CLUSTERS_0_SCHEMAREGISTRY=http://apicurio:8080/apis/ccompat/v7`：通过 Apicurio 的 Confluent 兼容接口解码 Avro。`/api/clusters/local/schemas` 能正常返回（目前为空），说明连接正常。
+- **给 P3-T02 的提醒：** Kafka UI 只认 Confluent 的消息格式（魔数字节 + 4 字节 Schema ID，ID 要能在 ccompat 接口查到）。Apicurio 序列化器的 ID 写法（消息头还是消息体、globalId 还是 contentId）要和 ccompat 接口返回的 ID 一致，否则 Kafka UI 里只能看到二进制。P3-T02 写集成测试时一并确认。

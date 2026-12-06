@@ -78,8 +78,8 @@
 | Nacos | 8848（API，路径 `/nacos`）/ 8849（控制台）/ 9848（gRPC） |
 | Keycloak | 8180 |
 | Vault | 8200 |
-| Kafka | 9092 |
-| Apicurio Registry | 8088 |
+| Kafka | 9092（宿主机；容器内 `kafka:19092`） |
+| Apicurio Registry | 8088（控制台；API 经控制台代理，路径 `/apis/`） |
 | Kafka UI | 8089 |
 | Prometheus | 9090 |
 | Grafana | 3000 |

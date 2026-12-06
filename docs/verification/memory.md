@@ -141,3 +141,20 @@ hello 的 JVM：堆已用 81 MiB、已提交 249 MiB（SerialGC 的初始堆按�
 - 不需要调整 design.md 10.1。
 
 - P2-T09 放入默认回放文件（1.8 MB，10 分钟）后复查：回放运行中 `docker stats` 160 MiB，anon 163 MiB，仍在 256 MiB 上限内。
+
+## P3-T01：Compose `mq`（Kafka、Apicurio、Kafka UI）（2026-12-06）
+
+`scripts/dev.sh up core mq`（`core` 和 `mock` 已在运行），`scripts/kafka-topics.sh` 建好 18 个 Topic，浏览器打开 Kafka UI 和 Apicurio 控制台、翻看 Topic 列表与配置后读取。Kafka 已运行约 6 分钟，其余 3 个容器约 2 分钟。还没有任何消息和 Schema，P3 后续任务接入 market-data 后复测。
+
+| 组件 | 镜像 | 主要配置 | `docker stats` | anon（实际） | 容器上限 | design.md 10.1 估算 | 差异（stats / anon） |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| kafka | `apache/kafka:4.4.0` | KRaft 单节点，堆固定 512 MiB | 443 MiB | 428 MiB | 1 GiB | 0.8 GB | −46% / −48% |
+| apicurio | `apicurio/apicurio-registry:3.3.6` | 堆固定 256 MiB，SerialGC，存储 PostgreSQL | 288 MiB | 289 MiB | 640 MiB | 0.4 GB（含控制台） | −28% / −25%（与控制台合计） |
+| apicurio-ui | `apicurio/apicurio-registry-ui:3.3.6` | nginx，同时代理 `/apis/` | 8 MiB | 13 MiB | 128 MiB | （同上） | |
+| kafka-ui | `kafbat/kafka-ui:v1.5.1` | 堆固定 192 MiB，SerialGC | 331 MiB | 334 MiB | 512 MiB | **未列入** | — |
+| **`mq` 合计** | | | **1,070 MiB** | **1,064 MiB** | | 1.2 GB（不含 Kafka UI） | 含 Kafka UI 仍低于 1.2 GB |
+| postgres（多了 Apicurio 的表和连接） | | | 146 MiB | 57 MiB | 512 MiB | 0.4 GB | 从 P1-T01 的 31 MiB 上涨 |
+
+- Kafka 和 Apicurio 都低于估算。Kafka 的堆一启动就固定为 512 MiB（`-Xms512m`），没有消息时 anon 主要是已提交的堆，后续有流量时再看非堆和页缓存。
+- **Kafka UI 不在 design.md 10.1 的预算表里**，实测约 0.33 GB，比 Apicurio 还大（Spring Boot + WebFlux，堆 192 MiB 已固定提交）。design.md Q10 已写明内存不够时先关闭它。**用户决定（2026-12-06）：** 在 design.md 10.1 加一行 Kafka UI，估算 0.35 GB，合计从约 8 GB 改为约 8.3 GB；Kafka、Apicurio 两行填入 P3 实测值。
+- Apicurio 镜像默认用 ParallelGC、最大堆为容器上限的 80%，用 `GC_CONTAINER_OPTIONS=-XX:+UseSerialGC` 和 `JAVA_OPTS_APPEND=-Xms256m -Xmx256m` 覆盖（直接在 `JAVA_OPTS_APPEND` 里加 `-XX:+UseSerialGC` 会和镜像的 ParallelGC 冲突，JVM 拒绝启动）。
