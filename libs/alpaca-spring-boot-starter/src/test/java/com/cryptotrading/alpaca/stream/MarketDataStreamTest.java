@@ -91,6 +91,7 @@ class MarketDataStreamTest extends StreamTestSupport {
                 [{"T":"t","S":"BTC/USD","p":97010.5,"s":0.0012,"t":"2026-12-02T09:30:00.123456789Z","i":36993,"tks":"B"},
                  {"T":"q","S":"BTC/USD","bp":97002.1,"bs":0.8132,"ap":97010.5,"as":0.42,"t":"2026-12-02T09:30:00.2Z"},
                  {"T":"o","S":"BTC/USD","t":"2026-12-02T09:30:00.3Z","b":[{"p":97002.1,"s":0.8132}],"a":[{"p":97010.5,"s":0}],"r":true},
+                 {"T":"o","S":"BTC/USD","t":"2026-12-02T09:30:00.35Z","b":[],"a":[{"p":97011,"s":0.5}]},
                  {"T":"b","S":"ETH/USD","o":3600.4,"h":3605,"l":3599.9,"c":3601.25,"v":12.5,"t":"2026-12-02T09:29:00Z","n":42,"vw":3602.1},
                  {"T":"zz","S":"BTC/USD"}]
                 """);
@@ -108,6 +109,11 @@ class MarketDataStreamTest extends StreamTestSupport {
         OrderbookUpdate book = received.books.getFirst();
         assertThat(book.reset()).isTrue();
         assertThat(book.asks().getFirst().size()).isEqualTo(new BigDecimal("0"));
+        // An update without "r" is not a reset (P2-T07).
+        OrderbookUpdate update = received.books.get(1);
+        assertThat(update.reset()).isFalse();
+        assertThat(update.bids()).isEmpty();
+        assertThat(update.asks().getFirst().price()).isEqualTo(new BigDecimal("97011"));
         MinuteBar bar = received.bars.getFirst();
         assertThat(bar.symbol()).isEqualTo("ETH/USD");
         assertThat(bar.close()).isEqualTo(new BigDecimal("3601.25"));

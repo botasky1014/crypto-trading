@@ -334,11 +334,38 @@ curl -X POST localhost:8099/admin/faults -d '{"rate429":1.0}'   # 之后请求�
 ```
 
 **Checklist：**
-- [ ] 评估结论已记录；如需选择已由用户决定
-- [ ] 下单、撤单、部分成交、全部成交可复现
-- [ ] 故障注入每一项都可用
-- [ ] `/admin/reset` 可在测试间重置状态
-- [ ] 镜像为 arm64
+- [x] 评估结论已记录；如需选择已由用户决定
+- [x] 下单、撤单、部分成交、全部成交可复现
+- [x] 故障注入每一项都可用
+- [x] `/admin/reset` 可在测试间重置状态
+- [x] 镜像为 arm64
+
+**说明（2026-12-06 完成时）：**
+- **评估结论**：只用 WireMock 自带功能做不到。有状态场景只能在几个固定的状态名之间切换，存不下订单 ID、成交数量和均价、现金、持仓；社区的 `wiremock-state-extension`（0.11.0）能存请求里的字段，但撮合在 HTTP 请求之外更新订单（回放的订单簿变化），它做不到。WireMock 加 Java 自定义扩展能做，但每个接口都要自己写，WireMock 只剩路由的作用。**用户选择 ② Spring MVC 直接实现**，WireMock 只用于 starter 的单元测试。design.md 5.8 的 REST 一行已同步修改。
+- 模块 `tools/alpaca-mock`（根包 `com.cryptotrading.alpacamock`，分层与服务相同，有 `ArchitectureTest`）。REST 在 8099，WebSocket 在 8098（Tomcat 第二个连接器，两个端口都提供全部接口），全部状态在内存里，一把锁保证订单、成交、账户一起变化。使用说明（接口、撮合规则、故障字段、配置）见 `docs/alpaca-mock/README.md`；回放约定补进了 `docs/alpaca-mock/replay-format.md`。
+- **撮合**：新订单是吃单方，从对手盘最优价逐档成交（成交价是档位价，可以跨档部分成交）；剩下的限价单挂着，订单簿更新穿过限价时按限价成交（挂单方）。市价单 `gtc` 剩下的部分有新的对手盘时继续成交，`ioc` 立即撤销剩余；支持按金额下市价单。成交会从 mock 的订单簿副本里扣掉流动性，直到行情更新该档位。`POST /v2/orders` 的响应是刚受理时的状态（`pending_new`），之后通过成交回报推送 `new`、`partial_fill`、`fill`、`canceled`。
+- **执行中自己决定的细节（2026-12-06 用户确认保留）**：
+  - 下单校验比文档写得严：数量不足最小下单量、不是最小变动单位的整数倍、价格不是 `price_increment` 的整数倍、`client_order_id` 重复，都返回 422；余额或持仓不够返回 403。真实模拟盘是否同样严格，P2-T09 再对照。
+  - 手续费默认挂单 0.15%、吃单 0.25%（Alpaca 公布的第 1 档），买入从币里扣、卖出从 USD 里扣，每次成交立即生成一条 `CFEE` 活动（Alpaca 是每天汇总）。可以通过 `mock.fees` 修改，P2-T09 Q5 有结论后再调整默认值。
+  - 初始账户：现金 100,000 USD，持仓 0.5 BTC、5 ETH（`mock.account` 可改）。5 个交易对的交易规则（最小下单量等）中，BTC、ETH 取自 P2-T03 的样例，其余是示意值，P2-T09 用 `assets` 的结果替换。
+  - 行情流同一个 Key 只允许一条已认证的连接，第二条收到 Alpaca 文档中的 `406 connection limit exceeded`；成交回报流暂不限制，等 A2 的结论。
+  - 默认不检查 API Key，计划里的 `curl localhost:8099/v2/account` 不用带请求头；设置 `mock.auth.key-id` 后才检查（测试里设置了，覆盖了 401）。
+  - `/admin` 的请求体一律按 JSON 解析，计划里不带 `-H` 的 `curl -d` 也能用。
+  - 回放时把 `t` 整体平移整数分钟，让数据看起来是当前的，K 线仍对齐整分钟。
+  - `/admin/reset` 清空账户、订单、活动、行情数据和故障，回放从头开始，已有的 WebSocket 连接保留。
+- 管理接口：`POST /admin/reset`；`GET/POST/DELETE /admin/faults`（`rate429`、`delay_ms`、`drop_rate`、`duplicate_rate`、`reorder_rate`，POST 替换全部设置）；`POST /admin/faults/disconnect`（`market-data` / `trade-updates` / `all`）；`POST /admin/orderbooks`（设置整本订单簿，测试用来制造价格穿越）；`GET /admin/replay`。
+- 行情 REST 也一并实现了（`latest/orderbooks`、`latest/quotes`、`bars` 的 `1Min`），数据来自回放，P2-T08 的 `quote` / `book` 命令和 P3 会用到。
+- **镜像**：Jib（design.md 的镜像方案），新约定插件 `crypto-trading.container-image`（基础镜像 `eclipse-temurin:25.0.5.1_2-jre-noble`，平台 `linux/arm64`，镜像名 `crypto-trading/<模块>:dev`）。Compose 服务 `alpaca-mock`（profile `mock`，`pull_policy: never`，容器上限 256 MiB，堆 `-Xmx128m`），`scripts/dev.sh up mock` 先执行 `jibDockerBuild`。Jib 的三个兼容问题（类加载器、配置缓存、daemon 找不到 docker）见 `docs/verification/compatibility.md` P2-T07。内存实测 anon 159 MiB（`docs/verification/memory.md`）。
+- **顺带修复 starter（P2-T06 的问题）**：订单簿增量消息不带 `r` 时，`OrderbookUpdate` 在 Jackson 3 下解码失败，这条消息被丢弃。mock 的回放测试发现了这个问题。已改为缺少 `r` 时按 false 处理，starter 测试补了一条这样的消息。
+- **默认回放文件**：`src/main/resources/replay/replay-default.jsonl.gz` 由 P2-T09 录制。在那之前 mock 启动时记一条警告，订单簿只能用 `/admin/orderbooks` 设置。
+- 验证：
+  - `scripts/dev.sh up core mock`：构建镜像（`linux/arm64`），6 个容器都 healthy；`curl -s localhost:8099/v2/account | jq .cash` 输出 `"100000"`；`curl -X POST localhost:8099/admin/faults -d '{"rate429":1.0}'` 之后 `/v2/account` 连续返回 429（`{"code":42910000,…}`），`delay_ms=500` 时一次请求 0.515s。
+  - 计划中"用 P2-T08 的 alpaca-probe 下单"这一步，因为 probe 还没有，改用 curl 和一个 JDK WebSocket 小程序连 8098 端口完成：限价买 0.2 BTC 时卖一只有 0.05，先 `partially_filled`，卖价跌破限价后 `filled`（均价 97010，两条 CFEE）；挂单撤销后再撤返回 422；行情流 `connected` → `authenticated` → 订阅确认 → 整本快照和报价；成交回报流以二进制帧收到 `new` 和 `fill`；`/admin/faults/disconnect` 关闭两条连接（1001）；`/admin/reset` 后现金恢复 100000、订单清空。P2-T08 完成后再用 probe 补做一次。
+  - `./gradlew :tools:alpaca-mock:test`：33 个测试全部通过。
+    - `ExchangeServiceImplTest` 17 个：初始账户；挂单在价格穿越后按限价成交（部分 + 全部）；吃单逐档成交、剩余挂单之后成交；已成交的流动性不会重复使用；市价 `ioc` 撤销剩余；市价 `gtc` 继续成交；金额单；卖出需要持仓；买入需要购买力（403 和文案）；撤单释放占用、重复撤单 422、不存在 404；12 种非法订单返回 422；交易对写法；reset；活动分页；订单簿快照和增量；K 线分页；`setOrderbook` 生成的消息。
+    - `AlpacaMockEndToEndTest` 14 个（用 starter 真实的 REST 客户端和两个流）：账户、资产（`BTC%2FUSD`）、持仓；下单 → `new` → 价格穿越 → `fill`，订单、现金、CFEE 正确；部分成交后撤单；行情流先收到整本快照，再收到更新和报价，行情 REST 一致；`rate429` 让客户端抛 `AlpacaRateLimitedException`，清除后恢复；`delay_ms`；断开两个流后两个都自动重连，只断成交回报流时行情流不受影响；丢弃、重复、乱序（第二条先到）、扣住的一条超时后照常发出；reset；不带 Key 返回 401；同一个 Key 的第二条行情连接收到 406。
+    - `ReplayEndToEndTest` 1 个：生成一个 4 行的录制文件（含控制消息）回放，控制消息不转发；订阅者收到快照、报价、K 线、成交、增量；K 线时间平移到当前且对齐整分钟；挂单被回放的订单簿穿过后成交；行情 REST 的 K 线和订单簿（扣掉了成交的 0.1）正确。
+    - `ArchitectureTest` 1 个。
 
 ---
 

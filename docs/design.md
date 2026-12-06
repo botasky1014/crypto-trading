@@ -530,7 +530,7 @@ message CheckResponse {
 
 | 能力 | 实现 |
 | --- | --- |
-| REST | WireMock（账户、持仓、资产、下单、撤单、查询、Activities），支持有状态场景 |
+| REST | 自研（Spring MVC）：账户、持仓、资产、下单、撤单、查询、Activities，以及行情 REST（最新订单簿、报价、K 线）；与撮合、成交回报共享同一份内存状态。WireMock 只用于 starter 的单元测试（P2-T07 评估：WireMock 的有状态场景存不下订单和账户数据） |
 | 行情 WebSocket | 自研小服务：从录制文件回放（原速 / 倍速），协议与 Alpaca 一致 |
 | 成交回报 WebSocket | 自研：订单被模拟撮合后推送 new / partial_fill / fill / canceled |
 | 撮合 | 用回放的订单簿判断限价单是否可成交，市价单吃对手盘，支持部分成交 |

@@ -128,3 +128,14 @@ hello 的 JVM：堆已用 81 MiB、已提交 249 MiB（SerialGC 的初始堆按�
 - gateway 的非堆（112 MiB）和 account 差不多：Spring Cloud Gateway、Reactor Netty、Lettuce、springdoc 的类加起来和 account 的 MyBatis-Plus、Flyway、Tomcat 相当。
 - account 这次比 P1-T03 的 304 MiB 低，因为刚重启、只经网关处理了几百个请求；P1-T03 的读数是更多预热之后的。两次读数都在估算以内。
 - 不需要调整 design.md 10.1。
+
+## P2-T07：alpaca-mock（2026-12-06）
+
+`scripts/dev.sh up core mock`，镜像 `crypto-trading/alpaca-mock:dev`（Jib，`eclipse-temurin:25.0.5.1_2-jre-noble`，`linux/arm64`），JVM 参数 `-Xmx128m -XX:MaxMetaspaceSize=96m -XX:+UseSerialGC -Xss512k`，容器上限 256 MiB。没有回放文件（P2-T09 录制），用 `/admin/orderbooks` 设置订单簿，通过 REST 下单、成交、撤单，两个 WebSocket 各连一条、断开一次之后读取。
+
+| 组件 | `docker stats` | anon（实际） | 容器上限 | design.md 10.1 估算 | 差异 |
+| --- | --- | --- | --- | --- | --- |
+| alpaca-mock | 157 MiB | 159 MiB | 256 MiB | 0.25 GB（堆 128MB） | −39% / −38% |
+
+- 占用主要是 JVM 非堆（Spring Boot、Tomcat、WebSocket 的类和线程栈），堆只用了几十 MiB。回放文件加入后，订单簿和 K 线（每个交易对最多保留 20,000 根）会再占一些堆，P2-T09 放入默认回放文件后复查。
+- 不需要调整 design.md 10.1。

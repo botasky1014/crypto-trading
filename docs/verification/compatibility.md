@@ -200,3 +200,22 @@ class XxxMapperTest {
 - `TaggedCircuitBreakerMetrics` / `TaggedBulkheadMetrics` / `TaggedRetryMetrics` 绑定到 Boot 的 `MeterRegistry` 后，`/actuator/prometheus` 中出现 `resilience4j_circuitbreaker_state`、`resilience4j_bulkhead_*`、`resilience4j_retry_calls`。
 - `CircuitBreakerConfig.recordException(predicate)`：不满足谓词的异常算作**成功**（不是忽略）。这里正好需要这样：4xx 和 429 说明对方正常。
 
+
+## P2-T07：alpaca-mock 用到的 Jib 3.5.5、Tomcat、Jackson 3（2026-12-06）
+
+**Jib 3.5.5（Gradle 插件）**
+- 不能在模块的 `plugins {}` 里用版本目录的 alias 单独加载：插件会进入这个模块自己的类加载器，和 build-logic 加载的 Spotless 不在同一个，构建报 `Cannot set the value of task ':…:spotlessJava' property 'taskService'`。做法：把 `com.google.cloud.tools:jib-gradle-plugin` 加到 build-logic 的依赖里，用约定插件 `crypto-trading.container-image` 应用（P9 给服务加镜像时也用它）。
+- 不支持配置缓存（执行时读取 `Task.project`）。约定插件把 `jib*` 任务标为 `notCompatibleWithConfigurationCache`，只有执行这些任务的构建不使用配置缓存。
+- `jibDockerBuild` 在 Gradle daemon 的 PATH 里找 `docker`；Docker Desktop 的 `~/.docker/bin` 可能不在里面（报 `Cannot run program "docker"`）。`scripts/dev.sh` 用 `-Djib.dockerClient.executable="$(command -v docker)"` 传入完整路径。
+- 基础镜像 `eclipse-temurin:25.0.5.1_2-jre-noble`，平台只设 `linux/arm64`（P9-T01 再加 amd64）。镜像里没有 curl / wget，Compose 健康检查用 bash 的 `/dev/tcp` 请求 `/actuator/health/readiness`。
+
+**Tomcat（Boot 4.1.3 自带）**
+- 路径里编码的斜杠（`GET /v2/assets/BTC%2FUSD`，starter 的 `getAsset(Symbol)` 就这样发）默认被 Tomcat 拒绝（400）。连接器设 `setEncodedSolidusHandling(PASS_THROUGH)` 后，Spring MVC（PathPatternParser）把它当作一个路径段，路径变量解码为 `BTC/USD`。
+- 第二个端口（8098）用 `TomcatServletWebServerFactory.addAdditionalConnectors`，Boot 4 中这个类在 `org.springframework.boot.tomcat.servlet`。
+
+**Jackson 3**
+- `DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES` 默认开启：JSON 里**缺少**的字段，如果对应 record 的基本类型组件（`double`、`long`、`boolean`），也会报 `Cannot map null into type …`。mock 的 `POST /admin/faults` 改用全是包装类型的请求 record。
+- 同样的原因，starter 的 `OrderbookUpdate`（`boolean reset`）遇到不带 `r` 的订单簿增量消息时解码失败，这条消息被丢掉。mock 的回放测试发现了这个问题。已修复：改用 `@JsonCreator` 构造器接收 `Boolean`，缺少时按 false 处理。starter 测试补了一条不带 `r` 的增量。
+- `@JsonValue` 的枚举也按这个值反序列化（`"market-data"` → `StreamName.MARKET_DATA`）。
+
+**Error Prone 2.53.0**：给 `OrderbookUpdate` 加的 `@JsonCreator` 最初写成静态工厂方法（参数上带 `@JsonProperty`），编译时 `StringConcatToTextBlock` 检查崩溃（`NoSuchElementException`，具体原因没有深查）。改成非规范构造器后正常。

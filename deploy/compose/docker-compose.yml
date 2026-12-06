@@ -281,6 +281,39 @@ services:
       retries: 30
       start_period: 20s
 
+  alpaca-mock:
+    # Built from tools/alpaca-mock with Jib by `scripts/dev.sh up mock` (linux/arm64), never pulled.
+    # REST on 8099, the two WebSocket streams on 8098, management API under /admin (design.md 5.8).
+    image: crypto-trading/alpaca-mock:dev
+    pull_policy: never
+    profiles: [mock]
+    environment:
+      # Another recording: MOCK_REPLAY_FILE=file:/recordings/<file>.jsonl.gz scripts/dev.sh up mock
+      MOCK_REPLAY_FILE: ${MOCK_REPLAY_FILE:-classpath:replay/replay-default.jsonl.gz}
+      MOCK_REPLAY_SPEED: ${MOCK_REPLAY_SPEED:-1.0}
+    volumes:
+      # Recordings of alpaca-probe / market-data (docs/alpaca-mock/replay-format.md).
+      - ../../recordings:/recordings:ro
+    ports:
+      - "127.0.0.1:8099:8099"
+      - "127.0.0.1:8098:8098"
+    # design.md 10.1: heap 128MB (set in the image), container 0.25GB.
+    mem_limit: 256m
+    healthcheck:
+      # The image has no curl / wget; bash's /dev/tcp asks the readiness probe.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8099 &&
+          printf 'GET /actuator/health/readiness HTTP/1.0\r\n\r\n' >&3 &&
+          grep -q '"status":"UP"' <&3
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
 volumes:
   postgres-data:
   redis-data:

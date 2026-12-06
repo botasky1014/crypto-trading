@@ -1,0 +1,36 @@
+// Container image of a Spring Boot module, built with Jib (design.md 10: Jib for every image).
+// Used by tools/alpaca-mock from P2-T07; P9-T01 applies it to the services and adds linux/amd64 and GHCR.
+//
+//   ./gradlew :<module>:jibDockerBuild    -> local Docker image crypto-trading/<module>:dev
+plugins {
+    id 'com.google.cloud.tools.jib'
+}
+
+jib {
+    from {
+        // Source: https://hub.docker.com/_/eclipse-temurin (checked 2026-12-06; the tag has linux/arm64).
+        image = 'eclipse-temurin:25.0.5.1_2-jre-noble'
+        platforms {
+            // Apple silicon (the development machine) only for now.
+            platform {
+                architecture = 'arm64'
+                os = 'linux'
+            }
+        }
+    }
+    to {
+        image = "crypto-trading/${project.name}"
+        tags = ['dev'] as Set
+    }
+    container {
+        // Low-memory defaults (design.md 10.1); modules set their own heap.
+        jvmFlags = ['-XX:+UseSerialGC', '-Xss512k']
+        creationTime = 'USE_CURRENT_TIMESTAMP'
+    }
+}
+
+// Jib 3.5.5 reads Task.project while the task runs, which the configuration cache does not allow
+// (docs/verification/compatibility.md, P2-T07). Only builds that run a jib task skip the cache.
+tasks.matching { it.name.startsWith('jib') }.configureEach {
+    notCompatibleWithConfigurationCache('Jib 3.5.5 uses Task.project at execution time')
+}

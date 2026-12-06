@@ -33,6 +33,11 @@ jsr305 = "3.0.2"
 # Source: https://plugins.gradle.org/plugin/com.github.node-gradle.node (checked 2026-11-30).
 # Runs the pnpm scripts of web/ from Gradle (P1-T06).
 node-gradle = "7.1.0"
+# Source: https://plugins.gradle.org/plugin/com.google.cloud.tools.jib (checked 2026-12-06; latest 3.5.x).
+# Builds the alpaca-mock image (P2-T07); design.md 10 uses Jib for every image, the services follow in P9.
+# On the build-logic classpath (not a [plugins] alias): a plugin loaded per project gets its own class
+# loader, which breaks Spotless' shared build service.
+jib = "3.5.5"
 
 # ---- Code quality (P0-T08); checked 2026-11-24 ----
 # Source: https://plugins.gradle.org/plugin/com.diffplug.spotless
@@ -75,6 +80,7 @@ wiremock-standalone = { module = "org.wiremock:wiremock-standalone", version.ref
 spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }
 spotless-gradle-plugin = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless" }
 errorprone-gradle-plugin = { module = "net.ltgt.gradle:gradle-errorprone-plugin", version.ref = "errorprone-plugin" }
+jib-gradle-plugin = { module = "com.google.cloud.tools:jib-gradle-plugin", version.ref = "jib" }
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }

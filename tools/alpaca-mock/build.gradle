@@ -1,0 +1,30 @@
+// alpaca-mock (design.md 5.8, P2-T07): stands in for Alpaca in development, integration tests and CI.
+// REST (trading and market data) on 8099, the two WebSocket streams on 8098, matching against the
+// replayed order books, fault injection and reset through /admin. Everything is in memory.
+plugins {
+    id 'crypto-trading.spring-service'
+    id 'crypto-trading.container-image'
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-websocket'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    // The real clients (REST and both streams) talk to the mock, so the tests also prove that the
+    // mock speaks the protocol the services use.
+    testImplementation project(':libs:alpaca-spring-boot-starter')
+    testImplementation 'org.awaitility:awaitility'
+}
+
+// Image for the Compose profile `mock` (crypto-trading/alpaca-mock:dev, linux/arm64; design.md 10.1: heap
+// 128MB, container 0.25GB). `scripts/dev.sh up mock` runs jibDockerBuild before starting the container.
+jib {
+    container {
+        jvmFlags = ['-Xmx128m', '-XX:MaxMetaspaceSize=96m', '-XX:+UseSerialGC', '-Xss512k']
+        ports = ['8099', '8098']
+    }
+}

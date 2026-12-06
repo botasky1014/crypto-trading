@@ -13,6 +13,7 @@
 # fill in yourself); existing values are never changed.
 # `up core` also creates the Nacos namespaces, publishes missing initial configs (deploy/nacos/),
 # sets up the Nacos service accounts (svc-dev, config-admin) and runs scripts/vault-init.sh.
+# `up mock` first builds the alpaca-mock image (./gradlew :tools:alpaca-mock:jibDockerBuild).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -38,7 +39,7 @@ NACOS_ACCOUNTS=(
 die() { echo "error: $*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -204,7 +205,15 @@ cmd_up() {
   done
   ensure_env
   local args=()
-  for p in "$@"; do args+=(--profile "$p"); done
+  for p in "$@"; do
+    args+=(--profile "$p")
+    if [ "$p" = mock ]; then
+      echo "Building the alpaca-mock image (jibDockerBuild)..."
+      # The Gradle daemon may have another PATH: give Jib the docker binary this shell uses.
+      "$ROOT_DIR/gradlew" -p "$ROOT_DIR" -q :tools:alpaca-mock:jibDockerBuild \
+        -Djib.dockerClient.executable="$(command -v docker)"
+    fi
+  done
   docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "${args[@]}" up -d --wait --wait-timeout 300
   for p in "$@"; do
     if [ "$p" = core ]; then

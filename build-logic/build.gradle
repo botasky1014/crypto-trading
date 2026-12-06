@@ -9,4 +9,6 @@ dependencies {
     // Code quality plugins applied by crypto-trading.java-conventions (P0-T08).
     implementation libs.spotless.gradle.plugin
     implementation libs.errorprone.gradle.plugin
+    // Container images (alpaca-mock from P2-T07, every service in P9).
+    implementation libs.jib.gradle.plugin
 }
