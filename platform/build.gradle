@@ -32,5 +32,8 @@ dependencies {
         api libs.lombok.mapstruct.binding
         api libs.wiremock.standalone
         api libs.jsr305
+        api libs.avro
+        api libs.apicurio.registry.avro.serde.kafka
+        api libs.apicurio.registry.java.sdk.adapter.jdk
     }
 }

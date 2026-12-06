@@ -1,1 +1,2 @@
 com.cryptotrading.common.mybatis.CommonMybatisAutoConfiguration
+com.cryptotrading.common.mybatis.consumed.ConsumedEventAutoConfiguration

@@ -1,0 +1,146 @@
+{
+  "type": "record",
+  "name": "Bar",
+  "namespace": "com.cryptotrading.events.marketdata",
+  "doc": "A candlestick (topics md.bars.1m and md.bars.agg, key = symbol).",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": {
+        "type": "string",
+        "logicalType": "uuid"
+      },
+      "doc": "Unique id of this event (UUID); consumers deduplicate on it."
+    },
+    {
+      "name": "eventType",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Name of the event type, always \"Bar\".",
+      "default": "Bar"
+    },
+    {
+      "name": "occurredAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-micros"
+      },
+      "doc": "When the producer created the event (UTC). The market time is in its own field."
+    },
+    {
+      "name": "producer",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Application that produced the event, e.g. market-data."
+    },
+    {
+      "name": "symbol",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Trading pair, e.g. BTC/USD."
+    },
+    {
+      "name": "timeframe",
+      "type": {
+        "type": "enum",
+        "name": "Timeframe",
+        "doc": "Bar length: 1m, 5m, 15m, 1h, 1d.",
+        "symbols": [
+          "M1",
+          "M5",
+          "M15",
+          "H1",
+          "D1"
+        ]
+      },
+      "doc": "Bar length."
+    },
+    {
+      "name": "startTime",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-micros"
+      },
+      "doc": "Start of the bar (UTC, inclusive)."
+    },
+    {
+      "name": "open",
+      "type": {
+        "type": "bytes",
+        "logicalType": "decimal",
+        "precision": 38,
+        "scale": 18
+      },
+      "doc": "Open price."
+    },
+    {
+      "name": "high",
+      "type": {
+        "type": "bytes",
+        "logicalType": "decimal",
+        "precision": 38,
+        "scale": 18
+      },
+      "doc": "High price."
+    },
+    {
+      "name": "low",
+      "type": {
+        "type": "bytes",
+        "logicalType": "decimal",
+        "precision": 38,
+        "scale": 18
+      },
+      "doc": "Low price."
+    },
+    {
+      "name": "close",
+      "type": {
+        "type": "bytes",
+        "logicalType": "decimal",
+        "precision": 38,
+        "scale": 18
+      },
+      "doc": "Close price."
+    },
+    {
+      "name": "volume",
+      "type": {
+        "type": "bytes",
+        "logicalType": "decimal",
+        "precision": 38,
+        "scale": 18
+      },
+      "doc": "Traded volume in the base asset."
+    },
+    {
+      "name": "vwap",
+      "type": [
+        "null",
+        {
+          "type": "bytes",
+          "logicalType": "decimal",
+          "precision": 38,
+          "scale": 18
+        }
+      ],
+      "doc": "Volume-weighted average price, null when unknown.",
+      "default": null
+    },
+    {
+      "name": "tradeCount",
+      "type": [
+        "null",
+        "long"
+      ],
+      "doc": "Number of trades, null when unknown.",
+      "default": null
+    }
+  ]
+}

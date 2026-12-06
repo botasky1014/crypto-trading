@@ -42,6 +42,17 @@ node-gradle = "7.1.0"
 # On the build-logic classpath (not a [plugins] alias): a plugin loaded per project gets its own class
 # loader, which breaks Spotless' shared build service.
 jib = "3.5.5"
+# Source: https://repo1.maven.org/maven2/org/apache/avro/avro/ (checked 2026-12-06; latest 1.12.x). Must match the
+# Avro version of the Apicurio serde (apicurio-registry 3.3.6 pom: avro.version 1.12.2), and the code generator
+# in build-logic is pinned to it too, so generated classes and the runtime library are the same release.
+avro = "1.12.2"
+# Source: https://repo1.maven.org/maven2/io/apicurio/apicurio-registry-avro-serde-kafka/ (checked 2026-12-06;
+# same version as the Compose image apicurio/apicurio-registry:3.3.6). Kafka Avro serializer / deserializer (P3-T02).
+apicurio-registry = "3.3.6"
+# Source: https://plugins.gradle.org/plugin/com.github.davidmc24.gradle.plugin.avro (checked 2026-12-06; 1.9.1 is
+# the last release, the project is no longer developed). Generates Java classes from libs/events-schema/*.avsc.
+# Works on Gradle 9.9 (docs/verification/compatibility.md P3-T02); its avro-compiler is raised to `avro`.
+gradle-avro-plugin = "1.9.1"
 
 # ---- Code quality (P0-T08); checked 2026-11-24 ----
 # Source: https://plugins.gradle.org/plugin/com.diffplug.spotless
@@ -80,12 +91,17 @@ mapstruct-processor = { module = "org.mapstruct:mapstruct-processor", version.re
 lombok-mapstruct-binding = { module = "org.projectlombok:lombok-mapstruct-binding", version.ref = "lombok-mapstruct-binding" }
 jsr305 = { module = "com.google.code.findbugs:jsr305", version.ref = "jsr305" }
 wiremock-standalone = { module = "org.wiremock:wiremock-standalone", version.ref = "wiremock" }
+avro = { module = "org.apache.avro:avro", version.ref = "avro" }
+apicurio-registry-avro-serde-kafka = { module = "io.apicurio:apicurio-registry-avro-serde-kafka", version.ref = "apicurio-registry" }
+apicurio-registry-java-sdk-adapter-jdk = { module = "io.apicurio:apicurio-registry-java-sdk-adapter-jdk", version.ref = "apicurio-registry" }
 
 # Gradle plugins used as dependencies of build-logic
 spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }
 spotless-gradle-plugin = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless" }
 errorprone-gradle-plugin = { module = "net.ltgt.gradle:gradle-errorprone-plugin", version.ref = "errorprone-plugin" }
 jib-gradle-plugin = { module = "com.google.cloud.tools:jib-gradle-plugin", version.ref = "jib" }
+gradle-avro-plugin = { module = "com.github.davidmc24.gradle.plugin:gradle-avro-plugin", version.ref = "gradle-avro-plugin" }
+avro-compiler = { module = "org.apache.avro:avro-compiler", version.ref = "avro" }
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }

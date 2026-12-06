@@ -1,0 +1,25 @@
+// Avro schemas (src/main/avro/*.avsc) compiled to Java classes (libs/events-schema, design.md 6.2).
+// Settings follow the event conventions: decimal amounts become BigDecimal, timestamps java.time.Instant,
+// strings java.lang.String.
+plugins {
+    id 'java-library'
+    id 'crypto-trading.java-conventions'
+    id 'com.github.davidmc24.gradle.plugin.avro'
+}
+
+dependencies {
+    api 'org.apache.avro:avro'
+}
+
+avro {
+    stringType = 'String'
+    enableDecimalLogicalType = true
+    // Setters are not needed: events are built with the generated builders and treated as immutable.
+    createSetters = false
+    fieldVisibility = 'PRIVATE'
+}
+
+// Generated sources go under build/generated/, which Error Prone and NullAway skip (java-conventions).
+tasks.named('generateAvroJava').configure {
+    outputDir = layout.buildDirectory.dir('generated/sources/avro/main').get().asFile
+}

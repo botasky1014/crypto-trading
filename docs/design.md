@@ -691,8 +691,18 @@ sequenceDiagram
 
 - 分区数统一为 6，与消费 Kafka 的服务的最大副本数（设计值 6）一致。
 - 所有事件用 Avro，Schema 在 `libs/events-schema`，Apicurio 中每个 Topic 设为 `BACKWARD` 兼容。
-- 公共字段 `eventId`、`eventType`、`occurredAt`、`producer`；trace 上下文和 `x-leader-epoch` 放消息头。
-- 金额字段使用 Avro `decimal` 逻辑类型（precision 38，scale 18）。
+- 公共字段 `eventId`（UUID，消费端据此去重）、`eventType`（事件类型名）、`occurredAt`（**生产者创建事件的时间**，UTC，微秒精度；外部系统给出的业务时间放在事件自己的字段里，例如行情的 `time`）、`producer`（生产方应用名）；trace 上下文、`x-leader-epoch`、`x-backfill` 放消息头。
+- 金额字段使用 Avro `decimal` 逻辑类型（precision 38，scale 18）。读回的值 scale 固定为 18，比较按数值，不按 `BigDecimal.equals`。
+- 服务不自动注册 Schema，只由 `scripts/schema-register.sh` 注册（制品 `<topic>-value`）；`*.DLT` 沿用源 Topic 的 Schema。
+
+行情事件（P3，字段参照 Alpaca 行情消息；除公共字段外）：
+
+| 事件 | Topic | 字段 |
+| --- | --- | --- |
+| `MarketTrade` | `md.trades` | `symbol`、`time`（Alpaca 成交时间）、`price`、`size`、`tradeId`、`takerSide`（`BUY` / `SELL`，可空） |
+| `MarketQuote` | `md.quotes` | `symbol`、`time`、`bidPrice`、`bidSize`、`askPrice`、`askSize` |
+| `OrderBookSnapshot` | `md.orderbook` | `symbol`、`time`、`bids` / `asks`（`PriceLevel{price, size}` 列表，最优价在前） |
+| `Bar` | `md.bars.1m`、`md.bars.agg` | `symbol`、`timeframe`（`M1` / `M5` / `M15` / `H1` / `D1`）、`startTime`（K 线开始时间，含）、`open`、`high`、`low`、`close`、`volume`、`vwap`（可空）、`tradeCount`（可空） |
 
 ### 6.3 Redis Key
 

@@ -61,10 +61,17 @@ scripts/schema-register.sh
 集成测试（Testcontainers Kafka + Apicurio）：生产一条 `MarketTrade`，消费后字段与金额精度一致；故意提交一个不兼容的 Schema 修改，注册被拒绝。
 
 **Checklist：**
-- [ ] 金额精度端到端保持不变
-- [ ] 不兼容 Schema 被拒绝
-- [ ] 消费幂等工具有测试
-- [ ] 死信主题配置生效（处理失败的消息进入 `.DLT`）
+- [x] 金额精度端到端保持不变
+- [x] 不兼容 Schema 被拒绝
+- [x] 消费幂等工具有测试
+- [x] 死信主题配置生效（处理失败的消息进入 `.DLT`）
+
+**完成记录（2026-12-06）：**
+- 事件字段参照 Alpaca 行情消息（starter 的 `TradeTick`、`QuoteTick`、`OrderbookUpdate`、`MinuteBar`）：`MarketTrade`（symbol、time、price、size、tradeId、takerSide）、`MarketQuote`（bid/ask 价格与数量）、`OrderBookSnapshot`（bids / asks 价位列表）、`Bar`（timeframe、startTime、OHLC、volume、可空的 vwap 和 tradeCount）。`occurredAt` 是生产者创建事件的时间，Alpaca 的行情时间放在 `time` / `startTime`；时间精度为微秒。**用户确认后已写入 design.md 6.2。**
+- 服务不自动注册 Schema，只由 `scripts/schema-register.sh` 注册并设置 `BACKWARD`；死信主题沿用源 Topic 的 Schema。CI 新增 `schema-compatibility` 任务：把 main 的 Schema 注册到临时 Apicurio，再用 `--dry-run` 检查当前提交。
+- `consumed_event` 的建表 SQL 在 `libs/common-mybatis` 的 `db/fragments/consumed_event.sql`，使用方服务复制到自己的 Flyway 脚本。
+- P3-T01 中没能验证的"Kafka UI 解码 Avro"已验证（Compose 加了 `KAFKA_CLUSTERS_0_DEFAULTVALUESERDE`）。
+- 细节和踩到的坑见 `docs/verification/compatibility.md` P3-T02。
 
 ---
 

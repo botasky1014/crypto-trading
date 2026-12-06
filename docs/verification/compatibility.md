@@ -253,4 +253,33 @@ class XxxMapperTest {
 
 **Kafka UI（kafbat）**
 - `KAFKA_CLUSTERS_0_SCHEMAREGISTRY=http://apicurio:8080/apis/ccompat/v7`：通过 Apicurio 的 Confluent 兼容接口解码 Avro。`/api/clusters/local/schemas` 能正常返回（目前为空），说明连接正常。
-- **给 P3-T02 的提醒：** Kafka UI 只认 Confluent 的消息格式（魔数字节 + 4 字节 Schema ID，ID 要能在 ccompat 接口查到）。Apicurio 序列化器的 ID 写法（消息头还是消息体、globalId 还是 contentId）要和 ccompat 接口返回的 ID 一致，否则 Kafka UI 里只能看到二进制。P3-T02 写集成测试时一并确认。
+- Kafka UI 只认 Confluent 的消息格式（魔数字节 + 4 字节 Schema ID，ID 要能在 ccompat 接口查到）。**P3-T02 已确认**：Apicurio 3.3.6 序列化器的默认写法就是这种格式，Kafka UI 能解码；另外需要 `KAFKA_CLUSTERS_0_DEFAULTVALUESERDE=SchemaRegistry`，见下一节。
+
+## P3-T02：Avro 1.12.2、Apicurio 序列化器 3.3.6、Spring Kafka 4.1.3（2026-12-06）
+
+**Avro 代码生成：`com.github.davidmc24.gradle.plugin.avro` 1.9.1**
+- 项目已停止开发（最后版本 2023 年），但在 Gradle 9.9.2 上可用，配置缓存也没问题。放在 build-logic 依赖里，由约定插件 `crypto-trading.avro-schema` 应用。
+- 插件自带 avro-compiler 1.11.3；build-logic 另外依赖 `org.apache.avro:avro-compiler:1.12.2`，把它升到和运行时（Apicurio 3.3.6 用的 Avro 1.12.2）一致。
+- 输出目录改到 `build/generated/sources/avro/main`：默认的 `build/generated-main-avro-java` 不在 Error Prone / NullAway 的排除路径（`.*/build/generated/.*`）里，生成代码会被 NullAway 检查。
+- 设置：`stringType = String`、`enableDecimalLogicalType = true`、不生成 setter。生成类型：`decimal` → `BigDecimal`，`timestamp-micros` → `Instant`，`uuid` → `java.util.UUID`。
+
+**Avro 1.12 的两个坑**
+- **类白名单：** Avro 1.12 读取数据时只实例化被信任的类，生成的事件类不在默认名单里，读取时报 `SecurityException: Forbidden ... This class is not trusted`。`libs/events-schema` 的 `EventClasses.trust()` 把 `com.cryptotrading.events` 加入全局名单；common-kafka 的自动配置在启动时调用，纯单元测试要自己调。
+- **`avro.java.string`：** `stringType = String` 时，生成类里的 Schema 给每个普通字符串字段加了 `"avro.java.string": "String"` 属性。序列化器（`auto-register=false`）按"生成类的 Schema 文本"去 Apicurio 查版本；如果注册的是不带这个属性的 `.avsc`，就查不到，发送时报 `Could not resolve artifact reference by content`。序列化器的 `apicurio.registry.canonicalize=true` 也不会去掉这个属性。解决：`.avsc` 文件里显式写上这个属性，并且字段内的键顺序和 Avro 输出一致（`name`、`type`、`doc`、`default`），让文件压缩后与 `getClassSchema().toString()` 逐字相同；`SchemaFilesTest` 检查这一点。集成测试最初直接注册 `getClassSchema()`，没有暴露这个问题，改成和脚本一样注册 `.avsc` 文件。
+- `decimal`（scale 18）：小数位少于 18 位的值按 scale 18 编码，读回来时 scale 是 18（`0.5` → `0.500000000000000000`），所以比较只能用 `compareTo` / `Decimals.eq`；多于 18 位直接报 `AvroTypeException`，不会悄悄舍入。
+
+**Apicurio 序列化器 3.3.6**
+- 默认 HTTP 客户端是 Vert.x 4.5（基于 Netty 4.1），而 Spring Boot 4.1 管理的 Netty 是 4.2。common-kafka 排除了 `apicurio-registry-java-sdk-adapter-vertx`、`kiota-http-vertx` 和 `io.vertx`，改用 JDK HttpClient 适配器（`apicurio.registry.http.adapter=JDK`）。依赖少了很多，也没有 Netty。
+- 默认的 `TopicIdStrategy` 把制品命名为 `<topic>-value`，分组 `default`。`DeadLetterAwareTopicIdStrategy` 让 `<topic>.DLT` 使用源 Topic 的制品，死信主题不需要单独注册 Schema。
+- 消息格式：魔数字节 0 + 4 字节 ID，放在消息体里，不用消息头；这个 ID 能通过 ccompat `/schemas/ids/{id}` 查到（集成测试断言）。
+- 自动注册关闭（`auto-register=false`）时，序列化器按内容查找已注册的版本，找到后缓存。
+- REST API v3：`POST /groups/default/artifacts?ifExists=FIND_OR_CREATE_VERSION&canonical=true` 一次完成"建制品 / 找到相同版本 / 追加版本"，`dryRun=true` 只检查不写入。**违反兼容性规则时返回 400**（`RuleViolationException`），不是 409。
+
+**Spring Kafka 4.1.3（Boot 4.1.3 自带，kafka-clients 4.2.2，连 Kafka 4.4.0 broker 正常）**
+- `DefaultErrorHandler` + `DeadLetterPublishingRecoverer`：监听器失败按 `crypto-trading.kafka.retry`（默认共 3 次、间隔 1 秒）重试，之后发到 `<topic>.DLT` 的同一分区，带 `kafka_dlt-*` 异常头。反序列化失败（`ErrorHandlingDeserializer`）不重试，原始字节直接进 DLT。
+- 死信生产者另建：值可能是 Avro 对象（监听器失败），也可能是原始字节（反序列化失败），用 `DelegatingByTypeSerializer`（`byte[]` → `ByteArraySerializer`，`SpecificRecord` → Apicurio）。配置取自 Boot 的 `ProducerFactory.getConfigurationProperties()`，所以 Testcontainers 的 `@ServiceConnection` 地址也生效。
+- Boot 会把唯一的 `CommonErrorHandler` bean 装到默认的监听器容器工厂上。
+
+**kafbat Kafka UI 1.5.1**：即使 ccompat 里有 `<topic>-value`，值的反序列化器默认仍选 String，Avro 显示为乱码。Compose 设 `KAFKA_CLUSTERS_0_DEFAULTVALUESERDE=SchemaRegistry` 后默认解码；键仍是 String。实测 `md.trades` 的消息解码为 JSON，`price` 显示 `98765.123456789012345678`，`x-leader-epoch` 消息头可见。
+
+**MyBatis：库里的 Mapper**：`consumed_event` 的 Mapper 不能用 `@MapperScan` 或 `MapperFactoryBean` 注册，否则 MyBatis-Plus 的自动扫描（`@ConditionalOnMissingBean(MapperFactoryBean / MapperScannerConfigurer)`）会关闭，服务自己的 `@Mapper` 都扫不到。`ConsumedEventStore` 在构造时直接 `Configuration.addMapper(...)`，再从 `SqlSessionTemplate` 取 Mapper，照样加入 Spring 事务。包私有的 Mapper 接口可以正常代理。

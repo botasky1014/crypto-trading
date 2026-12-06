@@ -11,4 +11,8 @@ dependencies {
     implementation libs.errorprone.gradle.plugin
     // Container images (alpaca-mock from P2-T07, every service in P9).
     implementation libs.jib.gradle.plugin
+    // Avro code generation (libs/events-schema, P3-T02). The plugin brings avro-compiler 1.11; raise it to
+    // the runtime Avro version so generated classes match the library they run against.
+    implementation libs.gradle.avro.plugin
+    implementation libs.avro.compiler
 }

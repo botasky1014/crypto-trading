@@ -83,3 +83,40 @@ jobs:
           path: "**/build/reports/jacoco/"
           if-no-files-found: ignore
           retention-days: 14
+
+  # Avro schemas must stay BACKWARD compatible with main (design.md 6.2, P3-T02): register main's schemas in
+  # a throwaway Apicurio (same image as Compose `mq`, in-memory storage), then check this commit's schemas
+  # against them without changing anything. On main itself this compares main with main.
+  schema-compatibility:
+    name: Schema compatibility with main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      apicurio:
+        image: apicurio/apicurio-registry:3.3.6
+        ports:
+          - 8080:8080
+        options: >-
+          --health-cmd "curl -fs http://localhost:9000/health/ready"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      REGISTRY_URL: http://localhost:8080/apis/registry/v3
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Register the schemas of main
+        run: |
+          git fetch --no-tags --depth=1 origin main
+          if [ -z "$(git ls-tree -d FETCH_HEAD libs/events-schema/src/main/avro)" ]; then
+            echo "main has no schemas yet: nothing to compare with"
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/main"
+          git archive FETCH_HEAD libs/events-schema/src/main/avro | tar -x -C "$RUNNER_TEMP/main"
+          scripts/schema-register.sh --url "$REGISTRY_URL" --dir "$RUNNER_TEMP/main/libs/events-schema/src/main/avro"
+
+      - name: Check this commit's schemas against main
+        run: scripts/schema-register.sh --dry-run --url "$REGISTRY_URL"

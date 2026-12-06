@@ -1,0 +1,99 @@
+{
+  "type": "record",
+  "name": "MarketTrade",
+  "namespace": "com.cryptotrading.events.marketdata",
+  "doc": "A trade on the market (topic md.trades, key = symbol).",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": {
+        "type": "string",
+        "logicalType": "uuid"
+      },
+      "doc": "Unique id of this event (UUID); consumers deduplicate on it."
+    },
+    {
+      "name": "eventType",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Name of the event type, always \"MarketTrade\".",
+      "default": "MarketTrade"
+    },
+    {
+      "name": "occurredAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-micros"
+      },
+      "doc": "When the producer created the event (UTC). The market time is in its own field."
+    },
+    {
+      "name": "producer",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Application that produced the event, e.g. market-data."
+    },
+    {
+      "name": "symbol",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Trading pair, e.g. BTC/USD."
+    },
+    {
+      "name": "time",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-micros"
+      },
+      "doc": "Timestamp of the market data at Alpaca (UTC)."
+    },
+    {
+      "name": "price",
+      "type": {
+        "type": "bytes",
+        "logicalType": "decimal",
+        "precision": 38,
+        "scale": 18
+      },
+      "doc": "Trade price in the quote asset."
+    },
+    {
+      "name": "size",
+      "type": {
+        "type": "bytes",
+        "logicalType": "decimal",
+        "precision": 38,
+        "scale": 18
+      },
+      "doc": "Trade size in the base asset."
+    },
+    {
+      "name": "tradeId",
+      "type": "long",
+      "doc": "Trade id assigned by the exchange."
+    },
+    {
+      "name": "takerSide",
+      "type": [
+        "null",
+        {
+          "type": "enum",
+          "name": "TakerSide",
+          "doc": "Side that took liquidity.",
+          "symbols": [
+            "BUY",
+            "SELL"
+          ]
+        }
+      ],
+      "doc": "Side that took liquidity, null when unknown.",
+      "default": null
+    }
+  ]
+}

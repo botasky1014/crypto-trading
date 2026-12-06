@@ -1,0 +1,8 @@
+spring:
+  application:
+    name: kafka-it
+crypto-trading:
+  kafka:
+    retry:
+      max-attempts: 3
+      backoff: 100ms

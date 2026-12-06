@@ -297,6 +297,9 @@ services:
       KAFKA_CLUSTERS_0_NAME: local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:19092
       KAFKA_CLUSTERS_0_SCHEMAREGISTRY: http://apicurio:8080/apis/ccompat/v7
+      # Without this the built-in String serde is preselected and Avro values show as raw bytes (P3-T02).
+      # Keys stay String (symbol, userId, ...).
+      KAFKA_CLUSTERS_0_DEFAULTVALUESERDE: SchemaRegistry
       DYNAMIC_CONFIG_ENABLED: "false"
       # Not in the design.md 10.1 table; small heap, it is the first thing to stop when memory is short (Q10).
       JAVA_OPTS: -Xms192m -Xmx192m -XX:+UseSerialGC -XX:MaxMetaspaceSize=160m -Xss512k

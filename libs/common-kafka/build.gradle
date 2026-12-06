@@ -1,0 +1,36 @@
+// Kafka conventions of every service (design.md 6.2, 5.3.3): Avro values through Apicurio Registry,
+// idempotent producer with acks=all, retry + dead letter topic (<topic>.DLT), message header helpers
+// (trace context, x-leader-epoch, x-backfill) and the "register the event id in the business
+// transaction" helper for idempotent consumers. Activated through Spring Boot auto-configuration;
+// a service only needs the dependency (plus the Kafka / Apicurio addresses from Nacos common.yaml).
+plugins {
+    id 'java-library'
+    id 'crypto-trading.java-conventions'
+    id 'crypto-trading.test-conventions'
+}
+
+dependencies {
+    api project(':libs:events-schema')
+    api 'org.springframework.boot:spring-boot-starter-kafka'
+    api('io.apicurio:apicurio-registry-avro-serde-kafka') {
+        // The registry client's default HTTP adapter is Vert.x 4.5, built for Netty 4.1, while Spring Boot
+        // manages Netty 4.2. Use the JDK HttpClient adapter instead (fewer dependencies, no Netty).
+        exclude group: 'io.apicurio', module: 'apicurio-registry-java-sdk-adapter-vertx'
+        exclude group: 'io.kiota', module: 'kiota-http-vertx'
+        exclude group: 'io.vertx'
+    }
+    runtimeOnly 'io.apicurio:apicurio-registry-java-sdk-adapter-jdk'
+    // consumed_event lives in common-mybatis; ConsumedEvents is only created when the service uses it.
+    compileOnly project(':libs:common-mybatis')
+
+    testImplementation project(':libs:common-mybatis')
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-kafka-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    integrationTestImplementation 'org.testcontainers:testcontainers-kafka'
+    integrationTestImplementation 'org.awaitility:awaitility'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-jackson'
+}

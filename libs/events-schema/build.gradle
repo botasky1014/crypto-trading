@@ -1,0 +1,13 @@
+// Event contracts shared by every service (design.md 6.2): Avro schemas in src/main/avro, compiled to
+// Java classes. Common fields of every event: eventId, eventType, occurredAt, producer; amounts are
+// Avro decimal (precision 38, scale 18). Schemas are registered in Apicurio by scripts/schema-register.sh
+// (one artifact per topic, BACKWARD compatibility); scripts/schema-register.sh lists the topic mapping.
+plugins {
+    id 'crypto-trading.avro-schema'
+    id 'crypto-trading.test-conventions'
+}
+
+dependencies {
+    // SchemaFilesTest compares the .avsc files with the generated classes as JSON.
+    testImplementation 'tools.jackson.core:jackson-databind'
+}

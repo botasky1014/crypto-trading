@@ -1,0 +1,99 @@
+{
+  "type": "record",
+  "name": "OrderBookSnapshot",
+  "namespace": "com.cryptotrading.events.marketdata",
+  "doc": "Top levels of the local order book (topic md.orderbook, key = symbol).",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": {
+        "type": "string",
+        "logicalType": "uuid"
+      },
+      "doc": "Unique id of this event (UUID); consumers deduplicate on it."
+    },
+    {
+      "name": "eventType",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Name of the event type, always \"OrderBookSnapshot\".",
+      "default": "OrderBookSnapshot"
+    },
+    {
+      "name": "occurredAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-micros"
+      },
+      "doc": "When the producer created the event (UTC). The market time is in its own field."
+    },
+    {
+      "name": "producer",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Application that produced the event, e.g. market-data."
+    },
+    {
+      "name": "symbol",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Trading pair, e.g. BTC/USD."
+    },
+    {
+      "name": "time",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-micros"
+      },
+      "doc": "Timestamp of the market data at Alpaca (UTC)."
+    },
+    {
+      "name": "bids",
+      "type": {
+        "type": "array",
+        "items": {
+          "type": "record",
+          "name": "PriceLevel",
+          "doc": "One price level of the book.",
+          "fields": [
+            {
+              "name": "price",
+              "type": {
+                "type": "bytes",
+                "logicalType": "decimal",
+                "precision": 38,
+                "scale": 18
+              },
+              "doc": "Price of the level."
+            },
+            {
+              "name": "size",
+              "type": {
+                "type": "bytes",
+                "logicalType": "decimal",
+                "precision": 38,
+                "scale": 18
+              },
+              "doc": "Total size at the price, in the base asset."
+            }
+          ]
+        }
+      },
+      "doc": "Bids, best (highest) price first."
+    },
+    {
+      "name": "asks",
+      "type": {
+        "type": "array",
+        "items": "PriceLevel"
+      },
+      "doc": "Asks, best (lowest) price first."
+    }
+  ]
+}

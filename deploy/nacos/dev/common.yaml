@@ -6,3 +6,11 @@ spring:
     redis:
       host: localhost
       port: 6379
+  # Compose `mq` (P3-T01); services run on the host. Client settings come from libs/common-kafka.
+  kafka:
+    bootstrap-servers: localhost:9092
+# Apicurio Registry REST API v3 (served through the console's proxy, docs/verification/compatibility.md
+# P3-T01). Read by libs/common-kafka for the Avro serializer / deserializer.
+apicurio:
+  registry:
+    url: http://localhost:8088/apis/registry/v3
