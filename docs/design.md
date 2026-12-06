@@ -892,7 +892,8 @@ flowchart LR
 | `ledger_reconcile_diff_current` | Gauge | — | 未处理的对账差异数 |
 | `md_e2e_latency_seconds` | Histogram | symbol, channel | 行情端到端延迟 |
 | `md_ws_reconnect_total` | Counter | reason | 行情连接重连次数 |
-| `leader_change_total` | Counter | role | Leader 切换次数（market-data / order） |
+| `leader_change_total` | Counter | role | 本实例当选 Leader 的次数，各实例求和即 Leader 切换次数（market-data / order） |
+| `leader_active` / `leader_epoch` | Gauge | role | 本实例是否为 Leader（1 / 0，配合公共标签 `instance` 看 Leader 在哪个实例）；当前任期的 epoch |
 | `push_ws_connections_current` | Gauge | instance | 浏览器 WebSocket 连接数 |
 | `strategy_signals_total` | Counter | strategy_type, action | 信号数 |
 | `audit_events_total` | Counter | service, action, result | 审计事件数 |

@@ -1,0 +1,30 @@
+// Leader election with a fencing epoch (design.md 5.2.2), shared by market-data and order: Spring
+// Integration's LockRegistryLeaderInitiator over a JDBC lock (table INT_LOCK), an epoch per role that grows
+// with every election (table leader_epoch), LeaderGrantedEvent / LeaderRevokedEvent, @LeaderOnly, metrics.
+// The tables are created by the service's Flyway migration (db/fragments/leader.sql of this library).
+// Activated through Spring Boot auto-configuration when the service has a DataSource.
+plugins {
+    id 'java-library'
+    id 'crypto-trading.java-conventions'
+    id 'crypto-trading.test-conventions'
+}
+
+dependencies {
+    // Only the JDBC lock and the leader initiator; not spring-boot-starter-integration, whose
+    // auto-configuration would add channels, pollers and a task scheduler the services do not use.
+    api 'org.springframework.integration:spring-integration-jdbc'
+    api 'org.springframework.boot:spring-boot-starter-jdbc'
+    compileOnly 'io.micrometer:micrometer-core'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'io.micrometer:micrometer-core'
+
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-flyway'
+    integrationTestImplementation 'io.micrometer:micrometer-core'
+    integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    integrationTestImplementation 'org.testcontainers:testcontainers-postgresql'
+    integrationTestImplementation 'org.awaitility:awaitility'
+    integrationTestRuntimeOnly 'org.flywaydb:flyway-database-postgresql'
+    integrationTestRuntimeOnly 'org.postgresql:postgresql'
+}

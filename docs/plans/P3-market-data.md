@@ -123,9 +123,17 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/api/assets | jq
 **验证：** 集成测试启动两个应用上下文共享同一 PostgreSQL：只有一个成为 Leader；关闭它后另一个在锁超时内当选，epoch 加 1；优雅停机时立即交接。
 
 **Checklist：**
-- [ ] 同一时刻只有一个 Leader（测试断言）
-- [ ] epoch 单调递增
-- [ ] 优雅停机立即交接
+- [x] 同一时刻只有一个 Leader（测试断言）
+- [x] epoch 单调递增
+- [x] 优雅停机立即交接
+
+**完成记录（2026-12-06）：**
+- `libs/common-leader`：Spring Integration 7.1.3 的 `LockRegistryLeaderInitiator` + `JdbcLockRegistry`（只依赖 `spring-integration-jdbc`，不用 `spring-boot-starter-integration`）。服务依赖它、有 DataSource 就自动参加选举；角色默认 `spring.application.name`，可用 `crypto-trading.leader.role` 改；锁 TTL 10 秒、Leader 每 1 秒续期、其他实例每 0.5 秒尝试（`crypto-trading.leader.*`）。
+- 当选时先在 `leader_epoch` 中把该角色的 epoch 加 1（`UPDATE ... RETURNING`），再发布 `LeaderGrantedEvent(role, epoch)`；失去时发布一次 `LeaderRevokedEvent(role, epoch)`。`LeaderState` 提供 `isLeader()` / `epoch()`。`@LeaderOnly` 用在 void 方法或类上（Spring AOP 代理，不需要 AspectJ），不是 Leader 时直接返回。
+- **优雅停机的顺序**：Spring Integration 自己停止时是先释放锁、再通知候选者，新 Leader 可能在旧 Leader 停止工作前就开始。`LeaderElection`（`SmartLifecycle`，最先停止）改为：先发布 `LeaderRevokedEvent`（监听器停止工作）→ 停止选举线程 → 删除本实例的锁记录。
+- 建表 SQL 在 `libs/common-leader` 的 `db/fragments/leader.sql`（`INT_LOCK` 照抄 Spring Integration 的 PostgreSQL 脚本，加上 `leader_epoch`），使用方服务复制到自己的 Flyway 脚本。
+- 指标：`leader_change_total{role}`（本实例当选次数）、`leader_active{role}`、`leader_epoch{role}`，已补进 design.md 9.3。
+- 集成测试（两个应用上下文 + 一个独立 JVM，共用 Testcontainers PostgreSQL，连续 3 次通过）：任一时刻最多一个 Leader、锁表最多一条有效记录；Leader 优雅停机后另一个实例 **107 ms** 接管（锁 TTL 20 秒），epoch +1，旧 Leader 的 Revoked 事件早于新 Leader 的 Granted 事件；`kill -9` 独立 JVM 中的 Leader 后 **4.0 秒**接管（锁 TTL 4 秒），epoch +1；连续 4 次让出 Leader，各实例收到的 epoch 严格递增。
 
 ---
 

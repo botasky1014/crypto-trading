@@ -295,3 +295,18 @@ class XxxMapperTest {
 **Redis 测试容器**：`com.redis:testcontainers-redis`（Boot BOM 管理）的 `RedisContainer` 支持 `@ServiceConnection`，镜像用 Compose 的 `redis:8.8.4-alpine`。starter 的 Alpaca 令牌桶（Redis）在集成测试里用的是真实实现。
 
 **Spring Data Redis**：`MessageListener.onMessage` 的 `pattern` 参数带 JSpecify `@Nullable`，实现类要照样标注，否则 NullAway 报错。
+
+## P3-T04：Spring Integration 7.1.3 的 Leader 选举与 JDBC 锁（2026-12-06）
+
+Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core），不用 `spring-boot-starter-integration`：后者的自动配置会建 errorChannel、轮询器和任务调度器，服务用不到。`LockRegistryLeaderInitiator` 和 `DefaultLockRepository` 不需要 `@EnableIntegration`。
+
+- **锁的工作方式（看源码确认）：** Leader 每个心跳调用一次 `tryLock`，`DefaultLockRepository.acquire` 用 `UPDATE ... WHERE CLIENT_ID=? OR EXPIRED_AFTER<?` 续期，失败再 `INSERT`；非 Leader 在 `tryLock(heartbeat)` 里按 `idleBetweenTries` 反复尝试。`onGranted` 抛异常时，初始化器解锁并调用 `onRevoked`，稍后重试。
+- **释放顺序：** `stop()` 取消选举线程，线程在 `finally` 里**先解锁、后**调用 `onRevoked`。所以优雅停机时旧 Leader 的"停止工作"可能晚于新 Leader 的"开始工作"（对 Alpaca 这种只允许一条连接的资源不行）。common-leader 的 `LeaderElection` 先发布 Revoked 事件，再停止初始化器，最后 `DefaultLockRepository.close()` 删除本实例的锁记录。
+- **时间：** `INT_LOCK` 的列是 `TIMESTAMP`（无时区），查询参数是 `LocalDateTime.now(ZoneOffset.UTC)`，用的是**各实例自己的时钟**（不是数据库时钟）。实例之间时钟偏差要远小于锁 TTL（10 秒）；本机和 K8s 节点有 NTP，没问题。表结构照抄 Spring Integration 的 `schema-postgresql.sql`，不改成 `TIMESTAMPTZ`。
+- `DefaultLockRepository` 要注册成 bean：它在 `afterSingletonsInstantiated` 里从上下文取事务管理器，启动时（`SmartLifecycle`）检查 `INT_LOCK` 是否存在，表不存在就启动失败。`LockRegistryLeaderInitiator` 不注册成 bean，由 `LeaderElection` 管理，这样也不会发布 Spring Integration 自己的 `OnGrantedEvent`。
+- `JdbcLockRegistry` 把锁名转成 UUID 存进 `LOCK_KEY CHAR(36)`，任意字符串的角色名都可以。
+
+**测试中的坑**
+- 集成测试的 `@SpringBootApplication` 不能放在库自己的包里：组件扫描会把自动配置里的嵌套 `@Configuration` 当成普通配置，在 DataSource 定义之前处理，`@ConditionalOnBean(DataSource)` 不成立，选举不会启动（日志里什么都没有）。服务的根包和库不同，不受影响。
+- `@LeaderOnly` 的 bean 是 CGLIB 代理，测试里直接读它的实例字段读到的是代理对象自己的空字段。
+- "Leader 崩溃"用独立 JVM 模拟：`ProcessBuilder` 以当前测试的 `java.class.path` 启动应用，`destroyForcibly()`（SIGKILL），锁不会释放，另一个实例在 TTL 之后接管。
