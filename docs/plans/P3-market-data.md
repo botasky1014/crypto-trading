@@ -182,9 +182,17 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/api/assets | jq
 **验证：** 单元测试覆盖快照、增量、删除价位；连 mock 后 Redis 中订单簿持续更新；mock 注入"断开 WebSocket"后订单簿被重建。
 
 **Checklist：**
-- [ ] 增量处理正确（单元测试）
-- [ ] 合并发布频率符合 200ms
-- [ ] 校验任务能发现并修复偏差（测试中人为篡改本地订单簿）
+- [x] 增量处理正确（单元测试）
+- [x] 合并发布频率符合 200ms
+- [x] 校验任务能发现并修复偏差（测试中人为篡改本地订单簿）
+
+**完成记录（2026-12-06）：**
+- `orderbook/LocalOrderBook`：bids 降序、asks 升序两棵 `TreeMap`；快照整体替换，增量逐价位设置，数量为 0 删除（`100.0` 和 `100.00` 是同一价位）；第一次快照之前、或失效之后的增量丢弃（`md_orderbook_updates_ignored_total`）。所有方法 `synchronized`（流线程写、发布线程和校验任务读）。
+- `orderbook/OrderBooks`（行情流监听器）：`r = true` 的消息重建，其余是增量；`onConnected()`（重连成功）让所有订单簿失效，等新订阅后的快照（design.md 5.2.3 的"全量重建"）。重建计数 `md_orderbook_rebuild_total{symbol,reason}`（`snapshot` / `check`）。订阅变化时只保留仍订阅的交易对；失去 Leader 时清空。
+- `orderbook/OrderBookPublisher`：每 200 ms（`market-data.orderbook.publish-interval`）把有变化的订单簿的前 20 档写入 Redis `md:book:{symbol}:bids/asks`（ZSet，score = 价格，member = `价格:数量`，MULTI 中删除后整体写入）并发布 `OrderBookSnapshot` 到 `md.orderbook`（带 epoch）。
+- `job/OrderBookCheckJob`：每 5 分钟，**只在 Leader 上运行**（`@LeaderOnly`，只有 Leader 有本地订单簿；只用 ShedLock 的话可能由非 Leader 拿到锁，什么都查不了）并加 ShedLock 锁 `orderbook-check`。一次 REST 调用（`latest/orderbooks`，`BACKGROUND` 令牌）取回所有交易对，比较前 10 档：REST 价位在本地缺失的比例超过 0.5，或本地买一 ≥ 卖一，就计数 `md_orderbook_check_failed_total{symbol}` 并用 REST 快照替换本地订单簿。判定规则补进了 design.md 5.2.4。
+- `@LeaderOnly` 与 `@Scheduled` 一起用已验证（common-leader 新增测试：调度器经代理调用，非 Leader 时不执行）。
+- 验证（连 alpaca-mock）：Redis 中 5 个交易对的 `md:book:*` 各 20 档并持续变化；`md.orderbook` 每个交易对最多 5 条/秒（BTC 3.3 条/秒，其他交易对更新少）；`POST /admin/faults/disconnect` 断开后 1.1 秒重连，5 个订单簿全部失效并按新快照重建（重建计数各 +1），Redis 继续更新；校验任务（本次运行设为 30 秒）对 mock 每次 "5 books, 0 rebuilt"。集成测试覆盖：Redis 内容与顺序、100 次增量（约 1 秒）只发约 5 条消息且最后一条是最新状态、非 Leader 不发布、人为篡改的订单簿被校验发现并修复、非 Leader 不调用 REST。
 
 ---
 

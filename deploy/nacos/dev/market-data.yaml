@@ -17,3 +17,13 @@ market-data:
     min-order-notional: 10
     # Daily sync from Alpaca (Spring cron, UTC), besides the sync at startup.
     sync-cron: "0 5 0 * * *"
+  # Local order books of the Leader (design.md 5.2.4). Intervals are read at startup.
+  orderbook:
+    # Levels per side written to Redis md:book:{symbol}:bids/asks and published to md.orderbook.
+    depth: 20
+    publish-interval: 200ms
+    # Compare the best check-depth levels with Alpaca's REST snapshot; rebuild a book when more than
+    # check-max-mismatch (share 0-1) of the REST price levels are missing locally, or when it is crossed.
+    check-interval: 5m
+    check-depth: 10
+    check-max-mismatch: 0.5

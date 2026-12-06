@@ -25,7 +25,7 @@ import org.springframework.stereotype.Component;
  * Redis. Runs on the stream's thread: sending is asynchronous, failures are counted and logged, not retried
  * (market data is superseded within seconds; missing minute bars are backfilled, P3-T07).
  *
- * <p>Order books are handled by the order book module (P3-T06).
+ * <p>Order books are handled by {@code orderbook/OrderBooks} (P3-T06).
  */
 @Component
 public class MarketDataPublisher implements MarketDataListener {

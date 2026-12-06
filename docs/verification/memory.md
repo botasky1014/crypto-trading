@@ -181,3 +181,13 @@ hello 的 JVM：堆已用 81 MiB、已提交 249 MiB（SerialGC 的初始堆按�
 
 - 比 P3-T03 的 180 MiB 多约 50 MiB：Kafka 客户端、Apicurio 序列化器（JDK HttpClient、Kiota、Jackson 2）、Spring Integration 和 WebSocket 客户端。非堆从 131 MiB 涨到 146 MiB。
 - 订单簿、K 线聚合（Kafka Streams）和推送加入后复测。不需要调整 design.md 10.1。
+
+## P3-T06：market-data 加入订单簿（2026-12-06）
+
+条件同 P3-T05（`core mq mock obs`，单实例作为 Leader，行情流、订单簿、校验任务都在运行，约 5 分钟后读取）。
+
+| 组件 | 读数 | design.md 10.1 估算 | 差异 |
+| --- | --- | --- | --- |
+| market-data（Leader，宿主机进程） | RSS 310 MiB（堆已用 83 MiB，非堆 149 MiB，线程 145 个） | 每个服务约 0.4 GB | −24% |
+
+- 比 P3-T05 的 227 MiB 多约 80 MiB，堆和非堆变化不大（+7 / +3 MiB），主要是线程（+15 个）和已提交但未被压缩的堆页：本次读数时进程运行时间更长、处理过一次重连。还在估算之内；K 线聚合（Kafka Streams，P3-T07）和推送（P3-T08）加入后会继续上涨，到时候重点复测。

@@ -39,6 +39,9 @@ dependencies {
     integrationTestImplementation project(':libs:common-web')
     integrationTestImplementation project(':libs:common-mybatis')
     integrationTestImplementation project(':libs:alpaca-spring-boot-starter')
+    integrationTestImplementation project(':libs:common-kafka')
+    integrationTestImplementation project(':libs:common-leader')
+    integrationTestImplementation 'io.micrometer:micrometer-core'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-redis'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'

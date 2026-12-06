@@ -260,7 +260,7 @@ flowchart LR
 - 每个交易对两棵 `TreeMap<BigDecimal, BigDecimal>`（bids 降序、asks 升序）。
 - 收到快照：整体替换。收到增量：逐价位更新，数量为 0 时删除该价位。
 - 每 200ms 把前 20 档写入 Redis 并发布到 `md.orderbook`（合并发布）。
-- **校验任务（ShedLock，每 5 分钟）：** 用 REST 拉取最新订单簿，与本地前 10 档比较，差异超阈值则计数并强制重建。
+- **校验任务（ShedLock，每 5 分钟）：** 用 REST 拉取最新订单簿，与本地前 10 档比较，差异超阈值则计数并强制重建。只有 Leader 有本地订单簿，所以任务只在 Leader 上运行（`@LeaderOnly`），同时加 ShedLock 锁。差异按价位算：REST 前 10 档的价格在本地前 10 档中缺失的比例（不比数量，两份数据有时间差），任一边超过 `check-max-mismatch`（默认 0.5）或本地买一 ≥ 卖一时，用 REST 快照替换本地订单簿（之后的增量按价位覆盖，自然衔接）。
 
 #### 5.2.5 浏览器推送（market-data 推送模块）
 
@@ -709,7 +709,7 @@ sequenceDiagram
 | Key | 类型 | 用途 | TTL |
 | --- | --- | --- | --- |
 | `md:last:{symbol}` | Hash | 最新价、24h 涨跌 | 无 |
-| `md:book:{symbol}:bids` / `:asks` | ZSet | 订单簿前 N 档 | 无 |
+| `md:book:{symbol}:bids` / `:asks` | ZSet | 订单簿前 N 档（默认 20）：score = 价格（只用于排序），member = `价格:数量`（精确小数）；两边在一个 MULTI 里整体替换 | 无 |
 | `md:bars:last-ts:{symbol}` | String | 最后一根 K 线时间 | 无 |
 | `md:asset:{symbol}` | String（JSON） | 资产精度规则的共享缓存（本地 Caffeine 之下一级） | 1 小时 |
 | `md:assets:invalidate` | Pub/Sub | 精度规则变更后广播交易对，各实例清除本地缓存 | — |

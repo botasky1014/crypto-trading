@@ -316,3 +316,10 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **NullAway 与生成的 Avro 类：** 生成类在 `com.cryptotrading.events` 下，属于 `NullAway:AnnotatedPackages`，没有任何 JSpecify 注解，NullAway 认为 builder 的参数都不能为 null，可空字段（`takerSide`、`vwap`、`tradeCount`）设不了 null。java-conventions 加 `NullAway:UnannotatedSubPackages=com.cryptotrading.events`，把生成代码当作未标注代码。
 - **Nacos 配置变化与 `@ConfigurationProperties`：** Nacos 推送后 Spring Cloud 发布 `EnvironmentChangeEvent`，`ConfigurationPropertiesRebinder` 也是这个事件的监听器，和业务监听器的先后不保证。需要立即用新值的监听器直接 `Binder.get(environment).bind(...)` 读取，不读属性对象。
 - **Nacos 优雅停机：** Spring Cloud Alibaba 2025.1 的 `NacosGracefulShutdownDelegate` 在停机时先注销实例，再固定等待 10 秒（日志 `Graceful shutdown wait time is 10000`），然后才轮到其他 `SmartLifecycle`（包括 common-leader 释放锁）。所以 market-data 优雅停机时，新 Leader 在发出停止信号约 10.5 秒后才接管；这 10 秒里旧 Leader 继续工作，行情不中断。从旧 Leader 释放锁到新 Leader 当选是 0.5 秒。
+
+## P3-T06：订单簿相关的几点（2026-12-06）
+
+- **`@LeaderOnly` + `@Scheduled`：** 两个后处理器的先后不确定，所以加了测试（common-leader `LeaderOnlyScheduledTest`）：调度器拿到的是代理，非 Leader 时方法不执行，当选后开始执行。可以放心组合使用。
+- **Redis ZSet 整体替换：** `StringRedisTemplate.execute(SessionCallback)` 里 `multi()` → `delete` → `zadd` → `exec()`，读者看不到写了一半的订单簿。ZSet 的 score 是 double，只用来排序；精确的价格和数量放在 member 里（`价格:数量`）。
+- **Mockito 与接口默认方法：** `AlpacaMarketDataApi.getLatestOrderbooks(Collection<Symbol>)` 是默认方法，mock 不会执行它（直接返回 null），测试要对这个重载打桩，而不是对它内部调用的 `getLatestOrderbooks(String)`。
+- 订单簿重建用 REST 快照：REST 快照和流的增量之间有时间差，但增量是"把某价位设为某数量"（不是加减），之后的增量会覆盖，误差会自行消失；下一次校验仍会检查。

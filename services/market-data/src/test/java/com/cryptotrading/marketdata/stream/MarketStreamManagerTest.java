@@ -11,6 +11,7 @@ import com.cryptotrading.alpaca.model.Symbol;
 import com.cryptotrading.alpaca.stream.MarketDataStream;
 import com.cryptotrading.common.leader.LeaderGrantedEvent;
 import com.cryptotrading.common.leader.LeaderRevokedEvent;
+import com.cryptotrading.marketdata.orderbook.OrderBooks;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
@@ -26,15 +27,17 @@ class MarketStreamManagerTest {
             .withProperty("market-data.subscriptions[0]", "BTC/USD")
             .withProperty("market-data.subscriptions[1]", "ETH/USD")
             .withProperty("market-data.subscriptions[2]", "not a pair");
-    final MarketStreamManager manager = new MarketStreamManager(stream, publisher, lastPrices, environment);
+    final OrderBooks orderBooks = mock(OrderBooks.class);
+    final MarketStreamManager manager = new MarketStreamManager(stream, publisher, orderBooks, lastPrices, environment);
 
     static Symbol symbol(String value) {
         return Symbol.parse(value);
     }
 
     @Test
-    void publisherListensToTheStream() {
+    void publisherAndOrderBooksListenToTheStream() {
         verify(stream).addListener(publisher);
+        verify(stream).addListener(orderBooks);
     }
 
     @Test
@@ -42,11 +45,12 @@ class MarketStreamManagerTest {
         manager.onLeaderGranted(new LeaderGrantedEvent("market-data", 4));
         manager.onLeaderRevoked(new LeaderRevokedEvent("market-data", 4));
 
-        InOrder order = inOrder(stream, lastPrices);
+        InOrder order = inOrder(stream, lastPrices, orderBooks);
         order.verify(stream).setSymbols(Set.of(symbol("BTC/USD"), symbol("ETH/USD")));
         order.verify(stream).start();
         order.verify(stream).stop();
         order.verify(lastPrices).clear();
+        order.verify(orderBooks).clear();
     }
 
     @Test
@@ -56,6 +60,7 @@ class MarketStreamManagerTest {
         manager.onEnvironmentChange(new EnvironmentChangeEvent(Set.of("market-data.subscriptions[1]")));
 
         verify(stream).setSymbols(Set.of(symbol("BTC/USD"), symbol("SOL/USD")));
+        verify(orderBooks).retain(Set.of("BTC/USD", "SOL/USD"));
     }
 
     @Test

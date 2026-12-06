@@ -24,6 +24,32 @@ public class MarketDataProperties {
 
     private final Assets assets = new Assets();
 
+    private final OrderBook orderbook = new OrderBook();
+
+    /** Local order books (design.md 5.2.4). Intervals are read at startup. */
+    @Getter
+    @Setter
+    public static class OrderBook {
+
+        /** Levels per side written to Redis and published to {@code md.orderbook}. */
+        private int depth = 20;
+
+        /** How often changed books are written and published (coalescing). Read at startup. */
+        private Duration publishInterval = Duration.ofMillis(200);
+
+        /** How often the Leader compares its books with Alpaca's REST snapshot. Read at startup. */
+        private Duration checkInterval = Duration.ofMinutes(5);
+
+        /** Levels per side compared by the check. */
+        private int checkDepth = 10;
+
+        /**
+         * Share (0 to 1) of the REST snapshot's best price levels missing locally above which a book is rebuilt
+         * from the REST snapshot. Books are taken moments apart, so some difference is normal.
+         */
+        private double checkMaxMismatch = 0.5;
+    }
+
     @Getter
     @Setter
     public static class Assets {
