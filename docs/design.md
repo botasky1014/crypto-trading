@@ -244,7 +244,7 @@ flowchart LR
 #### 5.2.2 Leader 选举与故障切换
 
 - 所有 market-data 实例都启动，通过 `LockRegistryLeaderInitiator` + `JdbcLockRegistry` 竞争 Leader。只有 Leader 建立 Alpaca 行情连接；所有实例都提供查询接口和浏览器推送。
-- **Fencing Token：** 每次当选时从数据库序列取一个递增的 `epoch`，写入所有发出的 Kafka 消息头 `x-leader-epoch`。下游发现 epoch 回退的消息直接丢弃，防止旧 Leader 失去锁后仍短暂写入。
+- **Fencing Token：** 每次当选时从数据库序列取一个递增的 `epoch`，写入所有发出的 Kafka 消息头 `x-leader-epoch`。下游发现 epoch 回退的消息直接丢弃，防止旧 Leader 失去锁后仍短暂写入。"回退"按**分区**判断（Kafka 只保证分区内有序），且每个消费者各自记录（不同消费组、Kafka Streams 在同一分区上的读取位置不同）；只对 Leader 发出的消息做这个判断，Kafka Streams 的聚合结果不带这个消息头。
 - **缺口回填：** 新 Leader 当选后，读取 Redis `md:bars:last-ts:{symbol}`，用 REST 拉取缺失的分钟 K 线补发到 `md.bars.1m`，消息头标记 `x-backfill=true`。
 - K8s 阶段增加对照实现：Spring Cloud Kubernetes Leader 选举（Lease 对象）。
 
@@ -664,11 +664,12 @@ sequenceDiagram
 - 金额 `NUMERIC(38,18)`；时间 `TIMESTAMPTZ`（UTC）。
 - 每个写库服务都有 `outbox`、`audit_outbox`、`consumed_event` 表。
 - 所有业务表都有 `created_at`、`created_by`、`updated_at`、`updated_by`，由 MyBatis-Plus 自动填充。
+- 例外（用户决定，2026-12-07）：行情时序表 `bar_1m`、`bar_agg`、`bar_1d` 不是业务记录，不带审计列，只有 K 线本身的字段。
 
 | schema | 主要表 |
 | --- | --- |
 | account | `user_profile`、`user_preference`、`account_reset`、`outbox`、`audit_outbox`、`shedlock` |
-| market | `bar_1m`（超表）、`bar_agg`（连续聚合）、`asset_meta`、`INT_LOCK`、`leader_epoch`、`shedlock` |
+| market | `bar_1m`（超表）、`bar_agg`（超表，Kafka Streams 产出的 5m / 15m / 1h）、`bar_1d`（`bar_1m` 的连续聚合）、`asset_meta`、`INT_LOCK`、`leader_epoch`、`shedlock` |
 | order | `orders`、`order_fill`、`order_idempotency`、`INT_LOCK`、`leader_epoch`、`outbox`、`audit_outbox`、`consumed_event`、`shedlock` |
 | ledger | 写模型：`account_balance`、`freeze`、`ledger_entry`、`reconcile_diff`；读模型：`position`、`pnl_daily`、`equity_snapshot`；`outbox`、`audit_outbox`、`consumed_event`、`shedlock` |
 | strategy | `strategy_def`、`strategy_instance`、`signal`、`outbox`、`audit_outbox`、`consumed_event` |
@@ -708,9 +709,9 @@ sequenceDiagram
 
 | Key | 类型 | 用途 | TTL |
 | --- | --- | --- | --- |
-| `md:last:{symbol}` | Hash | 最新价、24h 涨跌 | 无 |
+| `md:last:{symbol}` | Hash | 最新成交价 `price`、时间 `time`；24 小时涨跌：`open24h`（24 小时前那一分钟 K 线的收盘价，历史不足 24 小时时取最早一根的开盘价）、`change24h`、`changePercent24h`（百分比，4 位小数） | 无 |
 | `md:book:{symbol}:bids` / `:asks` | ZSet | 订单簿前 N 档（默认 20）：score = 价格（只用于排序），member = `价格:数量`（精确小数）；两边在一个 MULTI 里整体替换 | 无 |
-| `md:bars:last-ts:{symbol}` | String | 最后一根 K 线时间 | 无 |
+| `md:bars:last-ts:{symbol}` | String | Leader 发出的最后一根分钟 K 线的开始时间（ISO-8601，只前进不后退），新 Leader 据此回填 | 无 |
 | `md:asset:{symbol}` | String（JSON） | 资产精度规则的共享缓存（本地 Caffeine 之下一级） | 1 小时 |
 | `md:assets:invalidate` | Pub/Sub | 精度规则变更后广播交易对，各实例清除本地缓存 | — |
 | `gw:rl:{userId}` | 令牌桶（`:tokens`、`:timestamp` 两个 String） | 网关按用户限流，所有路由共用一个桶 | 自动 |
@@ -1184,7 +1185,7 @@ services/order/
 ```
 
 - 所有服务使用同一套目录名；用不到的目录不建。`service/` 只放接口，实现在 `service/impl/`。
-- 服务特有的目录与通用目录平级：order 的 `statemachine/`；market-data 的 `stream/`（行情接入）、`orderbook/`、`push/`（浏览器推送）；ledger 的 `projection/`（持仓与盈亏读模型）；strategy 的 `strategy/`（三种策略实现）、`scheduler/`（分片与定投调度）；account 的 `reset/`（重置 Saga）。
+- 服务特有的目录与通用目录平级：order 的 `statemachine/`；market-data 的 `stream/`（行情接入）、`orderbook/`、`aggregation/`（K 线聚合，Kafka Streams）、`push/`（浏览器推送）；ledger 的 `projection/`（持仓与盈亏读模型）；strategy 的 `strategy/`（三种策略实现）、`scheduler/`（分片与定投调度）；account 的 `reset/`（重置 Saga）。
 
 ### 11.2 依赖规则（ArchUnit 强制）
 

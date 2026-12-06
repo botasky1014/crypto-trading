@@ -159,7 +159,7 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/api/assets | jq
 - `stream/MarketStreamManager`：收到 `LeaderGrantedEvent` 时按 `market-data.subscriptions` 设置交易对并启动 starter 的 `MarketDataStream`，`LeaderRevokedEvent` 时关闭；Nacos 改了 `subscriptions`（`EnvironmentChangeEvent`）就调用 `setSymbols`，由 starter 只发差量。订阅列表直接从 `Environment` 绑定，不读 `MarketDataProperties`（它的重新绑定可能晚于这个监听器）。
 - `stream/MarketDataPublisher`（流的监听器）：成交、报价、分钟 K 线转成 `MarketTrade` / `MarketQuote` / `Bar` 发到 `md.trades` / `md.quotes` / `md.bars.1m`，key = 交易对，消息头 `x-leader-epoch`；发送前检查本实例仍是 Leader。发送是异步的，失败只计数（`md_publish_failed_total{topic}`）和记日志，不重试；market-data 的生产者 `max.block.ms` 设为 2 秒，Kafka 不可用时不会长时间卡住流的线程。消息计数 `md_messages_total{type,symbol}`。
 - `stream/LastPriceWriter`：流线程只在内存里记下每个交易对最新的成交，每 250 ms 把有变化的写入 Redis `md:last:{symbol}`（Hash：`price`、`time`）。
-- 下游统一工具 `LeaderEpochFilter`（common-kafka，bean 名 `leaderEpochFilter`）：按 Topic 记录见过的最大 epoch，丢弃更小的；没有消息头的消息保留。用法 `@KafkaListener(filter = "leaderEpochFilter")`。
+- 下游统一工具 `LeaderEpochFilter`（common-kafka）：丢弃 epoch 小于已见最大值的消息；没有消息头的消息保留。**P3-T07 修正**：最初按 Topic 记录、注册为单例 bean，结果被 Spring Boot 套到了所有监听器上并互相影响；现在按分区记录、每个监听器一个实例，用法改为 `@KafkaListener(filter = LeaderEpochFilter.FOR_LISTENER)`，见 P3-T07 完成记录。
 - 其他：Topic 名常量 `com.cryptotrading.events.Topics`（events-schema）；Flyway `V2__leader_election.sql`（`INT_LOCK`、`leader_epoch`）；NullAway 把生成的 Avro 类（`com.cryptotrading.events`）当作未标注代码，可空字段才能设为 null。
 - 验证（连 alpaca-mock，两个实例 8082 / 8092）：
   - 8082 当选（epoch 1），连接并订阅 5 个交易对的 4 个频道；Kafka UI 中三个 Topic 持续有消息（报价约 20 条/秒，回放里成交较少），按 Schema 解码，key 是交易对，消息头 `x-leader-epoch: 1`；`md:last:*` 的时间持续更新。
@@ -211,10 +211,30 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/api/assets | jq
 **验证：** `curl` 历史接口返回连续 K 线；手动停止 market-data 2 分钟后再启动，查询这段时间的 1m K 线没有缺口。
 
 **Checklist：**
-- [ ] 超表与连续聚合创建成功
-- [ ] 聚合结果与 1m 数据一致（测试）
-- [ ] 回填后无缺口
-- [ ] 历史接口经网关可访问
+- [x] 超表与连续聚合创建成功
+- [x] 聚合结果与 1m 数据一致（测试）
+- [x] 回填后无缺口
+- [x] 历史接口经网关可访问
+
+**完成记录（2026-12-07）：**
+- **用户决定（2026-12-07）：** design.md 6.1 写的 `bar_agg（连续聚合）` 与 5.2.1 / 本计划（Kafka Streams 聚合后落库）冲突，拆成两个对象：`bar_agg` 为普通超表，存 Kafka Streams 的 5m / 15m / 1h；另建连续聚合 `bar_1d`（由 `bar_1m` 生成 1d）。K 线表不带审计列，作为例外写进 design.md 6.1。
+- Flyway：`V3__bars.sql`（`bar_1m`、`bar_agg` 两个超表）、`V4__bar_1d.sql`（连续聚合 + 每 10 分钟刷新最近 3 天的策略，实时聚合打开）；连续聚合不能在事务里创建，用 `V4__bar_1d.sql.conf`（`executeInTransaction=false`）。TimescaleDB 的函数在 `public`，SQL 里写全名（`public.time_bucket` 等）。
+- 落库 `listener/BarListener`（消费组 `market-data-bar-store`）：`md.bars.1m` → `bar_1m`，`md.bars.agg` → `bar_agg`，都是 upsert（主键 symbol + 开始时间），重复和回填都安全。
+- 聚合 `aggregation/BarAggregationTopology`（Kafka Streams，application id `market-data-bars`，所有实例分担分区）：按 K 线开始时间作为事件时间开窗（对齐 UTC，和 `time_bucket` 一致），每个窗口按分钟保存（同一分钟再来一次是替换，不会重复计数），宽限 6 小时（回填进得来）；窗口每变化一次就发一次（当前 5m K 线每分钟更新）；窗口存储放内存（不用 RocksDB 的本地内存）、靠 changelog 恢复；状态用自定义二进制格式（不经注册中心）。
+- `GET /api/market/{symbol}/bars?tf&from&to&limit`（1m 读 `bar_1m`，5m / 15m / 1h 读 `bar_agg`，1d 读 `bar_1d`；默认最近 500 根，最多 1500）、`GET /api/market/{symbol}/snapshot`（Redis 的最新价、24 小时涨跌和订单簿）。错误码 `INVALID_SYMBOL`、`INVALID_TIMEFRAME`、`INVALID_TIME_RANGE`、`SYMBOL_NOT_FOUND`。
+- 24 小时涨跌：`md:last:{symbol}` 增加 `open24h`、`change24h`、`changePercent24h`；参考价是 24 小时前那一分钟的收盘价，历史不足时取最早一根的开盘价，每个交易对每分钟查一次库。
+- 缺口回填 `stream/BarBackfill`：当选时**先**读 `md:bars:last-ts:{symbol}`（在行情流启动之前，否则新 K 线会把它推到当前时间），再启动行情流，后台用 REST 补拉 `last-ts + 1 分钟` 到上一完整分钟，最多 24 小时，带 `x-backfill=true` 发出。`last-ts` 用 Lua 脚本只前进不后退（回填和实时 K 线同时在写）。
+- **验证中发现并修复的问题（四处，都与 epoch 过滤有关）：**
+  1. `LeaderEpochFilter` 按 Topic 记录最大 epoch：消费者追赶时，一个分区已读到 epoch 4、另一个分区还有 epoch 1 的旧消息，后者被当成"旧 Leader 的消息"丢掉。改为按分区记录。
+  2. 一个过滤器实例被多个消费者共用：同一分区上进度不同的消费者互相抬高最大值。改为每个监听器一个实例；Kafka Streams 里每个任务一个。根源是第 3 点。
+  3. Spring Boot 4 会把上下文中唯一的 `RecordFilterStrategy` bean 设到默认的监听器容器工厂上，于是**所有**监听器（包括没写 `filter` 的）都在过滤、共用一个实例。现在不再把过滤器注册成 bean，改为工厂 bean `leaderEpochFilters`，监听器写 `@KafkaListener(filter = LeaderEpochFilter.FOR_LISTENER)`（SpEL，每个监听器新建一个）；测试断言默认工厂上没有过滤器。
+  4. （同一次排查）Kafka Streams 默认把输入消息的消息头复制到输出，聚合 K 线带上了触发它的分钟 K 线的 `x-leader-epoch`；重新处理旧数据时发出的聚合结果就被当成过期消息。拓扑在输出前去掉 `x-leader-epoch` / `x-backfill`，`md.bars.agg` 的监听器也不做 epoch 过滤（聚合结果不是 Leader 发的）。
+- 验证（连 alpaca-mock）：
+  - Flyway 在开发库上建好两个超表和 `bar_1d`；Kafka Streams 进入 RUNNING；`bar_1m` 收齐 5 个交易对的分钟 K 线（包括 Kafka 里此前积压的），`bar_agg` 和 `bar_1d` 有数据；`md:last` 带 24 小时涨跌，`md:bars:last-ts:*` 随 K 线前进。
+  - **停 2.5 分钟再启动**（15:17:29 停止、15:20 启动，停止前最后一根是 15:15）：新 Leader（epoch 5）回填 15:16–15:19；15:00–15:21 范围内每个交易对数据库 22 根，与 mock REST 的 22 根完全一致，没有缺口。
+  - 修复后重置 Kafka Streams 应用和落库消费组、全部重算：已结束的 85 个窗口（5m 60 个、15m 20 个、1h 5 个）与用 SQL 从 `bar_1m` 按 `time_bucket` 算出的结果**逐个相同**（开、高、低、收、量、笔数）。14:39–15:33 范围内与 mock 相比只缺 14:52 一根：那是 P3-T06 重启时留下的（当时还没有回填），之后的停机都已回填。
+  - 经网关（alice 的令牌）：5 个周期的 `/api/market/BTC-USD/bars` 都返回 200；1m 在 15:00–15:22 返回 15:00 到 15:21 共 22 根、无缺口；`/snapshot` 返回最新价、24 小时涨跌（+0.5831%）和买卖各 20 档；未知交易对 404 `SYMBOL_NOT_FOUND`，`tf=2m` 400 `INVALID_TIMEFRAME`；带网关的限流头。
+  - 集成测试：超表、连续聚合和刷新策略存在；同一分钟写两次只有一行；3 天分钟数据经接口取 1 小时无缺口；1d 在实时聚合和物化后都与分钟数据一致；5m 读写；快照接口；错误码。单元测试：拓扑（两个交易对两小时随机分钟数据，打乱顺序、20 个重复分钟、1 个旧 epoch 分钟）的结果与独立计算一致；输出不带 Leader 消息头；回填的范围、上限、失去 Leader 时停止；历史接口参数和错误；24 小时涨跌。
 
 ---
 

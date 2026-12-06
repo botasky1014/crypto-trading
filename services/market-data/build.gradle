@@ -13,6 +13,8 @@ dependencies {
     implementation project(':libs:alpaca-spring-boot-starter')
     implementation project(':libs:common-kafka')
     implementation project(':libs:common-leader')
+    // 1m → 5m / 15m / 1h bars (P3-T07).
+    implementation 'org.apache.kafka:kafka-streams'
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-flyway'
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
@@ -32,6 +34,7 @@ dependencies {
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'io.micrometer:micrometer-core'
+    testImplementation 'org.apache.kafka:kafka-streams-test-utils'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
 

@@ -62,6 +62,9 @@ import org.testcontainers.utility.DockerImageName;
             "market-data.assets.sync-at-startup=false",
             "crypto-trading.leader.enabled=false",
             "apicurio.registry.url=http://localhost:1/apis/registry/v3",
+            // No Kafka here: listeners and the bar aggregation (Kafka Streams) do not start.
+            "spring.kafka.listener.auto-startup=false",
+            "spring.kafka.streams.auto-startup=false",
             "spring.flyway.create-schemas=true"
         })
 @TestPropertySource(locations = "classpath:no-nacos.properties")

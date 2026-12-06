@@ -55,6 +55,18 @@ spring:
         # blocking it for a minute (the default); a missed minute bar is filled by the backfill (P3-T07).
         max.block.ms: 2000
         linger.ms: 5
+    # Bar aggregation 1m -> 5m / 15m / 1h (P3-T07). All instances share the application id, so Kafka spreads
+    # the partitions over them. State stores are in memory and restored from their changelog topics.
+    streams:
+      application-id: market-data-bars
+      # One directory per instance: two instances on one machine must not share it (directory lock).
+      state-dir: ${java.io.tmpdir}/kafka-streams/market-data-${server.port}
+      properties:
+        # Emit every change at once (the current 5m bar updates each minute) instead of caching.
+        statestore.cache.max.bytes: 0
+        commit.interval.ms: 2000
+        # A record that cannot be read is logged and skipped instead of stopping the stream.
+        deserialization.exception.handler: org.apache.kafka.streams.errors.LogAndContinueExceptionHandler
   # Own schema and login role `market` (design.md 6.1; created by deploy/compose/postgres/init).
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:crypto}

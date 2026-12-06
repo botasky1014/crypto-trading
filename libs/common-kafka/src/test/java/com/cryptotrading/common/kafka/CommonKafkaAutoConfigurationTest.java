@@ -48,6 +48,21 @@ class CommonKafkaAutoConfigurationTest {
     }
 
     @Test
+    void epochFiltersAreHandedOutPerListenerAndNeverAppliedToAllListeners() {
+        runner.run(context -> {
+            LeaderEpochFilters filters = context.getBean(LeaderEpochFilters.class);
+            assertThat(filters.newFilter()).isNotSameAs(filters.newFilter());
+            // A RecordFilterStrategy bean would be set on Boot's default container factory (all listeners).
+            assertThat(context.getBeanNamesForType(
+                            org.springframework.kafka.listener.adapter.RecordFilterStrategy.class))
+                    .isEmpty();
+            assertThat(context.getBean(ConcurrentKafkaListenerContainerFactory.class))
+                    .extracting("recordFilterStrategy")
+                    .isNull();
+        });
+    }
+
+    @Test
     void consumedEventsOnlyWithTheStore() {
         runner.run(context -> assertThat(context).doesNotHaveBean(ConsumedEvents.class));
         runner.withBean(ConsumedEventStore.class, () -> mock(ConsumedEventStore.class))

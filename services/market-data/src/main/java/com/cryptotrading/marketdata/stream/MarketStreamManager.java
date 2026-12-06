@@ -6,8 +6,10 @@ import com.cryptotrading.common.leader.LeaderGrantedEvent;
 import com.cryptotrading.common.leader.LeaderRevokedEvent;
 import com.cryptotrading.marketdata.config.MarketDataProperties;
 import com.cryptotrading.marketdata.orderbook.OrderBooks;
+import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -33,6 +35,7 @@ public class MarketStreamManager {
     private final MarketDataStream stream;
     private final LastPriceWriter lastPrices;
     private final OrderBooks orderBooks;
+    private final BarBackfill backfill;
     private final Environment environment;
 
     public MarketStreamManager(
@@ -40,10 +43,12 @@ public class MarketStreamManager {
             MarketDataPublisher publisher,
             OrderBooks orderBooks,
             LastPriceWriter lastPrices,
+            BarBackfill backfill,
             Environment environment) {
         this.stream = stream;
         this.lastPrices = lastPrices;
         this.orderBooks = orderBooks;
+        this.backfill = backfill;
         this.environment = environment;
         stream.addListener(publisher);
         stream.addListener(orderBooks);
@@ -51,8 +56,12 @@ public class MarketStreamManager {
 
     @EventListener
     public void onLeaderGranted(LeaderGrantedEvent event) {
-        stream.setSymbols(subscriptions());
+        Set<Symbol> symbols = subscriptions();
+        // Before the stream starts: its first bars would move the last bar times past the gap.
+        Map<String, Instant> lastBars = backfill.lastBarTimes(symbols);
+        stream.setSymbols(symbols);
         stream.start();
+        backfill.startAsync(lastBars, event.epoch());
         log.info("Market data stream opened for {} (leader epoch {})", stream.symbols(), event.epoch());
     }
 

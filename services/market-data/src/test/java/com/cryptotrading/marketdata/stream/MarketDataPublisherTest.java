@@ -40,6 +40,7 @@ class MarketDataPublisherTest {
 
     final LeaderState leader = mock(LeaderState.class);
     final LastPriceWriter lastPrices = mock(LastPriceWriter.class);
+    final LastBarTimes lastBarTimes = mock(LastBarTimes.class);
     final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     MarketDataPublisher publisher;
 
@@ -48,7 +49,7 @@ class MarketDataPublisherTest {
     void setUp() {
         ObjectProvider<Clock> clock = mock(ObjectProvider.class);
         given(clock.getIfAvailable(any())).willReturn(Clock.systemUTC());
-        publisher = new MarketDataPublisher(kafka, leader, lastPrices, meters, clock);
+        publisher = new MarketDataPublisher(kafka, leader, lastPrices, lastBarTimes, meters, clock);
         given(kafka.send(any(ProducerRecord.class)))
                 .willReturn(CompletableFuture.completedFuture(mock(SendResult.class)));
     }
@@ -118,7 +119,50 @@ class MarketDataPublisherTest {
         ProducerRecord<String, Object> bar = sent();
         assertThat(bar.topic()).isEqualTo("md.bars.1m");
         assertThat(bar.value()).isInstanceOf(Bar.class);
+        assertThat(EventHeaders.isBackfill(bar.headers())).isFalse();
+        verify(lastBarTimes).advance("ETH/USD", TIME);
         verify(lastPrices, never()).record(any(), any(), any());
+    }
+
+    @Test
+    void backfilledBarIsMarkedAndAdvancesTheLastBarTime() {
+        given(leader.epoch()).willReturn(OptionalLong.of(4));
+
+        boolean sent = publisher.publishBackfilledBar(new MinuteBar(
+                "BTC/USD",
+                TIME,
+                BigDecimal.ONE,
+                BigDecimal.ONE,
+                BigDecimal.ONE,
+                BigDecimal.ONE,
+                BigDecimal.ONE,
+                3L,
+                null));
+
+        assertThat(sent).isTrue();
+        ProducerRecord<String, Object> bar = sent();
+        assertThat(bar.topic()).isEqualTo("md.bars.1m");
+        assertThat(EventHeaders.isBackfill(bar.headers())).isTrue();
+        assertThat(EventHeaders.leaderEpoch(bar.headers())).hasValue(4);
+        verify(lastBarTimes).advance("BTC/USD", TIME);
+    }
+
+    @Test
+    void backfillByAFormerLeaderIsNotSent() {
+        given(leader.epoch()).willReturn(OptionalLong.empty());
+
+        assertThat(publisher.publishBackfilledBar(new MinuteBar(
+                        "BTC/USD",
+                        TIME,
+                        BigDecimal.ONE,
+                        BigDecimal.ONE,
+                        BigDecimal.ONE,
+                        BigDecimal.ONE,
+                        BigDecimal.ONE,
+                        null,
+                        null)))
+                .isFalse();
+        verifyNoInteractions(kafka, lastBarTimes);
     }
 
     @Test

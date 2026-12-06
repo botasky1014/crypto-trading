@@ -26,6 +26,23 @@ public class MarketDataProperties {
 
     private final OrderBook orderbook = new OrderBook();
 
+    private final Bars bars = new Bars();
+
+    /** Bars (P3-T07). Read at startup. */
+    @Getter
+    @Setter
+    public static class Bars {
+
+        /**
+         * How long after its end an aggregated bar window still accepts minute bars (backfill after an outage).
+         * Longer gaps are filled in bar_1m but not in the 5m / 15m / 1h bars.
+         */
+        private Duration aggregationGrace = Duration.ofHours(6);
+
+        /** The new Leader backfills at most this far back (design.md 5.2.2). */
+        private Duration backfillMax = Duration.ofHours(24);
+    }
+
     /** Local order books (design.md 5.2.4). Intervals are read at startup. */
     @Getter
     @Setter

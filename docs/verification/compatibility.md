@@ -323,3 +323,25 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **Redis ZSet 整体替换：** `StringRedisTemplate.execute(SessionCallback)` 里 `multi()` → `delete` → `zadd` → `exec()`，读者看不到写了一半的订单簿。ZSet 的 score 是 double，只用来排序；精确的价格和数量放在 member 里（`价格:数量`）。
 - **Mockito 与接口默认方法：** `AlpacaMarketDataApi.getLatestOrderbooks(Collection<Symbol>)` 是默认方法，mock 不会执行它（直接返回 null），测试要对这个重载打桩，而不是对它内部调用的 `getLatestOrderbooks(String)`。
 - 订单簿重建用 REST 快照：REST 快照和流的增量之间有时间差，但增量是"把某价位设为某数量"（不是加减），之后的增量会覆盖，误差会自行消失；下一次校验仍会检查。
+
+## P3-T07：Kafka Streams、TimescaleDB 连续聚合、Spring Boot 的过滤器自动装配（2026-12-07）
+
+**Spring Boot 4.1 会把唯一的 `RecordFilterStrategy` bean 用到所有监听器上。** `KafkaAnnotationDrivenConfiguration` 注入 `ObjectProvider<RecordFilterStrategy>`，有唯一一个时设到默认的 `ConcurrentKafkaListenerContainerFactory`。common-kafka 起初把 `LeaderEpochFilter` 注册成 bean，于是没写 `filter` 的监听器也在过滤，而且所有监听器共用一个实例，导致合法消息被丢弃（P3-T07 实测）。做法：不要把 `RecordFilterStrategy` 注册成 bean；需要过滤的监听器用 `filter = "#{...}"`（SpEL 可以返回实例）。`CommonKafkaAutoConfigurationTest` 断言默认工厂上没有过滤器。
+
+**Spring Kafka：`@KafkaListener(id = "...")` 不写 `groupId` 时，消费组就是 `id`**（`idIsGroup` 默认 true），而不是 `spring.kafka.consumer.group-id`。要用统一的消费组就显式写 `groupId`。
+
+**Kafka Streams 4.2（kafka-clients 4.2.2）**
+- 输出消息默认带上触发它的输入消息的全部消息头。聚合结果因此带着某一分钟 K 线的 `x-leader-epoch`，被下游的 epoch 过滤当成旧 Leader 的消息。拓扑在 `to()` 之前用一个 `FixedKeyProcessor` 换掉消息头。
+- `FixedKeyProcessorContext.recordMetadata()` 提供当前记录的 Topic 和分区（处理器内做按分区的判断要用它）。
+- 同一台机器上跑两个实例时 `state.dir` 不能共用（目录锁），market-data 设为 `${java.io.tmpdir}/kafka-streams/market-data-${server.port}`。
+- `Stores.inMemoryWindowStore` 不占 RocksDB 的本地内存，靠 changelog 主题恢复；保留时间要不小于窗口大小 + 宽限。
+- 反序列化失败默认会让流停止，设 `deserialization.exception.handler=LogAndContinueExceptionHandler`（4.x 的属性名，去掉了 `default.`）。
+- 重新计算：停掉应用后 `kafka-streams-application-reset.sh --application-id <id> --input-topics <topic> --to-earliest --force`，它会删掉 changelog 主题。
+- Kafka Streams 的内部主题（changelog）由它自己用 AdminClient 创建，不受 `auto.create.topics.enable=false` 影响。
+
+**TimescaleDB 2.32 + Flyway 12.4**
+- 连续聚合不能在事务里创建：Flyway 用同名的脚本配置文件 `V4__bar_1d.sql.conf`（`executeInTransaction=false`）。
+- market 角色的连接 `search_path` 只有 `market`（Hikari `schema`），TimescaleDB 的函数在 `public`，SQL 里要写 `public.create_hypertable`、`public.time_bucket`、`public.first`、`public.last`、`public.add_continuous_aggregate_policy`，手动刷新是 `CALL public.refresh_continuous_aggregate(...)`。
+- 连续聚合里可以用 `FILTER (WHERE ...)`（VWAP 只按有 VWAP 的分钟加权）。
+- **实时聚合只补水位线之后的桶。** 已物化的天在底层分钟数据变化后，查询结果仍是旧的物化值，直到下一次刷新（策略每 10 分钟刷新最近 3 天）。所以当天的日 K 线总是实时的，补进来的往日分钟会在 10 分钟内反映到 `bar_1d`。集成测试因此给日 K 线用独立的交易对和过去的整天，避免其他测试的数据干扰。
+- 主键里带分区时间列（`symbol, start_time`）的超表可以用 `INSERT ... ON CONFLICT ... DO UPDATE`。

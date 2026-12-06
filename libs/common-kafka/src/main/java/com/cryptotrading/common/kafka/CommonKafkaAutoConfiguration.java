@@ -56,11 +56,14 @@ public class CommonKafkaAutoConfiguration {
         return new DefaultErrorHandler(recoverer, backOff);
     }
 
-    /** Fencing filter for listeners: {@code @KafkaListener(filter = "leaderEpochFilter")}. */
-    @Bean(LeaderEpochFilter.BEAN_NAME)
-    @ConditionalOnMissingBean(name = LeaderEpochFilter.BEAN_NAME)
-    LeaderEpochFilter leaderEpochFilter() {
-        return new LeaderEpochFilter();
+    /**
+     * Creates the fencing filters of the listeners: {@code @KafkaListener(filter = LeaderEpochFilter.FOR_LISTENER)}.
+     * Not a {@code RecordFilterStrategy} bean itself, which Spring Boot would apply to every listener.
+     */
+    @Bean(LeaderEpochFilters.BEAN_NAME)
+    @ConditionalOnMissingBean
+    LeaderEpochFilters leaderEpochFilters() {
+        return new LeaderEpochFilters();
     }
 
     @Configuration(proxyBeanMethods = false)

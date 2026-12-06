@@ -17,6 +17,15 @@ public final class RedisKeys {
 
     public static final String LAST_PRICE = "price";
     public static final String LAST_TIME = "time";
+    /** Reference price 24 hours before the last trade (P3-T07). */
+    public static final String LAST_OPEN_24H = "open24h";
+
+    public static final String LAST_CHANGE_24H = "change24h";
+    /** Percent, 4 decimals. */
+    public static final String LAST_CHANGE_PERCENT_24H = "changePercent24h";
+
+    /** {@code md:bars:last-ts:{symbol}} (String, ISO-8601): start of the last minute bar sent (backfill, P3-T07). */
+    public static final String BARS_LAST_TS_PREFIX = "md:bars:last-ts:";
 
     /**
      * {@code md:book:{symbol}:bids} / {@code :asks} (ZSet, no TTL): best levels of the order book, score = price,
@@ -25,6 +34,10 @@ public final class RedisKeys {
     public static final String BOOK_PREFIX = "md:book:";
 
     private RedisKeys() {}
+
+    public static String barsLastTs(String symbol) {
+        return BARS_LAST_TS_PREFIX + symbol;
+    }
 
     public static String bookBids(String symbol) {
         return BOOK_PREFIX + symbol + ":bids";
