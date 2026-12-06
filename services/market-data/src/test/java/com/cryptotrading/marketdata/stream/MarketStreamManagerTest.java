@@ -1,0 +1,72 @@
+package com.cryptotrading.marketdata.stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+import com.cryptotrading.alpaca.model.Symbol;
+import com.cryptotrading.alpaca.stream.MarketDataStream;
+import com.cryptotrading.common.leader.LeaderGrantedEvent;
+import com.cryptotrading.common.leader.LeaderRevokedEvent;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import org.springframework.cloud.context.environment.EnvironmentChangeEvent;
+import org.springframework.mock.env.MockEnvironment;
+
+class MarketStreamManagerTest {
+
+    final MarketDataStream stream = mock(MarketDataStream.class);
+    final MarketDataPublisher publisher = mock(MarketDataPublisher.class);
+    final LastPriceWriter lastPrices = mock(LastPriceWriter.class);
+    final MockEnvironment environment = new MockEnvironment()
+            .withProperty("market-data.subscriptions[0]", "BTC/USD")
+            .withProperty("market-data.subscriptions[1]", "ETH/USD")
+            .withProperty("market-data.subscriptions[2]", "not a pair");
+    final MarketStreamManager manager = new MarketStreamManager(stream, publisher, lastPrices, environment);
+
+    static Symbol symbol(String value) {
+        return Symbol.parse(value);
+    }
+
+    @Test
+    void publisherListensToTheStream() {
+        verify(stream).addListener(publisher);
+    }
+
+    @Test
+    void streamOpensWithTheSubscriptionsWhenElectedAndClosesWhenRevoked() {
+        manager.onLeaderGranted(new LeaderGrantedEvent("market-data", 4));
+        manager.onLeaderRevoked(new LeaderRevokedEvent("market-data", 4));
+
+        InOrder order = inOrder(stream, lastPrices);
+        order.verify(stream).setSymbols(Set.of(symbol("BTC/USD"), symbol("ETH/USD")));
+        order.verify(stream).start();
+        order.verify(stream).stop();
+        order.verify(lastPrices).clear();
+    }
+
+    @Test
+    void subscriptionChangeInNacosIsApplied() {
+        environment.setProperty("market-data.subscriptions[1]", "SOL/USD");
+
+        manager.onEnvironmentChange(new EnvironmentChangeEvent(Set.of("market-data.subscriptions[1]")));
+
+        verify(stream).setSymbols(Set.of(symbol("BTC/USD"), symbol("SOL/USD")));
+    }
+
+    @Test
+    void otherChangesAreIgnored() {
+        manager.onEnvironmentChange(new EnvironmentChangeEvent(Set.of("market-data.assets.min-order-notional")));
+
+        verify(stream, never()).setSymbols(any());
+    }
+
+    @Test
+    void invalidEntriesAreLeftOutInOrder() {
+        assertThat(manager.subscriptions()).containsExactly(symbol("BTC/USD"), symbol("ETH/USD"));
+    }
+}

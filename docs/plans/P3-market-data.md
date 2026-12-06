@@ -151,9 +151,21 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/api/assets | jq
 **验证：** 连 mock：Kafka UI 中三个 Topic 持续有消息；`redis-cli HGETALL md:last:BTC/USD` 持续变化；在 Nacos 删掉一个交易对，该交易对消息停止且连接未断开。
 
 **Checklist：**
-- [ ] 只有 Leader 发送
-- [ ] 订阅差量更新不断线
-- [ ] epoch 过滤工具有测试
+- [x] 只有 Leader 发送
+- [x] 订阅差量更新不断线
+- [x] epoch 过滤工具有测试
+
+**完成记录（2026-12-06）：**
+- `stream/MarketStreamManager`：收到 `LeaderGrantedEvent` 时按 `market-data.subscriptions` 设置交易对并启动 starter 的 `MarketDataStream`，`LeaderRevokedEvent` 时关闭；Nacos 改了 `subscriptions`（`EnvironmentChangeEvent`）就调用 `setSymbols`，由 starter 只发差量。订阅列表直接从 `Environment` 绑定，不读 `MarketDataProperties`（它的重新绑定可能晚于这个监听器）。
+- `stream/MarketDataPublisher`（流的监听器）：成交、报价、分钟 K 线转成 `MarketTrade` / `MarketQuote` / `Bar` 发到 `md.trades` / `md.quotes` / `md.bars.1m`，key = 交易对，消息头 `x-leader-epoch`；发送前检查本实例仍是 Leader。发送是异步的，失败只计数（`md_publish_failed_total{topic}`）和记日志，不重试；market-data 的生产者 `max.block.ms` 设为 2 秒，Kafka 不可用时不会长时间卡住流的线程。消息计数 `md_messages_total{type,symbol}`。
+- `stream/LastPriceWriter`：流线程只在内存里记下每个交易对最新的成交，每 250 ms 把有变化的写入 Redis `md:last:{symbol}`（Hash：`price`、`time`）。
+- 下游统一工具 `LeaderEpochFilter`（common-kafka，bean 名 `leaderEpochFilter`）：按 Topic 记录见过的最大 epoch，丢弃更小的；没有消息头的消息保留。用法 `@KafkaListener(filter = "leaderEpochFilter")`。
+- 其他：Topic 名常量 `com.cryptotrading.events.Topics`（events-schema）；Flyway `V2__leader_election.sql`（`INT_LOCK`、`leader_epoch`）；NullAway 把生成的 Avro 类（`com.cryptotrading.events`）当作未标注代码，可空字段才能设为 null。
+- 验证（连 alpaca-mock，两个实例 8082 / 8092）：
+  - 8082 当选（epoch 1），连接并订阅 5 个交易对的 4 个频道；Kafka UI 中三个 Topic 持续有消息（报价约 20 条/秒，回放里成交较少），按 Schema 解码，key 是交易对，消息头 `x-leader-epoch: 1`；`md:last:*` 的时间持续更新。
+  - 8092 没有当选：`leader_active=0`，不建连接、不发消息，资产同步被 ShedLock 跳过。
+  - 在 Nacos 删掉 DOGE/USD：日志只有 `unsubscribe: [DOGE/USD]`，服务端确认 4 个交易对；之后 20 秒内其他交易对 +571 条、DOGE +0；恢复后只发 `subscribe: [DOGE/USD]`，DOGE 继续增长；整个过程只建立过一次连接。
+  - 优雅停止 8082：Nacos 客户端先注销实例并等 10 秒（Nacos 自己的优雅停机），之后 8082 结束任期、关闭行情连接、释放锁，0.5 秒后 8092 当选（epoch 2）并连上 mock（mock 每个 Key 只允许一条连接，没有被拒），之后的消息带 `x-leader-epoch: 2`。这 10 秒里 8082 仍是 Leader，行情没有中断。
 
 ---
 

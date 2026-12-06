@@ -170,3 +170,14 @@ hello 的 JVM：堆已用 81 MiB、已提交 249 MiB（SerialGC 的初始堆按�
 - 非堆比 account（108 MiB）多约 20 MiB：多了 Spring Cloud Vault、Lettuce（Redis）、Caffeine、ShedLock 和 Alpaca starter（Resilience4j、两个 WebSocket 客户端的类）。
 - macOS 上 RSS 低于"堆已用 + 非堆"，因为部分已提交但不常用的页被系统压缩了；和前几次读数的口径相同。
 - 行情流、订单簿和推送（P3-T05 到 P3-T08）加入后复测。不需要调整 design.md 10.1。
+
+## P3-T05：market-data 接入行情流（2026-12-06）
+
+`scripts/dev.sh up core mq mock obs`，两个 market-data 实例用 `bootRun` 运行；读数取自接管后作为 Leader 运行约 1 分钟、已发出 1,222 条消息的实例（行情流连接、Kafka 生产者、Avro 序列化、Redis 写入都在工作）。
+
+| 组件 | 读数 | design.md 10.1 估算 | 差异 |
+| --- | --- | --- | --- |
+| market-data（Leader，宿主机进程） | RSS 227 MiB（堆已用 76 MiB，非堆 146 MiB，线程 130 个） | 每个服务约 0.4 GB | −43% |
+
+- 比 P3-T03 的 180 MiB 多约 50 MiB：Kafka 客户端、Apicurio 序列化器（JDK HttpClient、Kiota、Jackson 2）、Spring Integration 和 WebSocket 客户端。非堆从 131 MiB 涨到 146 MiB。
+- 订单簿、K 线聚合（Kafka Streams）和推送加入后复测。不需要调整 design.md 10.1。

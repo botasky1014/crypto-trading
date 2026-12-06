@@ -310,3 +310,9 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - 集成测试的 `@SpringBootApplication` 不能放在库自己的包里：组件扫描会把自动配置里的嵌套 `@Configuration` 当成普通配置，在 DataSource 定义之前处理，`@ConditionalOnBean(DataSource)` 不成立，选举不会启动（日志里什么都没有）。服务的根包和库不同，不受影响。
 - `@LeaderOnly` 的 bean 是 CGLIB 代理，测试里直接读它的实例字段读到的是代理对象自己的空字段。
 - "Leader 崩溃"用独立 JVM 模拟：`ProcessBuilder` 以当前测试的 `java.class.path` 启动应用，`destroyForcibly()`（SIGKILL），锁不会释放，另一个实例在 TTL 之后接管。
+
+## P3-T05：行情流接入中遇到的问题（2026-12-06）
+
+- **NullAway 与生成的 Avro 类：** 生成类在 `com.cryptotrading.events` 下，属于 `NullAway:AnnotatedPackages`，没有任何 JSpecify 注解，NullAway 认为 builder 的参数都不能为 null，可空字段（`takerSide`、`vwap`、`tradeCount`）设不了 null。java-conventions 加 `NullAway:UnannotatedSubPackages=com.cryptotrading.events`，把生成代码当作未标注代码。
+- **Nacos 配置变化与 `@ConfigurationProperties`：** Nacos 推送后 Spring Cloud 发布 `EnvironmentChangeEvent`，`ConfigurationPropertiesRebinder` 也是这个事件的监听器，和业务监听器的先后不保证。需要立即用新值的监听器直接 `Binder.get(environment).bind(...)` 读取，不读属性对象。
+- **Nacos 优雅停机：** Spring Cloud Alibaba 2025.1 的 `NacosGracefulShutdownDelegate` 在停机时先注销实例，再固定等待 10 秒（日志 `Graceful shutdown wait time is 10000`），然后才轮到其他 `SmartLifecycle`（包括 common-leader 释放锁）。所以 market-data 优雅停机时，新 Leader 在发出停止信号约 10.5 秒后才接管；这 10 秒里旧 Leader 继续工作，行情不中断。从旧 Leader 释放锁到新 Leader 当选是 0.5 秒。

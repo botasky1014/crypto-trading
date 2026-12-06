@@ -56,6 +56,13 @@ public class CommonKafkaAutoConfiguration {
         return new DefaultErrorHandler(recoverer, backOff);
     }
 
+    /** Fencing filter for listeners: {@code @KafkaListener(filter = "leaderEpochFilter")}. */
+    @Bean(LeaderEpochFilter.BEAN_NAME)
+    @ConditionalOnMissingBean(name = LeaderEpochFilter.BEAN_NAME)
+    LeaderEpochFilter leaderEpochFilter() {
+        return new LeaderEpochFilter();
+    }
+
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(ConsumedEventStore.class)
     static class ConsumedEventsConfiguration {

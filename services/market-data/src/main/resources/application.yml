@@ -48,6 +48,13 @@ spring:
     redis:
       # Host and port come from common.yaml; the password is a secret (.env.local).
       password: ${REDIS_PASSWORD:}
+  kafka:
+    producer:
+      properties:
+        # Market data is sent from the stream's thread: if Kafka is down, give up after 2 s instead of
+        # blocking it for a minute (the default); a missed minute bar is filled by the backfill (P3-T07).
+        max.block.ms: 2000
+        linger.ms: 5
   # Own schema and login role `market` (design.md 6.1; created by deploy/compose/postgres/init).
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:crypto}

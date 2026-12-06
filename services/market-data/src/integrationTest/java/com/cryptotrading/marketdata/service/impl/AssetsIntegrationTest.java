@@ -62,6 +62,9 @@ import org.testcontainers.utility.DockerImageName;
             "alpaca.data-url=http://localhost:1",
             "market-data.subscriptions=BTC/USD,ETH/USD,SOL/USD,LTC/USD,DOGE/USD",
             "market-data.assets.sync-at-startup=false",
+            // Not leader: the market data stream (P3-T05) stays closed; Kafka is not used here.
+            "crypto-trading.leader.enabled=false",
+            "apicurio.registry.url=http://localhost:1/apis/registry/v3",
             "spring.flyway.create-schemas=true"
         })
 @TestPropertySource(locations = "classpath:no-nacos.properties")

@@ -1,0 +1,22 @@
+package com.cryptotrading.events;
+
+/** Kafka topics (design.md 6.2), created by scripts/kafka-topics.sh. Dead letter topics: {@code <topic>.DLT}. */
+public final class Topics {
+
+    /** {@code MarketTrade}, key = symbol. */
+    public static final String MD_TRADES = "md.trades";
+
+    /** {@code MarketQuote}, key = symbol. */
+    public static final String MD_QUOTES = "md.quotes";
+
+    /** {@code OrderBookSnapshot}, key = symbol. */
+    public static final String MD_ORDERBOOK = "md.orderbook";
+
+    /** {@code Bar} with timeframe M1, key = symbol. */
+    public static final String MD_BARS_1M = "md.bars.1m";
+
+    /** {@code Bar} with timeframes M5 / M15 / H1, key = symbol. */
+    public static final String MD_BARS_AGG = "md.bars.agg";
+
+    private Topics() {}
+}

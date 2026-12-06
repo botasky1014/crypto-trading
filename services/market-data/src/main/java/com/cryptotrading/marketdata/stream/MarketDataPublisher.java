@@ -1,0 +1,98 @@
+package com.cryptotrading.marketdata.stream;
+
+import com.cryptotrading.alpaca.model.stream.MinuteBar;
+import com.cryptotrading.alpaca.model.stream.QuoteTick;
+import com.cryptotrading.alpaca.model.stream.TradeTick;
+import com.cryptotrading.alpaca.stream.MarketDataListener;
+import com.cryptotrading.common.kafka.EventHeaders;
+import com.cryptotrading.common.leader.LeaderState;
+import com.cryptotrading.events.Topics;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
+import java.util.OptionalLong;
+import java.util.function.Supplier;
+import org.apache.avro.specific.SpecificRecord;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.stereotype.Component;
+
+/**
+ * Publishes the Leader's market data (design.md 5.2.1): trades to {@code md.trades}, quotes to {@code md.quotes},
+ * minute bars to {@code md.bars.1m}, key = symbol, header {@code x-leader-epoch}; the last trade price goes to
+ * Redis. Runs on the stream's thread: sending is asynchronous, failures are counted and logged, not retried
+ * (market data is superseded within seconds; missing minute bars are backfilled, P3-T07).
+ *
+ * <p>Order books are handled by the order book module (P3-T06).
+ */
+@Component
+public class MarketDataPublisher implements MarketDataListener {
+
+    private static final Logger log = LoggerFactory.getLogger(MarketDataPublisher.class);
+
+    private final KafkaTemplate<String, Object> kafka;
+    private final LeaderState leader;
+    private final LastPriceWriter lastPrices;
+    private final MarketEventMapper mapper;
+    private final MeterRegistry meters;
+
+    public MarketDataPublisher(
+            KafkaTemplate<String, Object> kafka,
+            LeaderState leader,
+            LastPriceWriter lastPrices,
+            MeterRegistry meters,
+            ObjectProvider<Clock> clock) {
+        this.kafka = kafka;
+        this.leader = leader;
+        this.lastPrices = lastPrices;
+        this.meters = meters;
+        this.mapper = new MarketEventMapper(clock.getIfAvailable(Clock::systemUTC));
+    }
+
+    @Override
+    public void onTrade(TradeTick trade) {
+        if (publish(Topics.MD_TRADES, "trade", trade.symbol(), () -> mapper.trade(trade))) {
+            lastPrices.record(trade.symbol(), trade.price(), trade.time());
+        }
+    }
+
+    @Override
+    public void onQuote(QuoteTick quote) {
+        publish(Topics.MD_QUOTES, "quote", quote.symbol(), () -> mapper.quote(quote));
+    }
+
+    @Override
+    public void onBar(MinuteBar bar) {
+        publish(Topics.MD_BARS_1M, "bar", bar.symbol(), () -> mapper.minuteBar(bar));
+    }
+
+    /** Sends the event if this instance is leader; returns whether it did. */
+    private boolean publish(String topic, String type, String symbol, Supplier<SpecificRecord> event) {
+        OptionalLong epoch = leader.epoch();
+        if (epoch.isEmpty()) {
+            // The term ended while the stream was still delivering: a former leader must not send.
+            return false;
+        }
+        meters.counter("md.messages", "type", type, "symbol", symbol).increment();
+        ProducerRecord<String, Object> record = new ProducerRecord<>(topic, symbol, event.get());
+        EventHeaders.setLeaderEpoch(record.headers(), epoch.getAsLong());
+        try {
+            var _ = kafka.send(record).whenComplete((result, error) -> {
+                if (error != null) {
+                    failed(topic, symbol, error);
+                }
+            });
+        } catch (RuntimeException e) {
+            // Serialization or a full buffer (max.block.ms) fail synchronously.
+            failed(topic, symbol, e);
+        }
+        return true;
+    }
+
+    private void failed(String topic, String symbol, Throwable error) {
+        meters.counter("md.publish.failed", "topic", topic).increment();
+        log.warn("Could not publish {} of {}: {}", topic, symbol, error.toString());
+    }
+}

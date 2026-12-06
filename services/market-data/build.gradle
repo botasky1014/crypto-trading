@@ -1,6 +1,7 @@
 // market-data service (design.md 3.3, 5.2). P3-T03: tradable assets and their precision rules
-// (asset_meta, synced from Alpaca, two-level cache). Market data stream, order book, bars and browser
-// push follow in P3-T05 to P3-T08.
+// (asset_meta, synced from Alpaca, two-level cache). P3-T05: the Leader holds Alpaca's market data stream
+// and publishes trades, quotes and minute bars to Kafka and the last price to Redis. Order book, bars and
+// browser push follow in P3-T06 to P3-T08.
 plugins {
     id 'crypto-trading.spring-service'
 }
@@ -10,6 +11,8 @@ dependencies {
     implementation project(':libs:common-mybatis')
     implementation project(':libs:common-observability')
     implementation project(':libs:alpaca-spring-boot-starter')
+    implementation project(':libs:common-kafka')
+    implementation project(':libs:common-leader')
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-flyway'
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
@@ -28,6 +31,7 @@ dependencies {
     runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'io.micrometer:micrometer-core'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
 

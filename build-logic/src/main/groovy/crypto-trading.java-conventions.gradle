@@ -53,6 +53,9 @@ tasks.withType(JavaCompile).configureEach {
         // NullAway: every type in com.cryptotrading is non-null unless annotated with JSpecify @Nullable.
         check('NullAway', CheckSeverity.ERROR)
         option('NullAway:AnnotatedPackages', 'com.cryptotrading')
+        // Avro classes generated from libs/events-schema carry no nullness annotations: treat them as
+        // unannotated, so their nullable fields (union with null) can be set to null.
+        option('NullAway:UnannotatedSubPackages', 'com.cryptotrading.events')
         option('NullAway:JSpecifyMode', 'true')
     }
 }
