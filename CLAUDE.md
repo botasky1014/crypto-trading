@@ -45,7 +45,7 @@
 | 自动格式化 | `./gradlew spotlessApply` |
 | 覆盖率报告 | `./gradlew test integrationTest jacocoTestReport`（`build/reports/jacoco/`） |
 | 集成测试 | `./gradlew integrationTest` |
-| 启动服务 | `./gradlew :services:<name>:bootRun` |
+| 启动服务 | `./gradlew :services:<name>:bootRun`（market-data 默认连 alpaca-mock，`ALPACA_TARGET=paper` 才连模拟盘） |
 | 前端开发 | `pnpm -C web dev` |
 | 生成前端 API 类型 | `pnpm -C web gen:api`（需要 gateway 和服务在运行） |
 | Alpaca 命令行（P2-T08） | `scripts/alpaca-probe.sh [--target=mock\|paper] [命令]`（不带命令进入交互模式，需要终端；见 `docs/alpaca-mock/alpaca-probe.md`） |
@@ -64,6 +64,8 @@
   - 服务依赖 `libs:common-kafka` 即可（零配置）：键 String、值 Avro（Apicurio）、`acks=all` + 幂等生产者、消费组默认 `spring.application.name`、`auto-offset-reset=earliest`；监听器失败重试 3 次（`crypto-trading.kafka.retry.*`）后进 `<topic>.DLT`，反序列化失败直接进 DLT。地址来自 Nacos `common.yaml`（`spring.kafka.bootstrap-servers`、`apicurio.registry.url`）。消息头用 `EventHeaders`（`x-leader-epoch`、`x-backfill`、`traceparent`），不要手写。
   - 幂等消费：在 `service.impl` 的 `@Transactional` 方法开头调 `ConsumedEvents.markConsumed(consumer, eventId)`，返回 false 就跳过；表结构复制 `libs/common-mybatis/src/main/resources/db/fragments/consumed_event.sql` 到自己的 Flyway 脚本。
   - 集成测试用 Testcontainers 的 `apache/kafka:4.4.0` 和 `apicurio/apicurio-registry:3.3.6`（内存存储），写法见 `libs/common-kafka` 的 `KafkaConventionsIntegrationTest`；测试前像脚本一样注册 `.avsc`。Apicurio 3 违反兼容性规则返回 400（不是 409）。
+- market-data（8082，P3-T03 起）：导入 `nacos:common.yaml`、`nacos:market-data.yaml`、`vault://secret/crypto-trading/alpaca`（AppRole `market-data`）。连哪个 Alpaca 由 profile 决定：`spring.profiles.active: ${ALPACA_TARGET:mock}`，`application-mock.yml` 指向 alpaca-mock，`paper` 用 starter 默认地址；以后需要 Alpaca 的服务照此写，默认永远是 mock。资产精度用 `AssetService.find(symbol)`（Caffeine → Redis `md:asset:{symbol}` → `asset_meta`），变更后通过 `md:assets:invalidate` 广播失效，不要直接读表。默认交易对在 Nacos `market-data.subscriptions`。
+- 定时任务：放在 `job/`，用 ShedLock（7.11.0，表 `shedlock` 由服务的 Flyway 建，`JdbcTemplateLockProvider` + `usingDbTime()`），通过 `LockingTaskExecutor.executeWithLock` 加锁执行，写法见 market-data 的 `AssetSyncJob`。调用 Alpaca 的后台任务申请 `BACKGROUND` 令牌。测试里释放锁用 `UPDATE shedlock SET lock_until = locked_at`，不要删行（提供者会以为行还在，之后永远拿不到锁）。
 - alpaca-mock（`tools/alpaca-mock`，`scripts/dev.sh up mock` 会先用 Jib 构建镜像）：REST 8099、两个流 8098，路径与 Alpaca 相同，说明见 `docs/alpaca-mock/README.md`。集成测试之间调 `POST /admin/reset`；用 `POST /admin/orderbooks` 设置订单簿来制造成交（新订单吃对手盘、挂单在价格穿越时按限价成交）；故障注入用 `/admin/faults`（`rate429`、`delay_ms`、`drop_rate`、`duplicate_rate`、`reorder_rate`，比例取 1 时结果确定）和 `/admin/faults/disconnect`。默认不检查 API Key。
 - alpaca-probe（`tools/alpaca-probe`，Spring Shell 4）：默认 `--target=mock`；`--target=paper` 连真实模拟盘，只有任务明确要求时才用；Key 从 Vault 读取（AppRole `probe`，需要 `core`），`probe` 和服务一样在 `vault-init.sh` 的 `APPROLES` 里。下单前必须输入 `yes`，没有跳过选项。新命令写在 `controller/ProbeCommands`，经 `service/ProbeService` 调用 starter。
 - Nacos 账号：服务一律用 `svc-dev`（配置只读、注册读写，密码 `NACOS_SERVICE_PASSWORD`）；只有 account 写配置时用 `config-admin`；管理员 `nacos` 不给服务用。账号由 `scripts/dev.sh up core` 创建。

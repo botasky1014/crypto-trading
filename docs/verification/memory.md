@@ -158,3 +158,15 @@ hello 的 JVM：堆已用 81 MiB、已提交 249 MiB（SerialGC 的初始堆按�
 - Kafka 和 Apicurio 都低于估算。Kafka 的堆一启动就固定为 512 MiB（`-Xms512m`），没有消息时 anon 主要是已提交的堆，后续有流量时再看非堆和页缓存。
 - **Kafka UI 不在 design.md 10.1 的预算表里**，实测约 0.33 GB，比 Apicurio 还大（Spring Boot + WebFlux，堆 192 MiB 已固定提交）。design.md Q10 已写明内存不够时先关闭它。**用户决定（2026-12-06）：** 在 design.md 10.1 加一行 Kafka UI，估算 0.35 GB，合计从约 8 GB 改为约 8.3 GB；Kafka、Apicurio 两行填入 P3 实测值。
 - Apicurio 镜像默认用 ParallelGC、最大堆为容器上限的 80%，用 `GC_CONTAINER_OPTIONS=-XX:+UseSerialGC` 和 `JAVA_OPTS_APPEND=-Xms256m -Xmx256m` 覆盖（直接在 `JAVA_OPTS_APPEND` 里加 `-XX:+UseSerialGC` 会和镜像的 ParallelGC 冲突，JVM 拒绝启动）。
+
+## P3-T03：market-data（2026-12-06）
+
+`scripts/dev.sh up core mock obs`，market-data 用 `bootRun` 在宿主机运行（`-Xmx256m -XX:+UseSerialGC`，虚拟线程），连 PostgreSQL、Redis、Nacos、Vault 和 alpaca-mock，启动时完成一次资产同步。发 300 次请求（未登录，401）后读取。
+
+| 组件 | 读数 | design.md 10.1 估算 | 差异 |
+| --- | --- | --- | --- |
+| market-data（宿主机进程） | RSS 180 MiB（堆已用 90 MiB / 已提交 247 MiB，非堆 131 MiB，线程 126 个） | 每个服务约 0.4 GB | −55% |
+
+- 非堆比 account（108 MiB）多约 20 MiB：多了 Spring Cloud Vault、Lettuce（Redis）、Caffeine、ShedLock 和 Alpaca starter（Resilience4j、两个 WebSocket 客户端的类）。
+- macOS 上 RSS 低于"堆已用 + 非堆"，因为部分已提交但不常用的页被系统压缩了；和前几次读数的口径相同。
+- 行情流、订单簿和推送（P3-T05 到 P3-T08）加入后复测。不需要调整 design.md 10.1。

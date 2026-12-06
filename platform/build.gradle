@@ -21,6 +21,7 @@ dependencies {
     api platform(libs.mybatis.plus.bom)
     api platform(libs.springdoc.openapi.bom)
     api platform(libs.spring.shell.dependencies)
+    api platform(libs.shedlock.bom)
 
     // Libraries that no imported BOM manages.
     constraints {

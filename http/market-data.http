@@ -1,0 +1,13 @@
+# market-data service: directly on port 8082 and through the gateway (P3-T03).
+# Select the environment `dev` (http-client.env.json); the first request opens the Keycloak login
+# (public client `web`, authorization code + PKCE). Passwords are in .env.local, never in this directory.
+
+### Default trading pairs and their precision rules (direct).
+GET {{marketDataUrl}}/api/assets
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json
+
+### The same through the gateway (route /api/assets/**, rate limited per user).
+GET {{gatewayUrl}}/api/assets
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json

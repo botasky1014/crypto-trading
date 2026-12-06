@@ -283,3 +283,15 @@ class XxxMapperTest {
 **kafbat Kafka UI 1.5.1**：即使 ccompat 里有 `<topic>-value`，值的反序列化器默认仍选 String，Avro 显示为乱码。Compose 设 `KAFKA_CLUSTERS_0_DEFAULTVALUESERDE=SchemaRegistry` 后默认解码；键仍是 String。实测 `md.trades` 的消息解码为 JSON，`price` 显示 `98765.123456789012345678`，`x-leader-epoch` 消息头可见。
 
 **MyBatis：库里的 Mapper**：`consumed_event` 的 Mapper 不能用 `@MapperScan` 或 `MapperFactoryBean` 注册，否则 MyBatis-Plus 的自动扫描（`@ConditionalOnMissingBean(MapperFactoryBean / MapperScannerConfigurer)`）会关闭，服务自己的 `@Mapper` 都扫不到。`ConsumedEventStore` 在构造时直接 `Configuration.addMapper(...)`，再从 `SqlSessionTemplate` 取 Mapper，照样加入 Spring 事务。包私有的 Mapper 接口可以正常代理。
+
+## P3-T03：ShedLock 7.11.0、Redis Testcontainers（2026-12-06）
+
+**ShedLock 7.11.0**（`shedlock-spring`、`shedlock-provider-jdbc-template`，BOM 导入 `platform/`）
+- 最新的 7.12.0 基于 Spring Framework 7.1 / Boot 4.2 构建；7.11.0 是最后一个基于 Spring 7.0（7.0.10，Boot 4.1.2）的版本，和 springdoc 一样先用它，P10 升级时再换。在 Boot 4.1.3 上可用。
+- `JdbcTemplateLockProvider` 设 `usingDbTime()`：锁的时间用 PostgreSQL 的时钟，不受各实例时钟偏差影响。表 `shedlock` 由服务的 Flyway 创建。
+- market-data 没有用 `@SchedulerLock` 注解，而是 `LockingTaskExecutor.executeWithLock(...)`：同一个锁既用于定时任务，也用于启动时的那次同步（注解靠 AOP 代理，类内部调用不生效）。`TaskResult.wasExecuted()` 区分"执行了"和"被别的实例占着"。
+- **坑：不要删除 `shedlock` 表的行。** JDBC 提供者在内存里记住"这个锁的行已经插入"，之后只做 `UPDATE`；行被删除后 `UPDATE` 一行也匹配不到，锁永远拿不到（直到进程重启）。测试里要释放锁就 `UPDATE shedlock SET lock_until = locked_at`。
+
+**Redis 测试容器**：`com.redis:testcontainers-redis`（Boot BOM 管理）的 `RedisContainer` 支持 `@ServiceConnection`，镜像用 Compose 的 `redis:8.8.4-alpine`。starter 的 Alpaca 令牌桶（Redis）在集成测试里用的是真实实现。
+
+**Spring Data Redis**：`MessageListener.onMessage` 的 `pattern` 参数带 JSpecify `@Nullable`，实现类要照样标注，否则 NullAway 报错。

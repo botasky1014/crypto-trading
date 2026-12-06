@@ -95,9 +95,17 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/api/assets | jq
 预期：返回 5 个交易对及精度规则（值与 P2-T09 记录一致）。
 
 **Checklist：**
-- [ ] 两级缓存与失效广播有测试
-- [ ] 同步任务只在一个实例执行（ShedLock）
-- [ ] 路由经网关可访问
+- [x] 两级缓存与失效广播有测试
+- [x] 同步任务只在一个实例执行（ShedLock）
+- [x] 路由经网关可访问
+
+**完成记录（2026-12-06）：**
+- 连哪个 Alpaca 由 profile 决定：`ALPACA_TARGET` 默认 `mock`（`application-mock.yml` 指向 alpaca-mock），`ALPACA_TARGET=paper` 才用 starter 默认的模拟盘地址（P3-T12）。和 alpaca-probe 的 `--target` 一致。Key 始终从 Vault 读（AppRole `market-data`）。
+- `asset_meta` 只保存 USD 交易对（用户账户只有 USD）；Alpaca 不再列出、或不可交易的交易对置为 `INACTIVE`。最小下单金额 Alpaca 的资产接口里没有，取 Nacos `market-data.assets.min-order-notional`（10 USD，P2-T09 实测）。
+- 两级缓存：Caffeine（10 分钟）→ Redis `md:asset:{symbol}`（JSON，1 小时）→ 数据库；变更提交后删除 Redis 键并在 `md:assets:invalidate` 广播，各实例清除本地缓存；Redis 不可用时直接读数据库。两个新 Redis 键已写入 design.md 6.3。
+- 同步任务 `job/AssetSyncJob`：启动后在后台同步一次（失败按 2、4、8… 秒重试 5 次），之后每天 00:05 UTC；每次都要拿 ShedLock 锁 `asset-sync`，拿不到就跳过，运行后其他实例 1 分钟内也跳过。调用 Alpaca 前申请 `BACKGROUND` 令牌。
+- 验证：连 alpaca-mock 启动后同步 5 个交易对，经网关 `GET /api/assets`（alice 的令牌）返回 200 和 5 个交易对，精度与 P2-T09 一致（如 BTC/USD 最小下单量 0.000022899、步长 1e-9、最小金额 10），带网关的 `X-RateLimit-*` 头；Redis 中出现 5 个 `md:asset:*`（TTL 3600 秒）。
+- 其他产出：`.run/market-data.run.xml`、`http/market-data.http`、Nacos `market-data.yaml`（`subscriptions` 默认 5 个交易对）、gateway 路由 `/api/assets/**`、`/api/market/**` 和文档路由、Prometheus 目标 8082。
 
 ---
 

@@ -28,12 +28,26 @@ spring:
                 - Path=/api-docs/account
               filters:
                 - SetPath=/v3/api-docs
+            - id: market-data
+              uri: lb://market-data
+              predicates:
+                - Path=/api/assets/**,/api/market/**
+              filters:
+                - RequestRateLimiter
+            - id: market-data-api-docs
+              uri: lb://market-data
+              predicates:
+                - Path=/api-docs/market-data
+              filters:
+                - SetPath=/v3/api-docs
 
 springdoc:
   swagger-ui:
     urls:
       - name: account
         url: /api-docs/account
+      - name: market-data
+        url: /api-docs/market-data
 
 gateway:
   # Per user (JWT sub), across all routes: design.md 6.3 gw:rl:{userId}.

@@ -1,0 +1,69 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: market-data
+  threads:
+    virtual:
+      enabled: true
+  # Which Alpaca the service talks to: `mock` (default, alpaca-mock of `scripts/dev.sh up mock`) or
+  # `paper` (the real paper account; only when a task says so, and only one environment at a time).
+  # Start with ALPACA_TARGET=paper to switch (application-<target>.yml).
+  profiles:
+    active: ${ALPACA_TARGET:mock}
+  config:
+    # Required imports: startup fails if Nacos, a config or the Vault secret is missing.
+    # common.yaml: middleware addresses; market-data.yaml: subscriptions and asset settings.
+    # No "?prefix=" on the Vault import (broken in Spring Cloud Vault 5.0.4): the Alpaca starter maps
+    # its fields key-id / secret-key to alpaca.key-id / alpaca.secret-key.
+    import:
+      - nacos:common.yaml
+      - nacos:market-data.yaml
+      - vault://secret/crypto-trading/alpaca
+  cloud:
+    nacos:
+      # Namespace `dev`, account svc-dev (read config, register); see services/account.
+      config:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: dev
+        username: ${NACOS_USERNAME:svc-dev}
+        password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
+        file-extension: yaml
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: dev
+        username: ${NACOS_USERNAME:svc-dev}
+        password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
+    vault:
+      # AppRole `market-data` (scripts/vault-init.sh): read-only access to the Alpaca key.
+      uri: ${VAULT_ADDR:http://127.0.0.1:8200}
+      authentication: APPROLE
+      app-role:
+        role-id: ${VAULT_ROLE_ID_MARKET:}
+        secret-id: ${VAULT_SECRET_ID_MARKET:}
+      # Stop at once with Vault's own error (unreachable, wrong AppRole) instead of an empty key.
+      fail-fast: true
+  data:
+    redis:
+      # Host and port come from common.yaml; the password is a secret (.env.local).
+      password: ${REDIS_PASSWORD:}
+  # Own schema and login role `market` (design.md 6.1; created by deploy/compose/postgres/init).
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:crypto}
+    username: ${DB_USERNAME:market}
+    password: ${DB_PASSWORD_MARKET:}
+    hikari:
+      schema: market
+      maximum-pool-size: 10
+  flyway:
+    schemas: market
+    default-schema: market
+    create-schemas: false
+
+springdoc:
+  api-docs:
+    # Aggregated by the gateway for Swagger UI; anonymous by design (design.md 8.2).
+    enabled: true
+    path: /v3/api-docs
+  paths-to-match: /api/**

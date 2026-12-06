@@ -53,6 +53,10 @@ apicurio-registry = "3.3.6"
 # the last release, the project is no longer developed). Generates Java classes from libs/events-schema/*.avsc.
 # Works on Gradle 9.9 (docs/verification/compatibility.md P3-T02); its avro-compiler is raised to `avro`.
 gradle-avro-plugin = "1.9.1"
+# Source: https://repo1.maven.org/maven2/net/javacrumbs/shedlock/shedlock-bom/ (checked 2026-12-06). 7.11.0 is the latest
+# release built against Spring Framework 7.0 / Boot 4.1 (shedlock-parent: spring.version 7.0.10, Boot 4.1.2); 7.12.0
+# is built against Spring 7.1 / Boot 4.2, so it waits for the P10 upgrade. Scheduled jobs run on one instance only.
+shedlock = "7.11.0"
 
 # ---- Code quality (P0-T08); checked 2026-11-24 ----
 # Source: https://plugins.gradle.org/plugin/com.diffplug.spotless
@@ -81,6 +85,7 @@ spring-cloud-alibaba-dependencies = { module = "com.alibaba.cloud:spring-cloud-a
 mybatis-plus-bom = { module = "com.baomidou:mybatis-plus-bom", version.ref = "mybatis-plus" }
 springdoc-openapi-bom = { module = "org.springdoc:springdoc-openapi-bom", version.ref = "springdoc" }
 spring-shell-dependencies = { module = "org.springframework.shell:spring-shell-dependencies", version.ref = "spring-shell" }
+shedlock-bom = { module = "net.javacrumbs.shedlock:shedlock-bom", version.ref = "shedlock" }
 
 # Libraries without a BOM; versions are constrained in platform/
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }

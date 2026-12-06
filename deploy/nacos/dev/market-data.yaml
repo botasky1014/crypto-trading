@@ -1,0 +1,19 @@
+# Initial config of the market-data service (design.md 5.10). Published to namespace `dev`, group
+# DEFAULT_GROUP by `scripts/dev.sh up core` only when it does not exist yet; later edits are made in
+# Nacos and are never overwritten by this file. Refreshed without a restart, except assets.sync-cron
+# (read at startup); a new min-order-notional is stored at the next sync.
+market-data:
+  # Default trading pairs (design.md 2.1): GET /api/assets returns these; the market data stream
+  # subscribes to them from P3-T05.
+  subscriptions:
+    - BTC/USD
+    - ETH/USD
+    - SOL/USD
+    - LTC/USD
+    - DOGE/USD
+  assets:
+    # Smallest buy order amount in USD. Alpaca rejects buys below 10 USD but does not publish the
+    # value in its assets API (docs/verification/alpaca-findings.md, P2-T09).
+    min-order-notional: 10
+    # Daily sync from Alpaca (Spring cron, UTC), besides the sync at startup.
+    sync-cron: "0 5 0 * * *"
