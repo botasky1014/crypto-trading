@@ -142,7 +142,9 @@ class ReplayEndToEndTest {
         // Three seconds into the recording the ask drops through the limit.
         await().atMost(Duration.ofSeconds(10))
                 .until(() -> updates.stream().anyMatch(u -> u.event() == TradeUpdateEvent.FILL));
-        assertThat(updates).extracting(TradeUpdate::event).containsExactly(TradeUpdateEvent.NEW, TradeUpdateEvent.FILL);
+        assertThat(updates)
+                .extracting(TradeUpdate::event)
+                .containsExactly(TradeUpdateEvent.PENDING_NEW, TradeUpdateEvent.NEW, TradeUpdateEvent.FILL);
         assertThat(updates.getLast().price()).isEqualByComparingTo("96000");
 
         // The book left by the first run (sent on subscribing), the replayed snapshot, then the update.

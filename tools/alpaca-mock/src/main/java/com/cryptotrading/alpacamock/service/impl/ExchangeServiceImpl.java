@@ -71,6 +71,7 @@ public class ExchangeServiceImpl implements ExchangeService {
     private static final Logger log = LoggerFactory.getLogger(ExchangeServiceImpl.class);
 
     private static final BigDecimal BPS = new BigDecimal("10000");
+    private static final BigDecimal MIN_BUY_COST = BigDecimal.TEN;
     private static final int MAX_CLIENT_ORDER_ID_LENGTH = 128;
     private static final int MAX_BARS_PER_SYMBOL = 20_000;
     private static final int DEFAULT_BARS_LIMIT = 1000;
@@ -196,6 +197,7 @@ public class ExchangeServiceImpl implements ExchangeService {
         BigDecimal limitPrice = body.limitPrice();
         validate(asset, type, qty, notional, limitPrice, body.stopPrice());
         String clientOrderId = clientOrderId(body.clientOrderId());
+        rejectWashTrade(symbol, side, limitPrice);
 
         Instant now = clock.instant();
         MockOrder order = new MockOrder(
@@ -216,6 +218,8 @@ public class ExchangeServiceImpl implements ExchangeService {
         ordersByClientId.put(clientOrderId, order);
         OrderDto accepted = order.toAcceptedDto();
 
+        // The paper account sends pending_new, then new (P2-T09).
+        publish(TradeEvent.PENDING_NEW, order, now, null, null, null);
         order.status = OrderStatus.NEW;
         publish(TradeEvent.NEW, order, now, null, null, null);
         match(order, true);
@@ -742,6 +746,27 @@ public class ExchangeServiceImpl implements ExchangeService {
         }
     }
 
+    /**
+     * Alpaca's wash trade protection (P2-T09): a limit order that would trade against an open order of the same
+     * account on the other side is rejected. Market orders were accepted while an own sell limit was open.
+     */
+    private void rejectWashTrade(String symbol, OrderSide side, @Nullable BigDecimal limitPrice) {
+        if (limitPrice == null) {
+            return;
+        }
+        for (MockOrder open : orders.values()) {
+            BigDecimal openLimit = open.limitPrice;
+            if (!open.isOpen() || !open.symbol.equals(symbol) || open.side == side || openLimit == null) {
+                continue;
+            }
+            boolean crosses =
+                    side == OrderSide.BUY ? limitPrice.compareTo(openLimit) >= 0 : limitPrice.compareTo(openLimit) <= 0;
+            if (crosses) {
+                throw MockApiException.forbidden("potential wash trade detected. use complex orders");
+            }
+        }
+    }
+
     private String clientOrderId(@Nullable String requested) {
         if (requested == null) {
             return UUID.randomUUID().toString();
@@ -772,6 +797,10 @@ public class ExchangeServiceImpl implements ExchangeService {
                 needed = estimateCost(book, qty, order.symbol);
             } else {
                 throw new IllegalStateException("order without qty and notional");
+            }
+            // The paper account rejects buys below 10 USD (P2-T09); a 9.48 USD sell was accepted.
+            if (needed.compareTo(MIN_BUY_COST) < 0) {
+                throw MockApiException.forbidden("cost basis must be >= minimal amount of order 10");
             }
             BigDecimal available = availableCash();
             if (needed.compareTo(available) > 0) {
@@ -867,7 +896,8 @@ public class ExchangeServiceImpl implements ExchangeService {
                 at,
                 null,
                 done ? "fill" : "partial_fill",
-                normalize(order.symbol),
+                // FILL activities name the pair with the slash (P2-T09); CFEE ones without (documented example).
+                order.symbol,
                 order.side.value(),
                 Decimals.str(qty),
                 Decimals.str(price),

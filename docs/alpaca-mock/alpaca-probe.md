@@ -26,6 +26,7 @@ echo yes | scripts/alpaca-probe.sh --target=mock order-limit BTC/USD buy 0.001 5
 | --- | --- |
 | `target` | 显示当前目标、地址和 Key ID 的前 4 位（不发请求，可以用来确认 Key 已从 Vault 读到） |
 | `account` | 账户：现金、权益、购买力、状态 |
+| `rate-limit` | 交易 API、行情 API 各发一次只读请求，打印限流响应头（`x-ratelimit-limit` / `remaining` / `reset`） |
 | `assets [交易对…]` | 交易规则：最小下单量、最小变动单位、价格最小变动单位、是否可交易。不写交易对时列出全部加密货币交易对 |
 | `quote <交易对>` | 最新买一 / 卖一 |
 | `book <交易对> [--depth N]` | 最新订单簿，每边显示 N 档（默认 5） |

@@ -139,3 +139,5 @@ hello 的 JVM：堆已用 81 MiB、已提交 249 MiB（SerialGC 的初始堆按�
 
 - 占用主要是 JVM 非堆（Spring Boot、Tomcat、WebSocket 的类和线程栈），堆只用了几十 MiB。回放文件加入后，订单簿和 K 线（每个交易对最多保留 20,000 根）会再占一些堆，P2-T09 放入默认回放文件后复查。
 - 不需要调整 design.md 10.1。
+
+- P2-T09 放入默认回放文件（1.8 MB，10 分钟）后复查：回放运行中 `docker stats` 160 MiB，anon 163 MiB，仍在 256 MiB 上限内。

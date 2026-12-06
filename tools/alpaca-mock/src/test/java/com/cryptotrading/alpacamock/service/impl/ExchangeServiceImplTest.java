@@ -40,7 +40,16 @@ class ExchangeServiceImplTest {
     @BeforeEach
     void setUp() {
         updates = new RecordingTradeUpdates();
-        exchange = new ExchangeServiceImpl(new MockProperties(), updates, Clock.systemUTC());
+        // Coarse trading rules (the real ones are 1e-9 increments), so the increment checks have something to do.
+        MockProperties properties = new MockProperties();
+        properties.setAssets(List.of(
+                new MockProperties.AssetSettings(
+                        "BTC/USD", "276e2673-764b-4ab6-a611-caf665ca6340", "0.0001", "0.0001", "1"),
+                new MockProperties.AssetSettings(
+                        "ETH/USD", "a1733398-6acc-4e92-af24-0d0667f78713", "0.001", "0.000000001", "0.1"),
+                new MockProperties.AssetSettings(
+                        "SOL/USD", "9226ef75-ba41-4a4b-a1b4-96e1a1b818f0", "0.01", "0.000000001", "0.01")));
+        exchange = new ExchangeServiceImpl(properties, updates, Clock.systemUTC());
     }
 
     // ---- account ----
@@ -68,18 +77,18 @@ class ExchangeServiceImplTest {
         assertThat(accepted.status()).isEqualTo(OrderStatus.PENDING_NEW);
         assertThat(accepted.filledQty()).isEqualTo("0");
         assertThat(exchange.order(accepted.id()).status()).isEqualTo(OrderStatus.NEW);
-        assertThat(updates.eventNames()).containsExactly("new");
+        assertThat(updates.eventNames()).containsExactly("pending_new", "new");
         assertThat(exchange.account().buyingPower()).isEqualTo("80800");
 
         // The market drops through the limit: the resting order is the maker and trades at 96000.
         book(BTC, levels("95800", "1"), levels("95900", "0.05", "95950", "1"));
 
-        assertThat(updates.eventNames()).containsExactly("new", "partial_fill", "fill");
-        TradeUpdateDto partial = updates.events.get(1);
+        assertThat(updates.eventNames()).containsExactly("pending_new", "new", "partial_fill", "fill");
+        TradeUpdateDto partial = updates.events.get(2);
         assertThat(partial.price()).isEqualTo("96000");
         assertThat(partial.qty()).isEqualTo("0.05");
         assertThat(partial.order().status()).isEqualTo(OrderStatus.PARTIALLY_FILLED);
-        TradeUpdateDto fill = updates.events.get(2);
+        TradeUpdateDto fill = updates.events.get(3);
         assertThat(fill.qty()).isEqualTo("0.15");
         // 0.5 + 0.2 bought - 0.0003 fee (maker 0.15%, paid in BTC)
         assertThat(fill.positionQty()).isEqualTo("0.6997");
@@ -102,9 +111,9 @@ class ExchangeServiceImplTest {
         book(BTC, levels("96900", "1"), levels("97000", "0.1", "97100", "0.1", "97200", "1"));
         OrderDto accepted = exchange.placeOrder(limit("buy", "0.3", "97100", "gtc", "c-2"));
 
-        assertThat(updates.eventNames()).containsExactly("new", "partial_fill", "partial_fill");
-        assertThat(updates.events.get(1).price()).isEqualTo("97000");
-        assertThat(updates.events.get(2).price()).isEqualTo("97100");
+        assertThat(updates.eventNames()).containsExactly("pending_new", "new", "partial_fill", "partial_fill");
+        assertThat(updates.events.get(2).price()).isEqualTo("97000");
+        assertThat(updates.events.get(3).price()).isEqualTo("97100");
         OrderDto partial = exchange.order(accepted.id());
         assertThat(partial.status()).isEqualTo(OrderStatus.PARTIALLY_FILLED);
         assertThat(partial.filledQty()).isEqualTo("0.2");
@@ -113,8 +122,8 @@ class ExchangeServiceImplTest {
 
         book(BTC, levels("96900", "1"), levels("97050", "1"));
 
-        assertThat(updates.eventNames()).containsExactly("new", "partial_fill", "partial_fill", "fill");
-        assertThat(updates.events.get(3).price()).isEqualTo("97100");
+        assertThat(updates.eventNames()).containsExactly("pending_new", "new", "partial_fill", "partial_fill", "fill");
+        assertThat(updates.events.get(4).price()).isEqualTo("97100");
         assertThat(exchange.order(accepted.id()).status()).isEqualTo(OrderStatus.FILLED);
         assertThat(exchange.orders("open", 50, false, null)).isEmpty();
         assertThat(exchange.orders("closed", 50, false, null)).hasSize(1);
@@ -139,7 +148,7 @@ class ExchangeServiceImplTest {
         book(BTC, levels("96900", "1"), levels("97000", "0.1"));
         OrderDto accepted = exchange.placeOrder(market("buy", "0.3", null, "ioc", "c-5"));
 
-        assertThat(updates.eventNames()).containsExactly("new", "partial_fill", "canceled");
+        assertThat(updates.eventNames()).containsExactly("pending_new", "new", "partial_fill", "canceled");
         OrderDto order = exchange.order(accepted.id());
         assertThat(order.status()).isEqualTo(OrderStatus.CANCELED);
         assertThat(order.filledQty()).isEqualTo("0.1");
@@ -155,9 +164,9 @@ class ExchangeServiceImplTest {
 
         book(BTC, levels("96900", "1"), levels("97300", "1"));
 
-        assertThat(updates.eventNames()).containsExactly("new", "partial_fill", "fill");
+        assertThat(updates.eventNames()).containsExactly("pending_new", "new", "partial_fill", "fill");
         // A market order is always the taker: the second fill is at the new ask.
-        assertThat(updates.events.get(2).price()).isEqualTo("97300");
+        assertThat(updates.events.get(3).price()).isEqualTo("97300");
     }
 
     @Test
@@ -167,7 +176,7 @@ class ExchangeServiceImplTest {
 
         assertThat(accepted.qty()).isNull();
         assertThat(accepted.notional()).isEqualTo("1000");
-        assertThat(updates.eventNames()).containsExactly("new", "fill");
+        assertThat(updates.eventNames()).containsExactly("pending_new", "new", "fill");
         OrderDto order = exchange.order(accepted.id());
         // floor(1000 / 97000) to 0.0001 BTC
         assertThat(order.filledQty()).isEqualTo("0.0103");
@@ -202,6 +211,35 @@ class ExchangeServiceImplTest {
     }
 
     @Test
+    void limitOrdersThatCrossAnOwnOpenOrderAreRejectedAsWashTrades() {
+        book(BTC, levels("96900", "1"), levels("97000", "1"));
+        exchange.placeOrder(limit("sell", "0.0002", "99000", "gtc", "w-sell"));
+
+        assertThatThrownBy(() -> exchange.placeOrder(limit("buy", "0.0002", "99000", "gtc", "w-buy")))
+                .isInstanceOfSatisfying(MockApiException.class, e -> {
+                    assertThat(e.status()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(e.getMessage()).isEqualTo("potential wash trade detected. use complex orders");
+                });
+        // Below the own sell (and below the market, so it rests): fine. A market buy is accepted too (P2-T09).
+        exchange.placeOrder(limit("buy", "0.0002", "96000", "gtc", "w-below"));
+        exchange.placeOrder(market("buy", null, "100", "gtc", "w-market"));
+        assertThat(exchange.orderByClientOrderId("w-market").status()).isEqualTo(OrderStatus.FILLED);
+        // The other way round: a sell at or under an own open buy.
+        assertThatThrownBy(() -> exchange.placeOrder(limit("sell", "0.0002", "96000", "gtc", "w-sell2")))
+                .isInstanceOf(MockApiException.class);
+    }
+
+    @Test
+    void buysBelowTenDollarsAreRejected() {
+        assertThatThrownBy(() -> exchange.placeOrder(limit("buy", "0.0001", "90000", "gtc", "small")))
+                .isInstanceOfSatisfying(
+                        MockApiException.class,
+                        e -> assertThat(e.getMessage()).isEqualTo("cost basis must be >= minimal amount of order 10"));
+        // The same size as a sell is accepted.
+        exchange.placeOrder(limit("sell", "0.0001", "99000", "gtc", "small-sell"));
+    }
+
+    @Test
     void buyNeedsBuyingPower() {
         assertThatThrownBy(() -> exchange.placeOrder(limit("buy", "2", "97000", "gtc", "b-1")))
                 .isInstanceOfSatisfying(MockApiException.class, e -> {
@@ -220,7 +258,7 @@ class ExchangeServiceImplTest {
 
         exchange.cancelOrder(accepted.id());
 
-        assertThat(updates.eventNames()).containsExactly("new", "canceled");
+        assertThat(updates.eventNames()).containsExactly("pending_new", "new", "canceled");
         assertThat(exchange.order(accepted.id()).status()).isEqualTo(OrderStatus.CANCELED);
         assertThat(exchange.account().buyingPower()).isEqualTo("100000");
         assertThatThrownBy(() -> exchange.cancelOrder(accepted.id()))

@@ -61,6 +61,28 @@ public class ProbeCommands {
         return probe.targetDescription();
     }
 
+    @Command(
+            name = "rate-limit",
+            group = GROUP,
+            description = "Rate limit headers of one trading API and one market data API request (read-only)")
+    public String rateLimit() throws IOException, InterruptedException {
+        StringBuilder out = new StringBuilder();
+        for (boolean marketData : new boolean[] {false, true}) {
+            ProbeService.RateLimitInfo info = probe.rateLimit(marketData);
+            out.append(info.request()).append(" -> HTTP ").append(info.status()).append('\n');
+            if (info.headers().isEmpty()) {
+                out.append("  (no rate limit headers)\n");
+            }
+            info.headers()
+                    .forEach((name, values) -> out.append("  ")
+                            .append(name)
+                            .append(": ")
+                            .append(String.join(", ", values))
+                            .append('\n'));
+        }
+        return out.toString().stripTrailing();
+    }
+
     @Command(name = "account", group = GROUP, description = "Account: cash, equity, buying power")
     public String account() {
         return Formats.account(probe.account());

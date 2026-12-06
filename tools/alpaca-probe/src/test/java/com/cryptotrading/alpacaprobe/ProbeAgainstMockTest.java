@@ -62,7 +62,7 @@ class ProbeAgainstMockTest {
         assertThat(commands.target()).startsWith("mock (trading http://localhost:" + mock.port);
         assertThat(commands.account()).contains("cash                100000").contains("status              ACTIVE");
         assertThat(commands.assets(List.of("BTC/USD", "ETH-USD")))
-                .contains("BTC/USD    active   true      0.0001")
+                .contains("BTC/USD    active   true      0.000022899  0.000000001")
                 .contains("ETH/USD");
         assertThat(commands.assets(null).lines()).hasSize(6);
         assertThat(commands.quote("btc/usd"))
@@ -156,7 +156,9 @@ class ProbeAgainstMockTest {
                 "/admin/orderbooks",
                 "{\"symbol\":\"BTC/USD\",\"bids\":[{\"p\":97001,\"s\":2}],\"asks\":[{\"p\":97002,\"s\":3}]}");
 
-        assertThat(tradeSummary.get()).contains("trade updates: connected").contains("messages: new 1, fill 1");
+        assertThat(tradeSummary.get())
+                .contains("trade updates: connected")
+                .contains("messages: pending_new 1, new 1, fill 1");
         assertThat(trades.text()).contains("update fill probe-").contains("0.01 @ 97010, position 0.509975");
         assertThat(marketSummary.get())
                 .contains("market data: connected")

@@ -15,6 +15,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("mock")
 public class MockProperties {
 
+    private static final String NANO = "0.000000001";
+
     /**
      * Port of the WebSocket streams ({@code /v1beta3/crypto/us}, {@code /stream}), an extra connector next to
      * {@code server.port}. Both ports serve every endpoint; this one is the documented WebSocket port.
@@ -26,12 +28,17 @@ public class MockProperties {
 
     private final Account account = new Account();
 
+    /**
+     * The five default pairs as the paper account listed them on 2026-12-06 (P2-T09, {@code alpaca-probe
+     * assets}): quantity and price increments of 1e-9; the minimum order size is about 1 USD worth and is
+     * changed by Alpaca with the price, so it is a snapshot.
+     */
     private List<AssetSettings> assets = new ArrayList<>(List.of(
-            new AssetSettings("BTC/USD", "276e2673-764b-4ab6-a611-caf665ca6340", "0.0001", "0.0001", "1"),
-            new AssetSettings("ETH/USD", "a1733398-6acc-4e92-af24-0d0667f78713", "0.001", "0.000000001", "0.1"),
-            new AssetSettings("SOL/USD", "b0b6dd9d-8b9b-48a9-ba46-b9d54906e415", "0.01", "0.000000001", "0.01"),
-            new AssetSettings("LTC/USD", "f2d4b6d4-7a1f-4f0e-9f4b-6e4f0a6f3c21", "0.01", "0.000000001", "0.01"),
-            new AssetSettings("DOGE/USD", "4c7f7b5c-1a33-4a57-bf6f-2bb0c1e7f0a4", "1", "0.000000001", "0.00001")));
+            new AssetSettings("BTC/USD", "276e2673-764b-4ab6-a611-caf665ca6340", "0.000022899", NANO, NANO),
+            new AssetSettings("ETH/USD", "a1733398-6acc-4e92-af24-0d0667f78713", "0.000731853", NANO, NANO),
+            new AssetSettings("SOL/USD", "9226ef75-ba41-4a4b-a1b4-96e1a1b818f0", "0.016923337", NANO, NANO),
+            new AssetSettings("LTC/USD", "19c466e7-e8f7-43e0-a8c5-f17ec9f5de8d", "0.030835646", NANO, NANO),
+            new AssetSettings("DOGE/USD", "03e005f7-4bfc-4616-b1b0-225dd64074fa", "22.940515243", NANO, NANO)));
 
     private final Fees fees = new Fees();
 
@@ -97,10 +104,7 @@ public class MockProperties {
         }
     }
 
-    /**
-     * One tradable pair. The trading rules are illustrative until P2-T09 reads the real values of the paper
-     * account ({@code alpaca-probe assets}).
-     */
+    /** One tradable pair and its trading rules. */
     @Getter
     @Setter
     public static class AssetSettings {

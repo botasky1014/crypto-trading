@@ -215,7 +215,7 @@ class XxxMapperTest {
 
 **Jackson 3**
 - `DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES` 默认开启：JSON 里**缺少**的字段，如果对应 record 的基本类型组件（`double`、`long`、`boolean`），也会报 `Cannot map null into type …`。mock 的 `POST /admin/faults` 改用全是包装类型的请求 record。
-- 同样的原因，starter 的 `OrderbookUpdate`（`boolean reset`）遇到不带 `r` 的订单簿增量消息时解码失败，这条消息被丢掉。mock 的回放测试发现了这个问题。已修复：改用 `@JsonCreator` 构造器接收 `Boolean`，缺少时按 false 处理。starter 测试补了一条不带 `r` 的增量。
+- 同样的原因，starter 的 `OrderbookUpdate`（`boolean reset`）遇到不带 `r` 的订单簿增量消息时解码失败，这条消息被丢掉（P2-T09 确认真实行情的增量都不带 `r`）。mock 的回放测试发现了这个问题。已修复：改用 `@JsonCreator` 构造器接收 `Boolean`，缺少时按 false 处理。starter 测试补了一条不带 `r` 的增量。
 - `@JsonValue` 的枚举也按这个值反序列化（`"market-data"` → `StreamName.MARKET_DATA`）。
 
 **Error Prone 2.53.0**：给 `OrderbookUpdate` 加的 `@JsonCreator` 最初写成静态工厂方法（参数上带 `@JsonProperty`），编译时 `StringConcatToTextBlock` 检查崩溃（`NoSuchElementException`，具体原因没有深查）。改成非规范构造器后正常。

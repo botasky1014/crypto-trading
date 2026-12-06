@@ -64,6 +64,14 @@ public interface ProbeService {
     StreamResult record(Collection<Symbol> symbols, Duration duration, Path file, MarketDataListener listener)
             throws IOException, InterruptedException;
 
+    /**
+     * Sends one GET to the trading API ({@code /v2/account}) or the market data API (latest BTC/USD quote)
+     * and returns the HTTP status and the rate limit headers of the response (A3). Read-only.
+     */
+    RateLimitInfo rateLimit(boolean marketData) throws IOException, InterruptedException;
+
+    record RateLimitInfo(String request, int status, java.util.Map<String, List<String>> headers) {}
+
     /** How a stream session went. */
     record StreamResult(
             boolean connected, String finalState, @Nullable String lastError, String detail) {}

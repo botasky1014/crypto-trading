@@ -88,7 +88,7 @@ class AlpacaMockEndToEndTest {
         assertThat(account.status()).isEqualTo("ACTIVE");
         assertThat(clients.trading.listCryptoAssets()).hasSize(5);
         // BTC%2FUSD in the path: Tomcat must pass the encoded slash through.
-        assertThat(clients.trading.getAsset(BTC).minOrderSize()).isEqualByComparingTo("0.0001");
+        assertThat(clients.trading.getAsset(BTC).minOrderSize()).isEqualByComparingTo("0.000022899");
         assertThat(clients.trading.listPositions()).extracting(Position::symbol).containsExactly("BTCUSD", "ETHUSD");
         assertThatThrownBy(() -> clients.trading.getAsset("XYZUSD")).isInstanceOf(AlpacaNotFoundException.class);
     }
@@ -99,11 +99,11 @@ class AlpacaMockEndToEndTest {
         Order accepted = clients.trading.placeOrder(PlaceOrderRequest.limit(
                 BTC, OrderSide.BUY, new BigDecimal("0.1"), new BigDecimal("96990"), TimeInForce.GTC, "e2e-fill"));
         assertThat(accepted.status()).isEqualTo(OrderStatus.PENDING_NEW);
-        awaitEvents(TradeUpdateEvent.NEW);
+        awaitEvents(TradeUpdateEvent.PENDING_NEW, TradeUpdateEvent.NEW);
 
         clients.book("BTC/USD", "[{\"p\":96900,\"s\":1}]", "[{\"p\":96950,\"s\":1}]");
 
-        awaitEvents(TradeUpdateEvent.NEW, TradeUpdateEvent.FILL);
+        awaitEvents(TradeUpdateEvent.PENDING_NEW, TradeUpdateEvent.NEW, TradeUpdateEvent.FILL);
         TradeUpdate fill = updates.getLast();
         assertThat(fill.price()).isEqualByComparingTo("96990");
         assertThat(fill.qty()).isEqualByComparingTo("0.1");
@@ -126,14 +126,18 @@ class AlpacaMockEndToEndTest {
         clients.book("BTC/USD", "[{\"p\":96900,\"s\":1}]", "[{\"p\":97000,\"s\":0.05}]");
         Order accepted = clients.trading.placeOrder(PlaceOrderRequest.limit(
                 BTC, OrderSide.BUY, new BigDecimal("0.2"), new BigDecimal("97000"), TimeInForce.GTC, "e2e-partial"));
-        awaitEvents(TradeUpdateEvent.NEW, TradeUpdateEvent.PARTIAL_FILL);
+        awaitEvents(TradeUpdateEvent.PENDING_NEW, TradeUpdateEvent.NEW, TradeUpdateEvent.PARTIAL_FILL);
         assertThat(clients.trading.listOpenOrders())
                 .singleElement()
                 .satisfies(o -> assertThat(o.status()).isEqualTo(OrderStatus.PARTIALLY_FILLED));
 
         clients.trading.cancelOrder(accepted.id());
 
-        awaitEvents(TradeUpdateEvent.NEW, TradeUpdateEvent.PARTIAL_FILL, TradeUpdateEvent.CANCELED);
+        awaitEvents(
+                TradeUpdateEvent.PENDING_NEW,
+                TradeUpdateEvent.NEW,
+                TradeUpdateEvent.PARTIAL_FILL,
+                TradeUpdateEvent.CANCELED);
         Order canceled = clients.trading.getOrder(accepted.id());
         assertThat(canceled.status()).isEqualTo(OrderStatus.CANCELED);
         assertThat(canceled.filledQty()).isEqualByComparingTo("0.05");
@@ -239,26 +243,31 @@ class AlpacaMockEndToEndTest {
     void duplicateFaultSendsTradeUpdatesTwice() {
         clients.post("/admin/faults", "{\"duplicate_rate\":1.0}");
         placeRestingOrder("dup-1");
-        awaitEvents(TradeUpdateEvent.NEW, TradeUpdateEvent.NEW);
+        awaitEvents(
+                TradeUpdateEvent.PENDING_NEW, TradeUpdateEvent.PENDING_NEW, TradeUpdateEvent.NEW, TradeUpdateEvent.NEW);
         assertThat(updates.get(0).raw()).isEqualTo(updates.get(1).raw());
+        assertThat(updates.get(2).raw()).isEqualTo(updates.get(3).raw());
     }
 
     @Test
     void reorderFaultSendsATradeUpdateAfterTheNextOne() {
         clients.post("/admin/faults", "{\"reorder_rate\":1.0}");
-        placeRestingOrder("first");
-        placeRestingOrder("second");
-        awaitEvents(TradeUpdateEvent.NEW, TradeUpdateEvent.NEW);
-        assertThat(updates)
-                .extracting(u -> u.order() == null ? "" : u.order().clientOrderId())
-                .containsExactly("second", "first");
+        placeRestingOrder("swapped");
+        // pending_new is held back and follows new.
+        awaitEvents(TradeUpdateEvent.NEW, TradeUpdateEvent.PENDING_NEW);
     }
 
     @Test
     void reorderFaultReleasesAHeldUpdateAfterTheMaximumHold() {
+        Order order = placeRestingOrder("alone");
+        awaitEvents(TradeUpdateEvent.PENDING_NEW, TradeUpdateEvent.NEW);
         clients.post("/admin/faults", "{\"reorder_rate\":1.0}");
-        placeRestingOrder("alone");
-        await().atMost(Duration.ofSeconds(5)).until(() -> updates.size() == 1);
+
+        // The cancel is the only event: nothing follows it, so it waits for reorder-max-hold (3s in the tests).
+        long start = System.nanoTime();
+        clients.trading.cancelOrder(order.id());
+        awaitEvents(TradeUpdateEvent.PENDING_NEW, TradeUpdateEvent.NEW, TradeUpdateEvent.CANCELED);
+        assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)).isGreaterThanOrEqualTo(2500);
     }
 
     @Test
@@ -322,8 +331,8 @@ class AlpacaMockEndToEndTest {
         assertThat(marketStream.state()).isEqualTo(StreamState.CONNECTED);
     }
 
-    private void placeRestingOrder(String clientOrderId) {
-        clients.trading.placeOrder(PlaceOrderRequest.limit(
+    private Order placeRestingOrder(String clientOrderId) {
+        return clients.trading.placeOrder(PlaceOrderRequest.limit(
                 BTC, OrderSide.BUY, new BigDecimal("0.001"), new BigDecimal("50000"), TimeInForce.GTC, clientOrderId));
     }
 

@@ -21,12 +21,20 @@ import com.cryptotrading.alpaca.stream.TradeUpdatesStream;
 import com.cryptotrading.alpacaprobe.config.ProbeTarget;
 import com.cryptotrading.alpacaprobe.service.ProbeService;
 import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -164,6 +172,32 @@ public class ProbeServiceImpl implements ProbeService {
         } finally {
             marketDataStream.stopRecording();
         }
+    }
+
+    @Override
+    public RateLimitInfo rateLimit(boolean marketData) throws IOException, InterruptedException {
+        URI uri = marketData
+                ? URI.create(properties.getDataUrl() + "/v1beta3/crypto/us/latest/quotes?symbols=BTC%2FUSD")
+                : URI.create(properties.getTradingUrl() + "/v2/account");
+        HttpRequest request = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(10))
+                .header("APCA-API-KEY-ID", Objects.requireNonNullElse(properties.getKeyId(), ""))
+                .header("APCA-API-SECRET-KEY", Objects.requireNonNullElse(properties.getSecretKey(), ""))
+                .GET()
+                .build();
+        HttpResponse<Void> response;
+        try (HttpClient client =
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()) {
+            response = client.send(request, HttpResponse.BodyHandlers.discarding());
+        }
+        Map<String, List<String>> headers = new TreeMap<>();
+        response.headers().map().forEach((name, values) -> {
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (lower.contains("ratelimit") || lower.contains("rate-limit") || lower.equals("retry-after")) {
+                headers.put(lower, values);
+            }
+        });
+        return new RateLimitInfo("GET " + uri, response.statusCode(), headers);
     }
 
     /** Starts the stream, keeps it for the duration and stops it; the connection state is sampled on the way. */

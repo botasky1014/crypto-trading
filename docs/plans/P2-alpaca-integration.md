@@ -440,18 +440,36 @@ curl -X POST localhost:8099/admin/faults -d '{"rate429":1.0}'   # 之后请求�
 **停止条件：** 任何一项结果与 design.md 的假设不一致（例如允许多条连接、自成交被拒、某个交易对不可交易），整理影响和可选方案交给用户决策。
 
 **Checklist：**
-- [ ] 下单操作已事先获得用户确认
-- [ ] 表中每一项都有结论和证据
-- [ ] 与设计不一致的项已报告并有用户决定
-- [ ] 回放文件已录制并可被 mock 使用
-- [ ] 验证中下的单已全部撤销或平仓，账户恢复原状（或记录残留持仓）
+- [x] 下单操作已事先获得用户确认
+- [x] 表中每一项都有结论和证据（剩两点补充：Q5 的 `CFEE` 活动次日查看入账时间；A5 能否重置由用户在控制台确认）
+- [x] 与设计不一致的项已报告并有用户决定
+- [x] 回放文件已录制并可被 mock 使用
+- [x] 验证中下的单已全部撤销或平仓，账户恢复原状（或记录残留持仓）
+
+**说明（2026-12-06 完成时）：**
+- 结果全部记在 `docs/verification/alpaca-findings.md`。一致：A1、A3（200 次/分钟）、A5（10 万美元）、Q6、5 个交易对、Q8。**不一致**：A2（允许多条成交回报连接，两条收到相同事件）、Q11（自成交被拒：`potential wash trade detected`）。新发现：买单最低 10 USD、手续费在成交时扣 0.25%、事件先 `pending_new` 再 `new`、按金额下单实际花费约 notional / 1.02、`FILL` 活动的交易对带斜杠、交易 API 和行情 API 各自计 200 次、订单簿增量不带 `r`。
+- 下单按用户确认的清单执行；第 3 步因 10 USD 下限被拒，经用户确认把数量从 0.0002 改为 0.00022 后重试。结束时没有持仓和挂单，现金 99,999.94（少 0.06 USD）。
+- alpaca-probe 新增只读命令 `rate-limit`（打印交易 API、行情 API 各一次请求的限流响应头），用于 A3。
+- alpaca-mock 按实测调整：默认交易规则改为模拟盘的值；受理时先发 `pending_new`；买单成本低于 10 USD 返回 403；限价单与本账户反向挂单交叉时返回 wash trade 的 403；`FILL` 活动的交易对带斜杠；放入默认回放文件（1.8 MB）。mock 测试 35 个通过。
+- **用户决定**：A2 按 design.md Q2 保留 Leader；Q11 选方案 ①（风控 R08：下单前检查平台内限价交叉，Alpaca 的 403 作兜底），已写入 design.md 5.5 和待定问题表，P5 实现。补测确认市价单不受自成交防护影响（第二轮下单经用户确认；中途本机网络中断约 2 分钟，恢复后先核对了订单和成交，没有多余的订单）。两轮结束时账户无持仓、无挂单，现金 99,999.72 USD。
+- design.md 待定问题表 Q2–Q6、Q8、Q11 补上了实测结论。
 
 ---
 
 ## P2 阶段验收
 
-- [ ] starter 全部单元测试与集成测试通过
-- [ ] alpaca-probe 对真实模拟盘和 mock 都能完成"查账户 → 下单 → 收到回报 → 撤单"
-- [ ] mock 故障注入可用
-- [ ] `alpaca-findings.md` 完成，不一致项已由用户决定
-- [ ] Key 只存在于 `.env.local` 与 Vault
+- [x] starter 全部单元测试与集成测试通过
+- [x] alpaca-probe 对真实模拟盘和 mock 都能完成"查账户 → 下单 → 收到回报 → 撤单"
+- [x] mock 故障注入可用
+- [x] `alpaca-findings.md` 完成，不一致项已由用户决定
+- [x] Key 只存在于 `.env.local` 与 Vault
+
+**阶段验收说明（2026-12-06）：**
+- **测试**：starter 单元测试 129 个、集成测试 16 个（`--rerun`，不用缓存）全部通过。CI 的命令 `./gradlew build integrationTest jacocoTestReport` 通过，其中 alpaca-mock 35 个、alpaca-probe 单元 12 个、集成 5 个。
+- **真实模拟盘**：沿用 P2-T09 的记录（用户确认的清单，`docs/verification/alpaca-findings.md`）。`account` 查到 10 万美元；限价卖单 0.0002 BTC @ 47,413 收到 `pending_new` / `new`，撤单后收到 `canceled`；两条 `stream-trades` 实时打印了全部事件；市价单的成交也收到 `fill`。阶段验收没有再在模拟盘下单。
+- **alpaca-mock**（`scripts/dev.sh up mock` 重建镜像，带默认回放）：
+  - 同样的命令走一遍：`account`（100000）→ `quote` → `order-limit BTC/USD buy 0.001 <买一 × 0.95>` → `stream-trades` 收到 `pending_new`、`new` → `order-cancel` → 收到 `canceled`；
+  - 故障注入：`reorder_rate` 下撤单事件被扣住，最长等待后照常送达；`/admin/faults/disconnect` 让成交回报流收到 1001 后自动重连；`rate429` 让 `account` 重试后以 429 报错退出（退出码 1）；清除故障后恢复正常。
+  - 各项故障另有 mock 的自动化测试（P2-T07）。
+- **Key**：用 `.env.local` 里的值做检查，只统计出现次数、不打印。仓库文件（包括未跟踪的）、全部 git 历史、录制和回放文件、各模块构建输出里，Key ID 和 Secret 都是 0 次。Vault 的 `secret/crypto-trading/alpaca` 有 `key-id`、`secret-key` 两个字段。`.env.local`、`recordings/` 在 `.gitignore` 中。probe 的 `target` 只显示 Key ID 的前 4 位。
+- **留到阶段之后的两件小事**（不影响验收）：2026-12-07 查一次 `activities --type CFEE`，看手续费活动什么时候入账（Q5 的结论已经有了）；模拟账户能否重置，由用户在 Alpaca 控制台确认（A5 的权益数值已经验证）。
