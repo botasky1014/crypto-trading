@@ -21,7 +21,8 @@ describe('AppHeader', () => {
     const { wrapper } = await render(AppHeader, { locale: 'zh-CN' })
 
     const nav = wrapper.get('nav').text()
-    for (const label of Object.values(zhCN.nav).filter((l) => l !== zhCN.nav.main)) {
+    const adminOnly = [zhCN.nav.main, zhCN.nav.admin]
+    for (const label of Object.values(zhCN.nav).filter((l) => !adminOnly.includes(l))) {
       expect(nav).toContain(label)
     }
     expect(wrapper.text()).toContain(zhCN.auth.signIn)
@@ -50,5 +51,16 @@ describe('AppHeader', () => {
 
     const active = wrapper.findAll('nav a').filter((a) => a.classes().includes('bg-accent'))
     expect(active.map((a) => a.text())).toEqual(['Market'])
+  })
+
+  it('shows the admin entry only to administrators', async () => {
+    const { wrapper } = await render(AppHeader, { locale: 'en-US' })
+    signIn('alice')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('a[href="/admin/platform"]').exists()).toBe(false)
+
+    signIn('root', ['user', 'admin'])
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('a[href="/admin/platform"]').text()).toBe('Admin')
   })
 })

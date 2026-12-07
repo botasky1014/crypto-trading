@@ -28,6 +28,17 @@ const links = [
   { name: 'settings', to: '/settings', labelKey: 'nav.settings' },
 ] as const
 
+/** Only administrators see the administration entry (P4-T09). */
+const visibleLinks = computed(() =>
+  auth.isAdmin
+    ? [...links, { name: 'admin', to: '/admin/platform', labelKey: 'nav.admin' } as const]
+    : links,
+)
+
+function isActive(name: string): boolean {
+  return name === 'admin' ? route.path.startsWith('/admin') : route.name === name
+}
+
 const initial = computed(() => (auth.username ?? '?').charAt(0).toUpperCase())
 </script>
 
@@ -54,13 +65,13 @@ const initial = computed(() => (auth.username ?? '?').charAt(0).toUpperCase())
 
       <nav :aria-label="$t('nav.main')" class="-mx-1 flex min-w-0 flex-1 gap-1 overflow-x-auto">
         <RouterLink
-          v-for="link in links"
+          v-for="link in visibleLinks"
           :key="link.name"
           :to="link.to"
           :class="
             cn(
               'shrink-0 rounded-full px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground',
-              route.name === link.name && 'bg-accent text-accent-foreground',
+              isActive(link.name) && 'bg-accent text-accent-foreground',
             )
           "
         >

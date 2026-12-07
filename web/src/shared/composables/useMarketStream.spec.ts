@@ -4,7 +4,7 @@ import { watch } from 'vue'
 
 import { server } from '@/test/server'
 
-import { MarketStream, type TickerData, type TradeData } from './useMarketStream'
+import { type BalanceData, MarketStream, type TickerData, type TradeData } from './useMarketStream'
 
 const link = ws.link('ws://api.test/ws')
 
@@ -140,6 +140,35 @@ describe('MarketStream', () => {
     frame.run()
 
     expect(trades.value?.map((t) => t.p)).toEqual(['1', '2', '3'])
+  })
+
+  it('receives user:balances without subscribing and keeps every change of a frame', async () => {
+    const recorded = fakeServer()
+    const frame = frames()
+    const stream = createStream(frame)
+    stream.setEnabled(true)
+    const balances = stream.acquire<BalanceData[]>('user:balances')
+    stream.acquire('ticker:BTC/USD')
+    await vi.waitFor(() => expect(recorded.clients).toHaveLength(1))
+
+    const balance = (asset: string): BalanceData => ({
+      asset,
+      available: '1',
+      frozen: '0',
+      ts: 1,
+    })
+    recorded.clients[0]!.send(JSON.stringify({ ch: 'user:balances', data: balance('USD') }))
+    recorded.clients[0]!.send(JSON.stringify({ ch: 'user:balances', data: balance('BTC') }))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    frame.run()
+
+    expect(balances.value?.map((b) => b.asset)).toEqual(['USD', 'BTC'])
+    stream.release('user:balances')
+    stream.release('ticker:BTC/USD')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    // Only the market channel is subscribed and unsubscribed; user:* is never sent.
+    expect(JSON.stringify(recorded.received)).not.toContain('user:')
+    expect(recorded.received).toContainEqual({ op: 'unsubscribe', channels: ['ticker:BTC/USD'] })
   })
 
   it('ignores channels nobody uses', async () => {

@@ -49,7 +49,7 @@
 | 前端开发 | `pnpm -C web dev` |
 | 生成前端 API 类型 | `pnpm -C web gen:api`（需要 gateway 和服务在运行） |
 | Alpaca 命令行（P2-T08） | `scripts/alpaca-probe.sh [--target=mock\|paper] [命令]`（不带命令进入交互模式，需要终端；见 `docs/alpaca-mock/alpaca-probe.md`） |
-| E2E 冒烟测试 | `pnpm -C web e2e`（需要 `core mq mock` 与 account、gateway、market-data 在运行；失败时截图、录像在 `web/test-results/`） |
+| E2E 冒烟测试 | `pnpm -C web e2e`（需要 `core mq mock` 与 account、ledger、gateway、market-data 在运行；失败时截图、录像在 `web/test-results/`） |
 
 新增服务时，在 `deploy/compose/prometheus/targets/*.json` 里加一条抓取目标（`host.docker.internal:<端口>`），并依赖 `libs:common-observability`（Actuator、Prometheus 指标、公共标签、ECS JSON 日志，零配置）。Grafana 大盘只改 `deploy/grafana/dashboards/*.json`，标题和面板名用英文。
 
@@ -118,7 +118,9 @@
   - 列表型推送频道（`trades:`）每条消息是一批，`useMarketChannel` 拿到的是上一帧以来到达的全部条目，组件自己累积。
   - 需要登录的页面测试用 `render(Page, { path, signedIn: true })`（先登录再导航，否则被路由守卫拦下）。
   - 金额、价格是字符串：计算用 decimal.js，显示用 `shared/utils/decimal.ts`（`formatDecimal` 截断到固定小数位、`formatPercentChange`、`direction`），不要 `Number()` 后再算（画图除外）。
-  - 需要登录的路由加 `meta: { requiresAuth: true }`。
+  - 需要登录的路由加 `meta: { requiresAuth: true }`；管理员页面放在 `modules/admin`，路由加 `meta: { requiresAuth: true, requiresAdmin: true }`（非 admin 看到"页面不存在"），界面上判断角色用 auth store 的 `isAdmin`（来自访问令牌 `realm_access.roles`）。测试里 `signIn(username, roles)` 生成带角色的假令牌。
+  - 用户私有频道（`user:balances` 等）同样用 `useMarketChannel` 取用，不会发送订阅；`user:balances` 是列表型频道（每条一个资产）。余额用 `modules/portfolio/api/portfolio.ts` 的 `useBalances()`，资产显示精度用 `shared/composables/useAssetDigits`。
+  - shadcn-vue 的 `Input` / `Textarea` 的 v-model 在下一个 tick 才更新父组件，测试里改值后先 `flushPromises` 再提交。
   - 测试用 Vitest + MSW（`src/test/server.ts`），挂载组件用 `src/test/render.ts`；测试里的中文断言读 `zh-CN.json` 的值。
   - E2E 用 Playwright（`web/e2e/`），每个阶段往里加场景；文案从语言包读取，Keycloak 页面用字段 id 定位。
 - **多语言与代码语言**（design.md 12.4）：

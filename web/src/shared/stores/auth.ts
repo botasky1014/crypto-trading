@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import { computed, shallowRef } from 'vue'
 
 import { setTokenSource } from '@/shared/api/http'
+import { realmRoles } from '@/shared/auth/jwt'
 import { keycloakLocale } from '@/locales'
 
 import { usePreferencesStore } from './preferences'
@@ -23,6 +24,9 @@ export const useAuthStore = defineStore('auth', () => {
   const username = computed(
     () => (user.value?.profile.preferred_username as string | undefined) ?? null,
   )
+  /** Realm roles of the signed-in user; `admin` sees the administration pages (design.md 8.1). */
+  const roles = computed(() => (isAuthenticated.value ? realmRoles(user.value?.access_token) : []))
+  const isAdmin = computed(() => roles.value.includes('admin'))
 
   function requireManager(): UserManager {
     if (!manager) throw new Error('Auth store is not initialized')
@@ -96,5 +100,16 @@ export const useAuthStore = defineStore('auth', () => {
     })
   }
 
-  return { user, isAuthenticated, username, init, login, completeLogin, renew, logout }
+  return {
+    user,
+    isAuthenticated,
+    username,
+    roles,
+    isAdmin,
+    init,
+    login,
+    completeLogin,
+    renew,
+    logout,
+  }
 })

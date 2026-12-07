@@ -37,4 +37,32 @@ describe('auth guard', () => {
     expect(login).not.toHaveBeenCalled()
     expect(router.currentRoute.value.path).toBe('/')
   })
+
+  it('shows "page not found" to non-admins on admin pages, keeping the URL', async () => {
+    const { router } = await render(Shell, { path: '/' })
+    signIn('alice', ['user'])
+
+    await router.push('/admin/platform')
+
+    expect(router.currentRoute.value.name).toBe('not-found')
+    expect(router.currentRoute.value.path).toBe('/admin/platform')
+  })
+
+  it('lets administrators open admin pages', async () => {
+    const { router } = await render(Shell, { path: '/' })
+    signIn('root', ['user', 'admin'])
+
+    await router.push('/admin')
+
+    expect(router.currentRoute.value.name).toBe('admin-platform')
+  })
+
+  it('sends signed-out users to the login before an admin page', async () => {
+    const { router } = await render(Shell, { path: '/' })
+    const login = vi.spyOn(useAuthStore(), 'login').mockResolvedValue()
+
+    await router.push('/admin/platform')
+
+    expect(login).toHaveBeenCalledWith('/admin/platform')
+  })
 })

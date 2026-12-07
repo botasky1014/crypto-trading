@@ -10,7 +10,8 @@
     "portfolio": "资产",
     "orders": "订单",
     "strategies": "策略",
-    "settings": "设置"
+    "settings": "设置",
+    "admin": "管理"
   },
   "auth": {
     "signIn": "登录",
@@ -86,7 +87,8 @@
     "orders": "订单",
     "strategies": "策略",
     "settings": "设置",
-    "notFound": "页面不存在"
+    "notFound": "页面不存在",
+    "adminPlatform": "平台资金"
   },
   "comingSoon": {
     "badge": "即将推出",
@@ -141,9 +143,88 @@
     "insufficientTitle": "平台资金不足",
     "insufficient": "平台资金不足，暂时无法为你的账户发放初始资金，请联系管理员。"
   },
+  "portfolio": {
+    "balances": {
+      "title": "余额",
+      "description": "各资产的资金。冻结的资金由未成交的订单占用。",
+      "asset": "资产",
+      "available": "可用",
+      "frozen": "冻结",
+      "empty": "暂无资金。"
+    }
+  },
+  "admin": {
+    "reason": "原因",
+    "reasonRequired": "请填写原因。",
+    "summary": {
+      "provisionAmount": "每位用户的开户金额",
+      "openingsLeft": "资金池还可开户人数"
+    },
+    "reconcile": {
+      "title": "与 Alpaca 对账",
+      "never": "尚未运行",
+      "noRun": "对账还没有运行过。",
+      "lastRunAt": "上次运行：{time}",
+      "openDiffs": "{count} 条未处理",
+      "runNow": "立即对账",
+      "result": {
+        "OK": "一致",
+        "DIFF": "有差异",
+        "FAILED": "失败"
+      }
+    },
+    "assets": {
+      "title": "各资产资金",
+      "description": "平台资金池，以及用户持有的总额。",
+      "asset": "资产",
+      "platformAvailable": "资金池可用",
+      "platformFrozen": "资金池冻结",
+      "allocated": "用户持有",
+      "users": "用户数"
+    },
+    "diffs": {
+      "title": "对账差异",
+      "description": "账本与 Alpaca 账户之间的差异。确认后按差额调整平台资金池。",
+      "filter": "显示的差异",
+      "openOnly": "未处理",
+      "all": "全部",
+      "noneOpen": "没有未处理的差异。",
+      "none": "没有差异记录。",
+      "asset": "资产",
+      "local": "账本",
+      "remote": "Alpaca",
+      "diff": "差额",
+      "status": "状态",
+      "lastSeen": "最近发现",
+      "actions": "操作",
+      "confirm": "确认差异",
+      "confirmTitle": "确认 {asset} 的差异",
+      "confirmDescription": "平台资金池的 {asset} 将调整 {diff}，并记录你填写的原因。",
+      "statuses": {
+        "OPEN": "未处理",
+        "CONFIRMED": "已确认",
+        "RESOLVED": "已消失"
+      }
+    },
+    "funds": {
+      "title": "补发资金",
+      "description": "从平台资金池向用户发放 USD，例如开户时资金不足的用户。用户 ID 显示在该用户的设置页。",
+      "userId": "用户 ID",
+      "userIdRequired": "请填写用户 ID。",
+      "amount": "金额（USD）",
+      "amountInvalid": "请输入大于 0、最多 2 位小数的金额。",
+      "submit": "补发",
+      "done": "已向 {userId} 补发 {amount} USD，其可用 USD 现为 {balance}。"
+    }
+  },
   "common": {
     "loading": "加载中…",
-    "retry": "重试"
+    "retry": "重试",
+    "close": "关闭",
+    "cancel": "取消",
+    "previous": "上一页",
+    "next": "下一页",
+    "pageOf": "第 {page} / {pages} 页"
   },
   "errors": {
     "title": "出错了",
@@ -163,6 +244,13 @@
     "UNSUPPORTED_MEDIA_TYPE": "不支持的请求格式。",
     "TOO_MANY_REQUESTS": "请求过于频繁，请稍后再试。",
     "INTERNAL_ERROR": "服务器出现问题。参考编号：{traceId}",
-    "SERVICE_UNAVAILABLE": "服务暂时不可用，请稍后再试。"
+    "SERVICE_UNAVAILABLE": "服务暂时不可用，请稍后再试。",
+    "ACCOUNT_NOT_FOUND": "找不到这个用户 ID 对应的账户。",
+    "INVALID_ACCOUNT": "不能对这个账户执行此操作。",
+    "INVALID_AMOUNT": "金额无效。",
+    "INSUFFICIENT_PLATFORM_FUNDS": "平台资金池余额不足。",
+    "RECONCILE_RUNNING": "对账正在进行，请稍后再试。",
+    "RECONCILE_DIFF_NOT_FOUND": "找不到这条差异。",
+    "RECONCILE_DIFF_NOT_OPEN": "这条差异已经处理过了。"
   }
 }

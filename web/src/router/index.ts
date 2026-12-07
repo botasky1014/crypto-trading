@@ -7,6 +7,8 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** Signed-out users are sent to the Keycloak login first. */
     requiresAuth?: boolean
+    /** Only for the `admin` realm role; others see "page not found" (implies requiresAuth). */
+    requiresAdmin?: boolean
     /** Locale key of the page title. */
     titleKey?: string
   }
@@ -55,6 +57,16 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, titleKey: 'pages.settings' },
   },
   {
+    path: '/admin',
+    redirect: '/admin/platform',
+  },
+  {
+    path: '/admin/platform',
+    name: 'admin-platform',
+    component: () => import('@/modules/admin/views/PlatformView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'pages.adminPlatform' },
+  },
+  {
     // Redirect URI of the Keycloak login (client `web`).
     path: '/callback',
     name: 'callback',
@@ -68,14 +80,29 @@ export const routes: RouteRecordRaw[] = [
   },
 ]
 
-/** Protected pages need a valid session; otherwise go to the login and come back afterwards. */
+/**
+ * Protected pages need a valid session; otherwise go to the login and come back afterwards.
+ * Administration pages also need the `admin` role: anyone else gets "page not found" at the same
+ * URL, so they do not learn that the page exists (the API answers 403 anyway).
+ */
 export function installAuthGuard(router: Router) {
   router.beforeEach(async (to) => {
-    if (!to.meta.requiresAuth) return true
+    if (!to.meta.requiresAuth && !to.meta.requiresAdmin) return true
     const auth = useAuthStore()
-    if (auth.isAuthenticated) return true
-    await auth.login(to.fullPath)
-    return false
+    if (!auth.isAuthenticated) {
+      await auth.login(to.fullPath)
+      return false
+    }
+    if (to.meta.requiresAdmin && !auth.isAdmin) {
+      return {
+        name: 'not-found',
+        params: { pathMatch: to.path.substring(1).split('/') },
+        query: to.query,
+        hash: to.hash,
+        replace: true,
+      }
+    }
+    return true
   })
 }
 

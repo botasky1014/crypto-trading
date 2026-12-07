@@ -7,7 +7,7 @@ import zhCN from '../src/locales/zh-CN.json' with { type: 'json' }
 
 /**
  * Smoke test of the main sign-in flow (P1-T07): register a new user in Keycloak, come back signed
- * in with the opening USD (P4-T05), see live market data on the home page (P3-T09) and the trade page (P3-T10), see the user's
+ * in with the opening USD (P4-T05), see it on the portfolio page (P4-T09), see live market data on the home page (P3-T09) and the trade page (P3-T10), see the user's
  * email in the settings, switch the language, sign out. Texts come from the
  * locale files, so the test follows copy changes and contains no Chinese itself.
  *
@@ -93,6 +93,21 @@ test('register, sign in, see the profile, switch language, sign out', async ({ p
     await expect(
       page.getByRole('radio', { name: enUS.trade.timeframe['5m'], exact: true }),
     ).toHaveAttribute('aria-checked', 'true')
+  })
+
+  await test.step('the portfolio shows the opening 1,000 USD; no admin entry', async () => {
+    await page.getByRole('navigation').getByRole('link', { name: enUS.nav.portfolio }).click()
+    await expect(page).toHaveURL('/portfolio')
+    await expect(page.locator('tr[data-asset="USD"] [data-testid="available"]')).toHaveText(
+      '1,000.00',
+    )
+    await expect(page.locator('tr[data-asset="USD"] [data-testid="frozen"]')).toHaveText('0.00')
+    // A regular user has no administration entry and cannot open the page.
+    await expect(
+      page.getByRole('navigation').getByRole('link', { name: enUS.nav.admin }),
+    ).toHaveCount(0)
+    await page.goto('/admin/platform')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(enUS.pages.notFound)
   })
 
   await test.step('the settings page shows the user', async () => {

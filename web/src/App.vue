@@ -8,6 +8,7 @@ import { useMeQuery } from '@/shared/api/me'
 import AppHeader from '@/shared/components/AppHeader.vue'
 import FundingNotice from '@/shared/components/FundingNotice.vue'
 import { useApplyPreferences } from '@/shared/composables/useApplyPreferences'
+import { useFundingRefresh } from '@/shared/composables/useFundingRefresh'
 import { useAuthStore } from '@/shared/stores/auth'
 import { usePreferencesStore } from '@/shared/stores/preferences'
 
@@ -27,6 +28,7 @@ watch(
   },
   { immediate: true },
 )
+useFundingRefresh(() => (auth.isAuthenticated ? me.data.value?.fundingStatus : undefined))
 
 useTitle(
   computed(() => {

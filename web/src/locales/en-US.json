@@ -10,7 +10,8 @@
     "portfolio": "Portfolio",
     "orders": "Orders",
     "strategies": "Strategies",
-    "settings": "Settings"
+    "settings": "Settings",
+    "admin": "Admin"
   },
   "auth": {
     "signIn": "Sign in",
@@ -86,7 +87,8 @@
     "orders": "Orders",
     "strategies": "Strategies",
     "settings": "Settings",
-    "notFound": "Page not found"
+    "notFound": "Page not found",
+    "adminPlatform": "Platform funds"
   },
   "comingSoon": {
     "badge": "Coming soon",
@@ -141,9 +143,88 @@
     "insufficientTitle": "Platform funds are short",
     "insufficient": "The platform has no funds left to set up your account. Please contact an administrator."
   },
+  "portfolio": {
+    "balances": {
+      "title": "Balances",
+      "description": "Your funds per asset. Frozen funds are held by open orders.",
+      "asset": "Asset",
+      "available": "Available",
+      "frozen": "Frozen",
+      "empty": "You have no funds yet."
+    }
+  },
+  "admin": {
+    "reason": "Reason",
+    "reasonRequired": "Enter a reason.",
+    "summary": {
+      "provisionAmount": "Opening amount per user",
+      "openingsLeft": "New accounts the pool can still fund"
+    },
+    "reconcile": {
+      "title": "Reconciliation with Alpaca",
+      "never": "Not run yet",
+      "noRun": "The reconciliation has not run yet.",
+      "lastRunAt": "Last run {time}",
+      "openDiffs": "{count} open",
+      "runNow": "Run now",
+      "result": {
+        "OK": "Matched",
+        "DIFF": "Differences",
+        "FAILED": "Failed"
+      }
+    },
+    "assets": {
+      "title": "Funds by asset",
+      "description": "The platform pool and what the users hold in total.",
+      "asset": "Asset",
+      "platformAvailable": "Pool available",
+      "platformFrozen": "Pool frozen",
+      "allocated": "Held by users",
+      "users": "Users"
+    },
+    "diffs": {
+      "title": "Reconciliation differences",
+      "description": "Differences between the ledger and the Alpaca account. Confirming one books it to the platform pool.",
+      "filter": "Show differences",
+      "openOnly": "Open",
+      "all": "All",
+      "noneOpen": "No open differences.",
+      "none": "No differences recorded.",
+      "asset": "Asset",
+      "local": "Ledger",
+      "remote": "Alpaca",
+      "diff": "Difference",
+      "status": "Status",
+      "lastSeen": "Last seen",
+      "actions": "Actions",
+      "confirm": "Confirm",
+      "confirmTitle": "Confirm the {asset} difference",
+      "confirmDescription": "The platform pool's {asset} will be adjusted by {diff}. This is recorded with your reason.",
+      "statuses": {
+        "OPEN": "Open",
+        "CONFIRMED": "Confirmed",
+        "RESOLVED": "Resolved"
+      }
+    },
+    "funds": {
+      "title": "Top up a user",
+      "description": "Gives a user USD from the platform pool, e.g. after an opening failed for lack of funds. The user ID is shown on the user's settings page.",
+      "userId": "User ID",
+      "userIdRequired": "Enter the user ID.",
+      "amount": "Amount (USD)",
+      "amountInvalid": "Enter a positive amount with at most 2 decimals.",
+      "submit": "Top up",
+      "done": "Gave {amount} USD to {userId}. Their available USD is now {balance}."
+    }
+  },
   "common": {
     "loading": "Loading…",
-    "retry": "Try again"
+    "retry": "Try again",
+    "close": "Close",
+    "cancel": "Cancel",
+    "previous": "Previous",
+    "next": "Next",
+    "pageOf": "Page {page} of {pages}"
   },
   "errors": {
     "title": "Something went wrong",
@@ -163,6 +244,13 @@
     "UNSUPPORTED_MEDIA_TYPE": "The request format is not supported.",
     "TOO_MANY_REQUESTS": "Too many requests. Please wait a moment and try again.",
     "INTERNAL_ERROR": "The server ran into a problem. Reference: {traceId}",
-    "SERVICE_UNAVAILABLE": "The service is temporarily unavailable. Please try again later."
+    "SERVICE_UNAVAILABLE": "The service is temporarily unavailable. Please try again later.",
+    "ACCOUNT_NOT_FOUND": "No account with this user ID was found.",
+    "INVALID_ACCOUNT": "This account cannot be used here.",
+    "INVALID_AMOUNT": "The amount is not valid.",
+    "INSUFFICIENT_PLATFORM_FUNDS": "The platform pool does not have enough funds.",
+    "RECONCILE_RUNNING": "A reconciliation is already running. Try again in a moment.",
+    "RECONCILE_DIFF_NOT_FOUND": "This difference was not found.",
+    "RECONCILE_DIFF_NOT_OPEN": "This difference is no longer open."
   }
 }

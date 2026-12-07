@@ -19,7 +19,7 @@ import { useAuthStore } from '@/shared/stores/auth'
  *   the first user subscribes and the last one unsubscribes.
  * - Messages go into a plain (non-reactive) buffer; once per animation frame the latest message
  *   of each channel is written to that channel's `shallowRef`, so a burst costs one render.
- *   List channels (`trades:`) are the exception: their batches are joined, so the ref gets every
+ *   List channels (`trades:`, `user:balances`) are the exception: their items are joined, so the ref gets every
  *   item that arrived since the previous frame.
  * - The connection opens when a channel is needed and the user is signed in, and closes a while
  *   after the last channel is released or at sign-out. When it drops, it reconnects with a new
@@ -45,6 +45,14 @@ export interface TradeData {
   p: string
   s: string
   side: 'BUY' | 'SELL' | null
+  ts: number
+}
+
+/** One item of `user:balances`: an asset's balance after a ledger posting (P4-T05). */
+export interface BalanceData {
+  asset: string
+  available: string
+  frozen: string
   ts: number
 }
 
@@ -119,7 +127,7 @@ export class MarketStream {
       value = shallowRef<unknown>(undefined)
       this.values.set(channel, value)
     }
-    if (count === 0) this.send({ op: 'subscribe', channels: [channel] })
+    if (count === 0 && !isUserChannel(channel)) this.send({ op: 'subscribe', channels: [channel] })
     clearTimeout(this.idleTimer)
     this.ensureConnected()
     return value as Readonly<ShallowRef<T | undefined>>
@@ -135,7 +143,7 @@ export class MarketStream {
     this.counts.delete(channel)
     this.values.delete(channel)
     this.pending.delete(channel)
-    this.send({ op: 'unsubscribe', channels: [channel] })
+    if (!isUserChannel(channel)) this.send({ op: 'unsubscribe', channels: [channel] })
     if (this.counts.size === 0) {
       clearTimeout(this.idleTimer)
       this.idleTimer = setTimeout(() => {
@@ -194,9 +202,8 @@ export class MarketStream {
       this.attempt = 0
       this.status.value = 'open'
       this.lastMessageAt = Date.now()
-      if (this.counts.size > 0) {
-        socket.send(JSON.stringify({ op: 'subscribe', channels: [...this.counts.keys()] }))
-      }
+      const channels = [...this.counts.keys()].filter((channel) => !isUserChannel(channel))
+      if (channels.length > 0) socket.send(JSON.stringify({ op: 'subscribe', channels }))
       this.startHeartbeat(socket)
     }
     socket.onmessage = (event: MessageEvent) => {
@@ -222,10 +229,11 @@ export class MarketStream {
     }
     if (typeof message.ch === 'string') {
       if (!this.values.has(message.ch)) return
-      if (isListChannel(message.ch) && Array.isArray(message.data)) {
+      if (isListChannel(message.ch)) {
         const earlier = this.pending.get(message.ch)
         const items = Array.isArray(earlier) ? earlier : []
-        this.pending.set(message.ch, [...items, ...(message.data as unknown[])])
+        const arrived = Array.isArray(message.data) ? (message.data as unknown[]) : [message.data]
+        this.pending.set(message.ch, [...items, ...arrived])
       } else {
         this.pending.set(message.ch, message.data)
       }
@@ -300,9 +308,17 @@ export class MarketStream {
   }
 }
 
-/** Channels whose messages are lists of new items rather than a latest value. */
+/**
+ * Channels whose messages are new items rather than a latest value: a `trades:` message is a batch,
+ * a `user:balances` message is one changed asset (P4-T09); the ref gets every item of the frame.
+ */
 export function isListChannel(channel: string): boolean {
-  return channel.startsWith('trades:')
+  return channel.startsWith('trades:') || channel === 'user:balances'
+}
+
+/** The user's private channels: every connection gets them without subscribing (design.md 7.3). */
+export function isUserChannel(channel: string): boolean {
+  return channel.startsWith('user:')
 }
 
 /** `ws://` / `wss://` URL of the gateway's `/ws`. */

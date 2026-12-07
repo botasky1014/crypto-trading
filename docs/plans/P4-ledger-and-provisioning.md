@@ -254,9 +254,19 @@
 **验证：** 浏览器中新用户看到 1,000 USD；管理员页面数据与数据库一致；补发后用户页面实时更新。
 
 **Checklist：**
-- [ ] 非 admin 看不到也打不开管理页
-- [ ] 原因必填的前端校验
-- [ ] E2E：新用户登录后看到 1,000 USD
+- [x] 非 admin 看不到也打不开管理页
+- [x] 原因必填的前端校验
+- [x] E2E：新用户登录后看到 1,000 USD
+
+**完成说明（2026-12-07）：**
+- `modules/portfolio`：`api/portfolio.ts` 的 `useBalances()`（`GET /api/balances` + `useMarketChannel('user:balances')`，推送直接写入查询缓存）、`BalanceTable`（USD 在前；精度由 `shared/composables/useAssetDigits` 决定：USD 2 位，加密资产取 `/api/assets` 中 `<资产>/USD` 的 `qtyIncrement`，最多 8 位）、`PortfolioView`（加载、错误、空状态）。
+- `useMarketStream`：`user:*` 频道不发送订阅 / 退订（服务端自动推送，客户端订阅会被拒绝）；`user:balances` 和 `trades:` 一样是列表型频道，一帧内多个资产的变化都保留；导出 `BalanceData`。
+- 开户提示：`shared/composables/useFundingRefresh`（App.vue 使用）在 `INSUFFICIENT_PLATFORM_FUNDS` 时监听 `user:balances`，收到 USD 可用余额大于 0 后重新获取 `/api/me`（account 异步消费事件，每 2 秒重试，最多 5 次），提示随之消失（P4-T06 留下的事项）。
+- `modules/admin`：`/admin/platform`（`/admin` 重定向到此）。`api/admin.ts`（平台视图、差异列表、补发、确认、立即对账；修改后刷新平台视图和差异列表）；组件 `PlatformSummary`（开户金额、可开户人数、对账状态和"立即对账"）、`PlatformAssetsTable`、`ReconcileDiffs`（未处理 / 全部、分页）、`ConfirmDiffDialog`、`AllocateFundsForm`。原因、用户 ID、金额（正数、最多 2 位小数）先在前端校验，不通过不发请求；后端错误码 `ACCOUNT_NOT_FOUND`、`INSUFFICIENT_PLATFORM_FUNDS`、`RECONCILE_*` 等加了中英文文案。
+- 权限：`shared/auth/jwt.ts` 从访问令牌读 `realm_access.roles`（`web` client 的 ID 令牌不带角色），auth store 增加 `roles` / `isAdmin`；路由 `meta.requiresAdmin`，非 admin 在原地址看到"页面不存在"；顶栏只对 admin 显示"管理"。
+- shadcn-vue 2.9 新增 `dialog`、`input`、`table`、`textarea`（删掉 CLI 多装的 `cn` 包并修正导入；对话框里的 "Close" 改成 `common.close`，因为 ESLint 检查 `ui/` 中的文案）。
+- 测试：`PortfolioView.spec`（3 个）、`PlatformView.spec`（6 个：数据、筛选、确认需要原因、补发校验、补发成功、错误文案）、`useFundingRefresh.spec`（3 个）、`jwt.spec`、`useMarketStream.spec` 加 `user:balances`、路由守卫和顶栏加 admin 场景；前端共 114 个测试通过。E2E 冒烟测试加一步：新用户在资产页看到 1,000.00 USD，导航中没有"管理"，打开 `/admin/platform` 显示"页面不存在"。
+- 联调：`p4t06-carol` 资产页显示 1,000.00 USD，打开 `/admin/platform` 是"页面不存在"；admin 的平台页数值与数据库一致（USD 资金池 95,000、用户持有 5,000、5 个用户、可开户 95、最近一次对账 `OK`、无未处理差异）；空原因提交被拦下、没有请求；给 admin 自己补发 250 USD 后，另一个标签页的资产页通过推送变为 1,250.00（只有首次加载的一次 `/api/balances` 请求），平台页变为 94,750 / 5,250 / 可开户 94。alpaca-mock 不能改现金，"确认差异"只在组件测试中验证。
 
 ---
 

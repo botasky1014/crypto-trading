@@ -1277,6 +1277,8 @@ services/order/
 | `/admin/configs` | 业务配置修改（admin，必填原因） | — |
 | `/admin/platform` | 资金池、已分配总额、对账差异、补发资金（admin） | — |
 
+- **实现（P4-T09）：** `/portfolio` v0 只有余额表（资产、可用、冻结；USD 在前，USD 显示 2 位小数，加密资产按 `<资产>/USD` 的 `qtyIncrement` 截断、最多 8 位），由 `user:balances` 推送直接更新查询缓存，不重新请求。管理员页面的路由带 `meta.requiresAdmin`：前端从访问令牌的 `realm_access.roles` 判断 `admin`（只决定界面显示，权限仍由服务端检查），非 admin 在原地址看到"页面不存在"，导航中的"管理"入口也只对 admin 显示。`/admin/platform`：开户金额、可开户人数、对账状态（最近一次运行的时间与结果、未处理差异数、"立即对账"）、各资产资金表、对账差异列表（默认只看 `OPEN`，可切换全部，每页 10 条）、"确认差异"对话框和"补发资金"表单（用户 ID 即用户设置页显示的 ID；金额为正、最多 2 位小数；原因必填，前端先校验，空原因不发请求）。资金不足的用户收到 USD 余额推送后，前端重新获取 `/api/me`（account 异步更新状态，每 2 秒重试，最多 5 次），提示随之消失。
+
 前端同样按模块分目录：
 
 ```text
@@ -1319,7 +1321,7 @@ web/src/
 
 - 服务端数据用 TanStack Query；Pinia 只存用户、主题、订阅等客户端状态。
 - 一个全局 WebSocket 连接（`useMarketStream`），按页面订阅 / 退订频道，引用计数管理；断线自动重连并重新订阅。
-- 推送数据先写入非响应式缓冲区，`requestAnimationFrame` 每帧合并一次再写入 `shallowRef`。
+- 推送数据先写入非响应式缓冲区，`requestAnimationFrame` 每帧合并一次再写入 `shallowRef`。列表型频道（`trades:` 每条是一批，`user:balances` 每条是一个资产）保留这一帧内到达的全部条目。`user:*` 频道由服务端自动推送，前端用 `useMarketChannel` 取用时不发送订阅 / 退订（P4-T09）。页面在后台时浏览器暂停 `requestAnimationFrame`，推送在页面回到前台时一次应用。
 - 行情接口和推送都要求登录（8.2）：首页未登录时只显示欢迎横幅和登录提示，不建立 WebSocket（P3-T09 用户决定）。
 - 浏览器跨源打开 WebSocket 时，gateway 只接受 `spring.cloud.gateway.server.webflux.websocket.allowed-origins` 中的页面来源（与 CORS 来源一致），防止跨站 WebSocket 劫持。
 - 金额计算用 decimal.js，展示用 `Intl.NumberFormat` 并按资产精度截断。
