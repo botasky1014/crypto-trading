@@ -23,8 +23,25 @@
   "home": {
     "title": "用虚拟资金交易加密货币",
     "subtitle": "注册即可获得带有虚拟美元的账户，实时查看行情。",
-    "getStarted": "登录或注册",
-    "openSettings": "我的设置"
+    "getStarted": "登录或注册"
+  },
+  "market": {
+    "title": "行情",
+    "signInPrompt": "登录后即可查看各交易对的实时行情。",
+    "columns": {
+      "pair": "交易对",
+      "price": "最新价（USD）",
+      "change24h": "24 小时涨跌",
+      "trend24h": "24 小时走势"
+    },
+    "trendOf": "{symbol} 的 24 小时走势",
+    "status": {
+      "idle": "未连接",
+      "connecting": "连接中…",
+      "open": "实时",
+      "reconnecting": "重新连接中…"
+    },
+    "noValue": "—"
   },
   "pages": {
     "market": "行情",

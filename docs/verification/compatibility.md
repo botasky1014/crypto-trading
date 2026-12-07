@@ -366,3 +366,13 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 **Jackson 3：** 读字符串节点用 `JsonNode.asString()` / `isString()`（Jackson 2 中对应 `asText()` / `isTextual()`）。
 
 **本机没有 websocat：** `brew install websocat` 需要用户自己执行；验证改用 Node 22+ 自带的 `WebSocket`（`node ws-client.mjs`）。
+
+## P3-T09：浏览器连接 WebSocket、OpenAPI 中的金额类型（2026-12-07）
+
+**Spring Cloud Gateway 5.0 的 WebSocket 来源校验。** `WebsocketRoutingFilter` 默认只允许与网关同源的页面握手，其他 `Origin` 直接 403（日志 `Rejecting WebSocket handshake from origin ...`，DEBUG 级别），不会转发到后端。Node / curl 不带 `Origin`，所以 P3-T08 的验证没有暴露；浏览器（Vite 在 5173）才会遇到。配置 `spring.cloud.gateway.server.webflux.websocket.allowed-origins`（或 `allowed-origin-patterns`），本项目写在 Nacos `gateway.yaml`，值与 CORS 一致。不要关掉这个校验：票据在 URL 里，校验 Origin 是防跨站 WebSocket 劫持的一层。
+
+**springdoc 把 `BigDecimal` 描述成 `number`。** 项目的 Jackson 把它写成字符串（`JacksonConventions`），文档与实际不符，openapi-typescript 生成 `number`。common-web 增加 `DecimalAsStringModelConverter`（`ModelConverter` bean，springdoc 自动注册），输出 `{"type":"string","format":"decimal"}`；可空字段仍由 `NullabilityModelConverter` 加上 `null`。
+
+**MSW 3 模拟 WebSocket：** `ws.link('ws://api.test/ws').addEventListener('connection', ({ client }) => ...)` 在 Vitest + jsdom 下可用（拦截全局 `WebSocket`），URL 带查询参数也能匹配，`client.url.searchParams` 取票据，`client.send` / `client.close(code)` 模拟服务端。
+
+**`Intl.NumberFormat.format` 接受十进制字符串**（ECMA-402 NumberFormat v3，Node 22 / 现代浏览器），`'12345678901234567.89'` 按原样格式化、不丢精度；TypeScript 6 的 lib 只声明了 `number | bigint`，`shared/utils/decimal.ts` 里做了一次类型转换。

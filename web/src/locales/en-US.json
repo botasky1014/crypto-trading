@@ -23,8 +23,25 @@
   "home": {
     "title": "Trade crypto with virtual funds",
     "subtitle": "Sign up to get your own account with virtual USD and follow the market in real time.",
-    "getStarted": "Sign in or register",
-    "openSettings": "Your settings"
+    "getStarted": "Sign in or register"
+  },
+  "market": {
+    "title": "Market",
+    "signInPrompt": "Sign in to see live prices of the trading pairs.",
+    "columns": {
+      "pair": "Pair",
+      "price": "Price (USD)",
+      "change24h": "24h change",
+      "trend24h": "24h trend"
+    },
+    "trendOf": "24-hour trend of {symbol}",
+    "status": {
+      "idle": "Offline",
+      "connecting": "Connecting…",
+      "open": "Live",
+      "reconnecting": "Reconnecting…"
+    },
+    "noValue": "—"
   },
   "pages": {
     "market": "Market",

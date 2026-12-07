@@ -45,6 +45,11 @@ export function setBaseUrl(url: string) {
   baseUrl = url
 }
 
+/** Origin of the gateway ('' = same origin as the page). */
+export function apiBaseUrl(): string {
+  return baseUrl
+}
+
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown

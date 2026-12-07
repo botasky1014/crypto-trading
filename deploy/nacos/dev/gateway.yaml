@@ -14,6 +14,12 @@ spring:
           # property the gateway sends no X-Forwarded-For at all. Locally the browser connects from
           # loopback; private ranges cover Docker and, from P9, the Envoy pods.
           trusted-proxies: 127\.0\.0\.1|0:0:0:0:0:0:0:1|10\..*|172\.(1[6-9]|2[0-9]|3[01])\..*|192\.168\..*
+          # Browser pages allowed to open the market-data WebSocket besides the gateway's own origin
+          # (cross-site WebSocket hijacking protection of Spring Cloud Gateway 5; other origins get
+          # 403). Keep in line with gateway.cors.allowed-origins. Read at startup.
+          websocket:
+            allowed-origins:
+              - http://localhost:5173
           routes:
             - id: account
               uri: lb://account

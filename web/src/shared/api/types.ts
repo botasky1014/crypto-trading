@@ -209,28 +209,40 @@ export namespace marketData {
       }
       MarketSnapshotResponse: {
         symbol: string
-        price: number | null
+        /** Format: decimal */
+        price: string | null
         /** Format: date-time */
         time: string | null
-        open24h: number | null
-        change24h: number | null
-        changePercent24h: number | null
+        /** Format: decimal */
+        open24h: string | null
+        /** Format: decimal */
+        change24h: string | null
+        /** Format: decimal */
+        changePercent24h: string | null
         bids: components['schemas']['PriceLevelResponse'][]
         asks: components['schemas']['PriceLevelResponse'][]
       }
       PriceLevelResponse: {
-        price: number
-        size: number
+        /** Format: decimal */
+        price: string
+        /** Format: decimal */
+        size: string
       }
       BarResponse: {
         /** Format: date-time */
         time: string
-        open: number
-        high: number
-        low: number
-        close: number
-        volume: number
-        vwap: number | null
+        /** Format: decimal */
+        open: string
+        /** Format: decimal */
+        high: string
+        /** Format: decimal */
+        low: string
+        /** Format: decimal */
+        close: string
+        /** Format: decimal */
+        volume: string
+        /** Format: decimal */
+        vwap: string | null
         /** Format: int64 */
         tradeCount: number | null
       }
@@ -238,10 +250,14 @@ export namespace marketData {
         symbol: string
         /** @enum {string} */
         status: 'ACTIVE' | 'INACTIVE'
-        minOrderSize: number
-        qtyIncrement: number
-        priceIncrement: number
-        minOrderNotional: number
+        /** Format: decimal */
+        minOrderSize: string
+        /** Format: decimal */
+        qtyIncrement: string
+        /** Format: decimal */
+        priceIncrement: string
+        /** Format: decimal */
+        minOrderNotional: string
         /** Format: date-time */
         updatedAt: string
       }

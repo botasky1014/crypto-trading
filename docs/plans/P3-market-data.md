@@ -284,9 +284,19 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/api/assets | jq
 **验证：** 浏览器首页看到 5 个交易对实时跳动；切换涨跌颜色立即生效；断开网络 10 秒再恢复，数据继续更新。
 
 **Checklist：**
-- [ ] 引用计数订阅正确（离开页面后退订）
-- [ ] 断线重连可用
-- [ ] 数字等宽、不抖动
+- [x] 引用计数订阅正确（离开页面后退订）
+- [x] 断线重连可用
+- [x] 数字等宽、不抖动
+
+**完成记录（2026-12-07）：**
+- **用户决定（2026-12-07）：** 首页 `/` 保持公开；行情接口和 WebSocket 票据都要求登录（design.md 8.2 不变），所以未登录时只显示欢迎横幅和"登录后查看实时行情"的提示，不建立连接；登录后显示行情列表（原来登录后的"你的设置"按钮去掉）。
+- `shared/composables/useMarketStream.ts`：`MarketStream`（全局一个实例，登录时启用、退出时关闭）+ `useMarketChannel<T>(channel)`。频道引用计数：第一个使用者发 `subscribe`，最后一个释放时发 `unsubscribe`；没有频道 10 秒后关闭连接。消息先进普通 Map 缓冲，每帧（`requestAnimationFrame`）把每个频道的最新值写进它的 `shallowRef`。断线后按 1s、2s、4s…（上限 30s，±20% 抖动）重连，每次重新取票据并重新订阅全部频道；每 15 秒 ping，40 秒没有任何消息就主动断开重连（网络断了连接可能不报关闭）；浏览器 `online` 事件立即重连。协议类型 `TickerData` / `BookData` / `BarData` 也在这个文件里。
+- `modules/market`：`MarketTable`（`GET /api/assets` 的顺序）、`MarketRow`（先显示快照 `/snapshot` 的价格和涨跌，之后用推送的 ticker；点击进入 `/trade/BTC-USD`）、`SparkLine`（`/bars?tf=15m` 最近 24 小时 96 根收盘价 + 实时价，每分钟刷新；颜色按 24 小时涨跌方向）、`StreamStatusBadge`（实时 / 连接中 / 重新连接中）。没有成交的交易对（mock 里的 DOGE/USD）显示"—"。
+- `shared/utils/decimal.ts`（decimal.js 10.6.0）：价格按交易对固定小数位显示（≥1 两位，≥0.01 四位，否则八位，不超过 `priceIncrement` 的位数），向零截断；`Intl.NumberFormat` 直接格式化十进制字符串（不经过浮点）。涨跌百分比 `+1.23%`，颜色用 `text-up` / `text-down`（随 `data-price-color` 切换）。数字列 `tabular-nums`。
+- **契约修正（common-web）：** springdoc 把 `BigDecimal` 写成 `number`，而 JSON 实际是字符串（design.md 7.1），生成的前端类型因此不对。新增 `DecimalAsStringModelConverter`，金额在 OpenAPI 中是 `{"type":"string","format":"decimal"}`；重新生成了 `web/src/shared/api/types.ts`。
+- **gateway：** Spring Cloud Gateway 5 默认只允许同源页面打开 WebSocket（其他 Origin 403，防跨站 WebSocket 劫持）。gateway.yaml 增加 `spring.cloud.gateway.server.webflux.websocket.allowed-origins: [http://localhost:5173]`（与 CORS 一致，启动时读取），已发布到 Nacos；`http://evil.example` 仍是 403。
+- 测试：`decimal.spec.ts`（6）、`useMarketStream.spec.ts`（7，MSW `ws.link`：只在登录且有频道时连接、引用计数、一帧合并 10 条消息只触发一次更新、忽略未订阅频道、换票据重连并重新订阅、取票据失败时继续重试、退出时关闭）、`MarketView.spec.ts`（6：未登录不请求、快照 → 推送更新、无成交显示"—"、涨跌颜色与偏好切换、离开页面退订、中文）；E2E 冒烟测试增加"首页列出 5 个交易对、WebSocket 状态为 open"（E2E 现在也需要 market-data、`mq`、`mock`）。前端测试 68 个、`pnpm -C web build`、`./gradlew build` 通过。
+- 手工验证（浏览器面板，alice，alpaca-mock）：首页 5 个交易对，状态"实时"，BTC/USD 价格随推送变化，桌面宽度显示走势小图；切换 `data-price-color` 后同一涨幅单元格从 `oklch(0.68 0.19 25)`（红）变为 `oklch(0.7 0.16 155)`（绿）；价格列 `font-variant-numeric: tabular-nums`。断线：停掉 gateway 10 秒，期间取票据失败（连接被拒），恢复后用新票据重连，状态回到"实时"、价格继续更新。离开首页 10 秒后 market-data 的 `push_ws_connections_current` 从 1 变为 0。
 
 ---
 

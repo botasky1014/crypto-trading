@@ -1270,6 +1270,8 @@ web/src/
 - 服务端数据用 TanStack Query；Pinia 只存用户、主题、订阅等客户端状态。
 - 一个全局 WebSocket 连接（`useMarketStream`），按页面订阅 / 退订频道，引用计数管理；断线自动重连并重新订阅。
 - 推送数据先写入非响应式缓冲区，`requestAnimationFrame` 每帧合并一次再写入 `shallowRef`。
+- 行情接口和推送都要求登录（8.2）：首页未登录时只显示欢迎横幅和登录提示，不建立 WebSocket（P3-T09 用户决定）。
+- 浏览器跨源打开 WebSocket 时，gateway 只接受 `spring.cloud.gateway.server.webflux.websocket.allowed-origins` 中的页面来源（与 CORS 来源一致），防止跨站 WebSocket 劫持。
 - 金额计算用 decimal.js，展示用 `Intl.NumberFormat` 并按资产精度截断。
 - 类型从 gateway 聚合的 OpenAPI 文档生成（openapi-typescript）。
 

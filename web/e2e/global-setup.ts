@@ -18,6 +18,11 @@ const REQUIRED = [
     url: 'http://localhost:8080/api-docs/account',
     start: './gradlew :services:account:bootRun',
   },
+  {
+    name: 'market-data (through the gateway)',
+    url: 'http://localhost:8080/api-docs/market-data',
+    start: 'scripts/dev.sh up core mq mock && ./gradlew :services:market-data:bootRun',
+  },
 ]
 
 export default async function globalSetup() {

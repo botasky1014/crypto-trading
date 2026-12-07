@@ -1,6 +1,7 @@
 package com.cryptotrading.common.web;
 
 import com.cryptotrading.common.web.jackson.JacksonConventions;
+import com.cryptotrading.common.web.openapi.DecimalAsStringModelConverter;
 import com.cryptotrading.common.web.openapi.NullabilityModelConverter;
 import com.cryptotrading.common.web.problem.ProblemDetailsExceptionHandler;
 import com.cryptotrading.common.web.version.ApiVersioning;
@@ -48,8 +49,8 @@ public class CommonWebAutoConfiguration {
     }
 
     /**
-     * OpenAPI schemas follow the code's nullness rules (only for services with springdoc); springdoc
-     * registers every {@code ModelConverter} bean.
+     * OpenAPI schemas follow the code's nullness rules and describe amounts as strings (only for
+     * services with springdoc); springdoc registers every {@code ModelConverter} bean.
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(
@@ -62,6 +63,11 @@ public class CommonWebAutoConfiguration {
         @Bean
         NullabilityModelConverter cryptoTradingNullabilityModelConverter() {
             return new NullabilityModelConverter();
+        }
+
+        @Bean
+        DecimalAsStringModelConverter cryptoTradingDecimalAsStringModelConverter() {
+            return new DecimalAsStringModelConverter();
         }
     }
 }

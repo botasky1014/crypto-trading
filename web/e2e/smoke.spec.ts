@@ -7,7 +7,8 @@ import zhCN from '../src/locales/zh-CN.json' with { type: 'json' }
 
 /**
  * Smoke test of the main sign-in flow (P1-T07): register a new user in Keycloak, come back signed
- * in, see the user's email in the settings, switch the language, sign out. Texts come from the
+ * in, see live market data on the home page (P3-T09), see the user's email in the settings, switch
+ * the language, sign out. Texts come from the
  * locale files, so the test follows copy changes and contains no Chinese itself.
  *
  * Every run registers a new Keycloak user `e2e-<random>` (cleared with `scripts/dev.sh reset`).
@@ -55,6 +56,16 @@ test('register, sign in, see the profile, switch language, sign out', async ({ p
 
     await expect(page).toHaveURL('/')
     await expect(page.getByTestId('username')).toHaveText(user.username)
+  })
+
+  await test.step('the home page lists the pairs with live prices', async () => {
+    await expect(page.getByRole('heading', { level: 1, name: enUS.market.title })).toBeVisible()
+    await expect(page.locator('tbody tr[data-symbol]')).toHaveCount(5)
+    await expect(page.locator('tr[data-symbol="BTC/USD"] [data-testid="price"]')).toHaveText(
+      /^[\d,]+\.\d{2}$/,
+    )
+    // The WebSocket through the gateway is open (ticket, origin check, subscription).
+    await expect(page.getByTestId('stream-status')).toHaveAttribute('data-status', 'open')
   })
 
   await test.step('the settings page shows the user', async () => {

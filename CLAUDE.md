@@ -49,7 +49,7 @@
 | 前端开发 | `pnpm -C web dev` |
 | 生成前端 API 类型 | `pnpm -C web gen:api`（需要 gateway 和服务在运行） |
 | Alpaca 命令行（P2-T08） | `scripts/alpaca-probe.sh [--target=mock\|paper] [命令]`（不带命令进入交互模式，需要终端；见 `docs/alpaca-mock/alpaca-probe.md`） |
-| E2E 冒烟测试 | `pnpm -C web e2e`（需要 `core` 与 account、gateway 在运行；失败时截图、录像在 `web/test-results/`） |
+| E2E 冒烟测试 | `pnpm -C web e2e`（需要 `core mq mock` 与 account、gateway、market-data 在运行；失败时截图、录像在 `web/test-results/`） |
 
 新增服务时，在 `deploy/compose/prometheus/targets/*.json` 里加一条抓取目标（`host.docker.internal:<端口>`），并依赖 `libs:common-observability`（Actuator、Prometheus 指标、公共标签、ECS JSON 日志，零配置）。Grafana 大盘只改 `deploy/grafana/dashboards/*.json`，标题和面板名用英文。
 
@@ -75,7 +75,7 @@
 - Keycloak（`core`，http://localhost:8180）：realm 文件 `deploy/keycloak/realm-crypto-trading.json` 只在 realm 不存在时导入，文件里的密钥一律写成 `${ENV}` 占位符（值在 `.env.local`，经 Compose 传给容器）；控制台改了 realm 后用 `scripts/keycloak-export.sh` 导出回仓库。令牌 issuer 固定为 `http://localhost:8180/realms/crypto-trading`。
 - Jackson 3 中，JSON 缺少的字段映射到基本类型（`boolean`、`long`、`double`）会报错（`FAIL_ON_NULL_FOR_PRIMITIVES` 默认开启）：外部 JSON 里可能缺省的字段用包装类型并标 `@Nullable`。
 - 动态刷新的配置用可变的 `@ConfigurationProperties` 类（不用 record）。不连 Nacos 的切片测试要关闭 `spring.cloud.nacos.config.enabled` / `discovery.enabled`，并设置 `spring.config.on-not-found=ignore`（放在测试资源 `no-nacos.properties`，用 `@TestPropertySource(locations = "classpath:no-nacos.properties")` 引用）。
-- API 文档：服务只引入 `springdoc-openapi-starter-webmvc-api`（`/v3/api-docs`，显式设置 `springdoc.api-docs.enabled: true`，`paths-to-match: /api/**`），在 `config/` 声明 Keycloak 授权码安全方案；Swagger UI 由 gateway 聚合。
+- API 文档（金额 `BigDecimal` 由 common-web 描述为 `string`/`decimal`，与 JSON 一致）：服务只引入 `springdoc-openapi-starter-webmvc-api`（`/v3/api-docs`，显式设置 `springdoc.api-docs.enabled: true`，`paths-to-match: /api/**`），在 `config/` 声明 Keycloak 授权码安全方案；Swagger UI 由 gateway 聚合。
 - `http/*.http` 调用需要登录的接口时用 `Authorization: Bearer {{$auth.token("keycloak")}}`（`http/http-client.env.json` 环境 `dev`，client `web` + PKCE）。
 
 ## 代码约定
@@ -106,6 +106,8 @@
   - shadcn-vue 组件用 CLI 生成到 `src/shared/components/ui`（`pnpm dlx shadcn-vue@<版本> add <组件>`），之后检查 `import { cn }` 的路径应为 `@/shared/utils/cn`，并删掉 CLI 可能多装的包。
   - 颜色、圆角只用 `styles/tokens.css` 中的令牌（Tailwind 类 `bg-primary`、`text-up` / `text-down` 等），不写死颜色。数字、金额、日期用 `shared/utils/format.ts`（`Intl`）格式化。
   - 接口统一走 `shared/api/http.ts` 的 `request()`（带令牌、401 续期重试、`ApiError`）；错误用 `ErrorAlert` / `useErrorMessage` 显示。服务端数据用 TanStack Query，全局状态放 `shared/stores/`。
+  - 实时行情只通过 `shared/composables/useMarketStream.ts` 的 `useMarketChannel<T>('ticker:BTC/USD')` 获取（全局一个连接、按频道引用计数、每帧合并），不要自己 `new WebSocket`；频道和数据格式见 design.md 7.3。行情数据要求登录，组件只在已登录时使用。
+  - 金额、价格是字符串：计算用 decimal.js，显示用 `shared/utils/decimal.ts`（`formatDecimal` 截断到固定小数位、`formatPercentChange`、`direction`），不要 `Number()` 后再算（画图除外）。
   - 需要登录的路由加 `meta: { requiresAuth: true }`。
   - 测试用 Vitest + MSW（`src/test/server.ts`），挂载组件用 `src/test/render.ts`；测试里的中文断言读 `zh-CN.json` 的值。
   - E2E 用 Playwright（`web/e2e/`），每个阶段往里加场景；文案从语言包读取，Keycloak 页面用字段 id 定位。
@@ -116,5 +118,5 @@
   - P0-T08 起 `./gradlew build` 会用 `scripts/check-no-chinese.sh` 检查。
 - CI：`.github/workflows/ci.yml`，执行 `./gradlew build integrationTest jacocoTestReport`。Action 固定到 commit SHA 并在注释写版本；改工作流后本地跑 `actionlint`。
 - 服务间通信：order 调 risk 用 gRPC；同步调用用 REST（HTTP Interface + LoadBalancer）；事件走 Kafka（Avro）。内部接口的路径前缀是 `/internal`，gateway 不路由这些接口。
-- gateway（WebFlux）：路由、限流参数、CORS 来源、Swagger UI 文档列表都在 Nacos `gateway.yaml`。新增服务时加一条 API 路由（`lb://<服务>`，带 `RequestRateLimiter`）、一条文档路由（`/api-docs/<服务>` → `SetPath=/v3/api-docs`）、一个 `springdoc.swagger-ui.urls` 条目。限流是每个用户一个桶（`gw:rl:{sub}`，`UserRateLimiter`），不要换回自带的 `RedisRateLimiter`（它是每条路由一个桶）。中间件地址在 Nacos `common.yaml`，密码只在 `.env.local`。
+- gateway（WebFlux）：路由、限流参数、CORS 来源、WebSocket 允许的页面来源（`spring.cloud.gateway.server.webflux.websocket.allowed-origins`，与 CORS 一致，否则浏览器握手 403）、Swagger UI 文档列表都在 Nacos `gateway.yaml`。新增服务时加一条 API 路由（`lb://<服务>`，带 `RequestRateLimiter`）、一条文档路由（`/api-docs/<服务>` → `SetPath=/v3/api-docs`）、一个 `springdoc.swagger-ui.urls` 条目。限流是每个用户一个桶（`gw:rl:{sub}`，`UserRateLimiter`），不要换回自带的 `RedisRateLimiter`（它是每条路由一个桶）。中间件地址在 Nacos `common.yaml`，密码只在 `.env.local`。
 - 服务默认 `server.forward-headers-strategy=native`（common-web `WebDefaults`），信任内网来源的 `X-Forwarded-*`；gateway 自己设为 `none`。
