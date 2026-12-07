@@ -64,9 +64,16 @@ grpcurl -plaintext -d '{"user_id":"1","symbol":"BTC/USD","side":"BUY","type":"LI
 **验证：** 参数化测试覆盖转换表中每一个合法转换和全部非法转换。
 
 **Checklist：**
-- [ ] 转换表与 design.md 图一致
-- [ ] 非法转换全部被拒绝
-- [ ] 只能向前推进（测试）
+- [x] 转换表与 design.md 图一致
+- [x] 非法转换全部被拒绝
+- [x] 只能向前推进（测试）
+
+**完成说明（2026-12-07）：**
+- 用户决定：design.md 图中的 `UNKNOWN → SUBMITTING`（后退）和 `PARTIALLY_FILLED → PARTIALLY_FILLED`（同 rank）不满足"rank 递增"，作为两个带专门保护的例外：前者要求当前状态正好是 `UNKNOWN`，后者状态不变、要求累计成交量变大。design.md 5.3.1 已补充。
+- `services/order`（8083）：`statemachine/`（`OrderStatus` 带 rank、`OrderEvent`、`Transition`、`TransitionGuard`、`OrderStateMachine.TRANSITIONS` 集中定义 19 条转换，`transition(from, event)` 返回转换或抛 `IllegalTransitionException`）；`OrderMapper.transition` 是带保护的更新语句；`OrderStatusService.apply` 是唯一改状态的入口。本任务只有骨架，没有接口；依赖 common-web / common-mybatis / common-observability、Nacos、Flyway，Vault、Kafka、Leader、risk、ledger 在后续任务加入。
+- Flyway `V1__orders.sql`：`orders`（另加 `user_id`、`symbol`、`alpaca_order_id`、`reject_reason` 和生成列 `status_rank`；CHECK 限制类型、有效期、状态，`qty` / `notional` 正好一个，限价单必须有正的限价，市价单不能有）、`order_fill`（`execution_id` 唯一）、`order_idempotency`（主键 `(user_id, idempotency_key)`，记录首次的 `order_id`），以及 `INT_LOCK`、`leader_epoch`、`outbox`、`audit_outbox`、`consumed_event`、`shedlock`（从片段和 ledger 复制）。schema 名 `order` 是保留字，JDBC 驱动和 Flyway 会自己加引号，配置里直接写 `order`。
+- 测试：单元测试 178 个，其中参数化测试覆盖 19 条合法转换和全部 125 个非法的（状态, 事件）组合，另外检查转换表与图中的边逐条一致（测试里独立写了一份图的边）、`FORWARD` 转换都是 rank 增大、两个例外只出现在指定的边上、终态没有出边。`OrderMapperTest`（Testcontainers PostgreSQL）12 个：生成列的 rank 与枚举一致；过期、重复、版本冲突的更新都不生效；`RESUBMIT` 只对仍是 `UNKNOWN` 的订单生效；部分成交只在累计量变大时生效；`filled_qty` 不会减少；非法的类型、有效期、状态、数量组合被 CHECK 拒绝（测试发现"限价单限价为空"一开始没有被拒绝：CHECK 结果是 NULL 时视为通过，已加 `IS NOT NULL`）。
+- 联调：在开发库启动 order，Flyway 在 schema `order` 建好 9 张表（属主 `order`），health 为 UP，Prometheus 目标 8083 为 up。
 
 ---
 

@@ -1,0 +1,43 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: order
+  threads:
+    virtual:
+      enabled: true
+  config:
+    # Required imports: startup fails if Nacos or a config is missing.
+    # common.yaml: middleware addresses; order.yaml: business settings (design.md 5.10).
+    # Vault (the Alpaca key, the svc-order client secret) is added with the Saga (P5-T03 / T04).
+    import:
+      - nacos:common.yaml
+      - nacos:order.yaml
+  cloud:
+    nacos:
+      # Namespace `dev`, account svc-dev (read config, register); see services/account.
+      config:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: dev
+        username: ${NACOS_USERNAME:svc-dev}
+        password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
+        file-extension: yaml
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: dev
+        username: ${NACOS_USERNAME:svc-dev}
+        password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
+  # Own schema and login role `order` (design.md 6.1; created by deploy/compose/postgres/init). "order" is a
+  # reserved word: the JDBC driver and Flyway quote the schema name themselves.
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:crypto}
+    username: ${DB_USERNAME:order}
+    password: ${DB_PASSWORD_ORDER:}
+    hikari:
+      schema: order
+      maximum-pool-size: 10
+  flyway:
+    schemas: order
+    default-schema: order
+    create-schemas: false

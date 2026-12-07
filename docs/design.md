@@ -310,6 +310,8 @@ stateDiagram-v2
 - 状态用枚举 + 转换表建模（`statemachine/` 目录），参数化测试覆盖全部合法 / 非法转换。
 - **状态只能向前推进：** 每个状态有序号 `rank`，更新语句带 `WHERE version=? AND rank(当前) < rank(目标)`，旧的、重复的回报自然被忽略。
 - `filled_qty` 以 Alpaca 回报中的**累计**成交量为准（取最大值），天然抗重复。
+- **图中两处不满足"rank 递增"（用户决定，2026-12-07，P5-T02）：** 转换表给每条转换标一个保护方式。普通转换（`FORWARD`）用 `WHERE id=? AND version=? AND status_rank < rank(目标)`；`UNKNOWN → SUBMITTING`（`EXACT_STATUS`）只由 UNKNOWN 补偿任务在 Alpaca 返回 404 后使用，条件是 `status = 'UNKNOWN' AND version=?`，期间若回报已把订单推进到 `ACCEPTED` 就不生效；`PARTIALLY_FILLED → PARTIALLY_FILLED`（`FILL_PROGRESS`）状态不变、只推进成交，条件是 `status = 'PARTIALLY_FILLED' AND version=? AND filled_qty < 新的累计量`，重复或乱序的部分成交回报被忽略。
+- **实现（P5-T02）：** rank 依次为 `NEW` 0、`FUNDS_FROZEN` 1、`SUBMITTING` 2、`UNKNOWN` 3、`ACCEPTED` 4、`PARTIALLY_FILLED` 5、`CANCEL_REQUESTED` 6，五个终态都是 7（终态之间不能互相转换，也没有出边）。`orders.status_rank` 是按 `status` 计算的生成列，与 Java 枚举的 rank 由测试保持一致。事件：`REJECT_LOCALLY`、`FREEZE_FUNDS`、`SUBMIT`、`ACCEPT`（提交返回、`new` 回报、UNKNOWN 后查到）、`REJECT`、`SUBMIT_UNCERTAIN`、`RESUBMIT`、`PARTIAL_FILL`、`FILL`、`REQUEST_CANCEL`、`CANCEL`、`EXPIRE`。所有状态变化都经过 `OrderStatusService.apply`（同一条语句里一起写入 `filled_qty`（取较大值）、`avg_fill_price`、`alpaca_order_id`、`reject_reason`），返回 false 表示订单已被别人修改或已经更靠后。图中没有 `CANCEL_REQUESTED → PARTIALLY_FILLED`：撤单请求之后到达的部分成交只记成交（P5-T05 处理），状态不变。
 - 订单来源 `source`：`MANUAL` / `STRATEGY` / `RESET`。
 
 #### 5.3.2 下单时序（Saga）

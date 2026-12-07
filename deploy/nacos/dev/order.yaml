@@ -1,0 +1,7 @@
+# Initial config of the order service (design.md 5.10). Published to namespace `dev`, group DEFAULT_GROUP by
+# `scripts/dev.sh up core` only when it does not exist yet; later edits are made in Nacos and are never
+# overwritten by this file.
+#
+# No settings yet: the rate limits, recovery and polling intervals are added with the Saga (P5-T03 onwards).
+# The file must exist because the service imports it (`spring.config.import: nacos:order.yaml`).
+order: {}

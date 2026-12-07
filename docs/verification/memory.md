@@ -212,3 +212,13 @@ hello 的 JVM：堆已用 81 MiB、已提交 249 MiB（SerialGC 的初始堆按�
 | risk（宿主机进程，gRPC Netty + Tomcat 只给 Actuator） | RSS 146～166 MiB（非堆 94 MiB，线程 129 个） | 每个服务约 0.4 GB | 约 −60% |
 
 - 目前最小的服务：没有数据库、Vault、Kafka。非堆比 market-data（131～159 MiB）少，多出来的只有 grpc-java / Netty 和 protobuf 的类。
+
+## P5-T02：order 骨架（2026-12-07）
+
+`scripts/dev.sh up core mq mock obs`，order 用 `bootRun` 在宿主机运行（`-Xmx256m -XX:+UseSerialGC`），只连 PostgreSQL 和 Nacos，Flyway 建表后空闲约 30 秒读取。
+
+| 组件 | 读数 | design.md 10.1 估算 | 差异 |
+| --- | --- | --- | --- |
+| order（宿主机进程，骨架） | RSS 175 MiB | 每个服务约 0.4 GB | 约 −57% |
+
+- 只是骨架（没有 Kafka、Vault、Alpaca starter、gRPC 客户端），P5 后续任务接入下单链路后复测。

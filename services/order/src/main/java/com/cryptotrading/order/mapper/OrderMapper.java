@@ -1,0 +1,54 @@
+package com.cryptotrading.order.mapper;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.cryptotrading.order.model.entity.Order;
+import com.cryptotrading.order.statemachine.OrderStatus;
+import com.cryptotrading.order.statemachine.TransitionGuard;
+import java.math.BigDecimal;
+import java.time.Instant;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Update;
+import org.jspecify.annotations.Nullable;
+
+@Mapper
+public interface OrderMapper extends BaseMapper<Order> {
+
+    /**
+     * Moves the order from {@code from} to {@code to} when it is still at {@code version} and the guard holds
+     * (TransitionGuard): FORWARD needs {@code status_rank < toRank}; EXACT_STATUS needs {@code status = from};
+     * FILL_PROGRESS needs {@code status = from} and a cumulative fill larger than the stored one. {@code
+     * filled_qty} only grows. Null optional values leave their columns unchanged.
+     *
+     * @return 1 when the order changed, 0 when it was changed by someone else or is already further
+     */
+    @Update("""
+            <script>
+            UPDATE orders
+            SET status = #{to}, version = version + 1, updated_at = #{updatedAt}, updated_by = #{updatedBy}
+            <if test="filledQty != null">, filled_qty = GREATEST(filled_qty, #{filledQty})</if>
+            <if test="avgFillPrice != null">, avg_fill_price = #{avgFillPrice}</if>
+            <if test="alpacaOrderId != null">, alpaca_order_id = #{alpacaOrderId}</if>
+            <if test="rejectReason != null">, reject_reason = #{rejectReason}</if>
+            WHERE id = #{id} AND version = #{version}
+            <choose>
+              <when test="guard.name() == 'FORWARD'">AND status_rank &lt; #{toRank}</when>
+              <when test="guard.name() == 'EXACT_STATUS'">AND status = #{from}</when>
+              <otherwise>AND status = #{from} AND filled_qty &lt; #{filledQty}</otherwise>
+            </choose>
+            </script>
+            """)
+    int transition(
+            @Param("id") long id,
+            @Param("version") long version,
+            @Param("from") OrderStatus from,
+            @Param("to") OrderStatus to,
+            @Param("toRank") int toRank,
+            @Param("guard") TransitionGuard guard,
+            @Param("filledQty") @Nullable BigDecimal filledQty,
+            @Param("avgFillPrice") @Nullable BigDecimal avgFillPrice,
+            @Param("alpacaOrderId") @Nullable String alpacaOrderId,
+            @Param("rejectReason") @Nullable String rejectReason,
+            @Param("updatedAt") Instant updatedAt,
+            @Param("updatedBy") String updatedBy);
+}
