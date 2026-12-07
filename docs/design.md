@@ -664,6 +664,7 @@ sequenceDiagram
 - 表结构全部由 Flyway 管理，MyBatis-Plus 不自动建表。
 - 金额 `NUMERIC(38,18)`；时间 `TIMESTAMPTZ`（UTC）。
 - 每个写库服务都有 `outbox`、`audit_outbox`、`consumed_event` 表。
+- **Outbox 投递（P4-T01，自研轮询式）：** 表结构在 `libs/common-mybatis` 的 `db/fragments/outbox.sql`，服务复制进自己的 Flyway 脚本；业务代码在本地事务中调用 common-kafka 的 `EventOutbox.publish`，事件以 Avro 编码存入表中，common-kafka 的投递线程在提交后发送到 Kafka。每个实例一个投递线程，多个实例同时运行：每批用 `FOR UPDATE SKIP LOCKED` 锁定各 key 的第一条待发消息和它后面的消息，所以**同一 Topic、同一 key 的消息按写入顺序发送**，不同 key 分散到各实例。投递至少一次（崩溃时整批重发），消费端按 `eventId` 去重。失败按指数退避一直重试（1 秒起，上限 5 分钟），失败次数达到阈值（默认 10）即视为卡住并告警；某条失败时，同 key 后面的消息等它成功后再发。写入时的 trace 上下文存进消息头，投递时作为父级。已发送的记录保留 3 天。
 - 所有业务表都有 `created_at`、`created_by`、`updated_at`、`updated_by`，由 MyBatis-Plus 自动填充。
 - 例外（用户决定，2026-12-07）：行情时序表 `bar_1m`、`bar_agg`、`bar_1d` 不是业务记录，不带审计列，只有 K 线本身的字段。
 
@@ -902,6 +903,9 @@ flowchart LR
 | `alpaca_http_requests_seconds` | Histogram | endpoint, status | Alpaca 调用耗时 |
 | `platform_funds_available` | Gauge | asset | PLATFORM 资金池余额 |
 | `ledger_reconcile_diff_current` | Gauge | — | 未处理的对账差异数 |
+| `outbox_sent_total` / `outbox_send_failed_total` | Counter | topic | Outbox 送达条数 / 失败的投递次数（各实例分别计数） |
+| `outbox_pending_current` / `outbox_stuck_current` | Gauge | — | 待发消息数 / 失败次数达到阈值的待发消息数（读自服务自己的 `outbox` 表，各实例数值相同，取 max） |
+| `outbox_oldest_pending_seconds` | Gauge | — | 最早一条待发消息的等待时间 |
 | `md_e2e_latency_seconds` | Histogram | symbol, channel | 行情端到端延迟：Alpaca 时间戳 → 推送交给浏览器连接；channel 为 `ticker` / `book`（K 线的时间是开始时间，不计） |
 | `md_ws_reconnect_total` | Counter | stream, reason | 行情连接重连次数 |
 | `md_messages_total` | Counter | symbol, type | Leader 发出的行情消息数（trade / quote / bar / orderbook），"各交易对消息速率"取自它 |
@@ -924,6 +928,7 @@ flowchart LR
 | 行情延迟 | 端到端延迟 P99 > 2 秒持续 5 分钟 |
 | 订单卡住 | `order_unknown_current > 0` 持续 5 分钟 |
 | 对账差异 | `ledger_reconcile_diff_current > 0` |
+| Outbox 卡住 | 任一服务 `outbox_stuck_current > 0` |
 | 资金池不足 | `platform_funds_available{asset="USD"} < 10 × 开户金额` |
 | 消费积压 | 任一消费组 lag > 10000 持续 5 分钟 |
 | 下单 SLO | 下单接口成功率 99.5%（30 天窗口），燃烧率告警 |

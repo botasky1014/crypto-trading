@@ -1,3 +1,4 @@
 # Mapper slice tests (@MybatisPlusTest) get the same plugins and auto-fill as the service.
 com.cryptotrading.common.mybatis.CommonMybatisAutoConfiguration
 com.cryptotrading.common.mybatis.consumed.ConsumedEventAutoConfiguration
+com.cryptotrading.common.mybatis.outbox.OutboxAutoConfiguration

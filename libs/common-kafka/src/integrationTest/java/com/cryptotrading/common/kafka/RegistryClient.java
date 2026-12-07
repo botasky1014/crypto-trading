@@ -10,17 +10,18 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The Apicurio REST calls of scripts/schema-register.sh, for tests: create or find the artifact
- * {@code <topic>-value} in group {@code default}, and set its BACKWARD compatibility rule.
+ * {@code <topic>-value} in group {@code default}, and set its BACKWARD compatibility rule. Public for the outbox
+ * test in another package.
  */
-record RegistryClient(String registryUrl) {
+public record RegistryClient(String registryUrl) {
 
-    static final JsonMapper JSON = JsonMapper.builder().build();
+    public static final JsonMapper JSON = JsonMapper.builder().build();
     static final HttpClient HTTP = HttpClient.newHttpClient();
 
     /** Response status and body. */
-    record Response(int status, String body) {}
+    public record Response(int status, String body) {}
 
-    Response register(String topic, String schema, boolean dryRun) {
+    public Response register(String topic, String schema, boolean dryRun) {
         ObjectNode body = JSON.createObjectNode();
         body.put("artifactId", topic + "-value");
         body.put("artifactType", "AVRO");
@@ -32,7 +33,7 @@ record RegistryClient(String registryUrl) {
                 body.toString());
     }
 
-    Response backwardRule(String topic) {
+    public Response backwardRule(String topic) {
         return post(
                 "/groups/default/artifacts/" + topic + "-value/rules",
                 "{\"ruleType\":\"COMPATIBILITY\",\"config\":\"BACKWARD\"}");

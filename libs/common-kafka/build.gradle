@@ -22,8 +22,15 @@ dependencies {
     runtimeOnly 'io.apicurio:apicurio-registry-java-sdk-adapter-jdk'
     // consumed_event lives in common-mybatis; ConsumedEvents is only created when the service uses it.
     compileOnly project(':libs:common-mybatis')
+    // Outbox metrics (P4-T01); every service has Micrometer through common-observability anyway.
+    implementation 'io.micrometer:micrometer-core'
+    // Outbox trace context: used when the service has Micrometer Tracing (P8), skipped otherwise.
+    compileOnly 'io.micrometer:micrometer-tracing'
 
     testImplementation project(':libs:common-mybatis')
+    testImplementation 'io.micrometer:micrometer-tracing'
+    testImplementation 'io.micrometer:micrometer-tracing-bridge-otel'
+    testImplementation 'io.opentelemetry:opentelemetry-sdk-testing'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
 
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'
@@ -33,4 +40,13 @@ dependencies {
     integrationTestImplementation 'org.testcontainers:testcontainers-kafka'
     integrationTestImplementation 'org.awaitility:awaitility'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-jackson'
+    // Outbox (P4-T01): PostgreSQL through common-mybatis and Flyway, tracing through the OpenTelemetry bridge.
+    integrationTestImplementation project(':libs:common-mybatis')
+    integrationTestImplementation 'io.micrometer:micrometer-core'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-flyway'
+    integrationTestImplementation 'org.testcontainers:testcontainers-postgresql'
+    integrationTestImplementation 'io.micrometer:micrometer-tracing-bridge-otel'
+    integrationTestImplementation 'io.opentelemetry:opentelemetry-sdk-testing'
+    integrationTestRuntimeOnly 'org.flywaydb:flyway-database-postgresql'
+    integrationTestRuntimeOnly 'org.postgresql:postgresql'
 }

@@ -13,8 +13,11 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.stereotype.Component;
 
-/** A service with common-kafka: one listener that works and one that always fails. */
-@SpringBootApplication
+/**
+ * A service with common-kafka: one listener that works and one that always fails. Without a database: the
+ * PostgreSQL driver and Flyway on this test classpath are for the outbox test (package com.cryptotrading.outboxit).
+ */
+@SpringBootApplication(excludeName = "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration")
 public class KafkaTestApplication {
 
     static final String TRADES = "md.trades";

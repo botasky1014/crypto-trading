@@ -29,9 +29,18 @@
 **验证：** 集成测试：业务事务回滚时消息不发送；投递中断后重启能继续；两个实例并发投递不重复（每条消息只发送一次，消费端去重兜底）。
 
 **Checklist：**
-- [ ] 回滚不发送
-- [ ] 并发投递不重复
-- [ ] 失败重试与告警指标可见
+- [x] 回滚不发送
+- [x] 并发投递不重复
+- [x] 失败重试与告警指标可见
+
+**完成记录（2026-12-07）：**
+- common-mybatis：表片段 `db/fragments/outbox.sql`（按计划的字段，另加 `payload_type`、`last_error`、`sent_at`）、`OutboxWriter`（只能在事务里写）、`OutboxStore`。
+- common-kafka：服务调用 `EventOutbox.publish(topic, key, event[, headers])`，事件以 Avro single-object 编码存储；`OutboxDispatcher` 在服务有 `outbox` 表时自动启动（每个实例一个线程，`crypto-trading.outbox.*` 可调）。每批一个数据库事务：锁定 → 发送 → 标记 `SENT` 或记下次尝试时间（指数退避 1 秒起、上限 5 分钟，一直重试）；崩溃时事务回滚，消息由下一次轮询重发（至少一次，消费端按 `eventId` 去重）。
+- **同一 key 按写入顺序投递**（BalanceChanged、审计事件都需要）：每批先用 `FOR UPDATE SKIP LOCKED` 锁各 key 的第一条待发消息，再锁这些 key 后面的消息；前面还有未发消息（在别的实例手里或在等重试）的消息不会被取走。所以不同 key 分散到各实例并行，同一 key 只由一个实例按顺序发送；一条失败后，同 key 后面的消息等它重试。
+- 写入时把当前 trace 上下文（`traceparent`）存进消息头，投递时以它为父 span 发送（`outbox send`）；没有 Micrometer Tracing 时（P8 之前）不做任何事。
+- 已发送的记录每小时清理一次，保留 3 天。
+- 指标：`outbox_sent_total{topic}`、`outbox_send_failed_total{topic}`、`outbox_pending_current`、`outbox_stuck_current`（失败次数 ≥ `alert-attempts`，默认 10，同时记 ERROR 日志）、`outbox_oldest_pending_seconds`。告警规则文件在 P8 加（design.md 9.4"Outbox 卡住"）。
+- 验证：`./gradlew :libs:common-mybatis:integrationTest :libs:common-kafka:integrationTest` 全部通过。`OutboxStoreTest`（11 个）：事务外写入被拒、回滚不留记录、`SKIP LOCKED` 下两个实例分到不同 key、同 key 后续消息等待、失败退避与阻塞、统计、清理。`OutboxIntegrationTest`（6 个，PostgreSQL + Kafka 4.4.0（关闭自动建 Topic）+ Apicurio）：回滚的事件不发送；Topic 不存在时重试、`outbox_send_failed_total` 增加、`outbox_stuck_current` 变为 1，建 Topic 后送达并归零；模拟崩溃的实例持锁时消息不发出、事务结束后按顺序送达；第二个 Spring 应用作为第二个实例并发投递 20 个 key × 30 条，600 条恰好各收到一次、每个 key 顺序正确、两个实例都发送了消息；trace 上下文从业务事务传到消息头和 `outbox send` span。连续运行 3 次稳定。细节见 `docs/verification/compatibility.md` P4-T01。
 
 ---
 

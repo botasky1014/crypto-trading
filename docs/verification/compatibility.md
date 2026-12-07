@@ -407,3 +407,13 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
   - 客户端超时只在专门测试超时的用例里调短，其他用例保持宽松。
   - 不要断言"某件事在 N 毫秒内发生"这类上限；要检查的状态（如失败计数被重置）直接断言状态本身。
 
+
+## P4-T01：Outbox（PostgreSQL 18 + Spring Kafka 4.1.3 + Kafka 客户端 4.2.2，2026-12-07）
+
+- **按 key 保序与多实例并发要一起考虑。** 只用 `ORDER BY id LIMIT n FOR UPDATE SKIP LOCKED` 取一批时，实例 B 会跳过 A 锁住的消息去发同一 key 后面的消息，顺序就乱了；如果再过滤掉"前面还有未发消息"的行，B 拿到的批次又几乎全被过滤掉（A 发完一批立刻取下一批，B 很难抢到）。最终做法：第一条语句只取"本 key 第一条待发"的消息（`NOT EXISTS` 更早的 `PENDING`）并 `SKIP LOCKED`，第二条语句用普通 `FOR UPDATE` 补上这些 key 后面的消息（别人拿不到它们，不会等待）。这样不同 key 分到不同实例，同一 key 只在一个实例里按顺序发送。代价：同一 key 积压很多时，查询要逐行检查 `NOT EXISTS`（部分索引 `(topic, msg_key, id) WHERE status = 'PENDING'`），只在 Kafka 长时间不可用后才会出现。
+- **事务提交顺序与 id 顺序。** id 在插入时分配，两个并发事务可能"小 id 后提交"。业务里先做条件更新（行锁）再写 Outbox，同一账户的两个事务就会串行，id 顺序等于提交顺序；`OutboxWriter` 的注释写明了这一点。
+- **Topic 不存在时**，Kafka 4.2 客户端在 `max.block.ms` 内返回 `UnknownTopicOrPartitionException`（不是 `TimeoutException`）。投递用自己的 `KafkaTemplate`（复制服务的生产者配置，`max.block.ms` / `request.timeout.ms` 为 `send-timeout` 的一半，`delivery.timeout.ms` = `send-timeout`，默认 10 秒），同一批里一个 Topic 出现这两种错误后，其余发往该 Topic 的消息直接记为失败，不再逐条阻塞。
+- Spring Kafka 默认的 `LoggingProducerListener` 会把每次发送失败连同消息内容记成 ERROR；投递模板换成空的 `ProducerListener`，由调度器自己记日志（不含消息内容）。
+- **Payload 用 Avro single-object 编码**（`BinaryMessageEncoder`，带写入方 Schema 指纹）。读出时用生成类自己的 `SpecificData`（含 decimal 等逻辑类型）。指纹不匹配时解码失败，消息按普通失败重试、计入 `outbox_stuck_current`，不会被误读。滚动升级改了 Schema 时，新旧实例各自能解码自己写的消息，失败的那条退避后会被另一种实例取走；只有旧实例全部下线而旧消息还没发出时才会卡住（正常情况下消息几秒内就发出）。`payload_type` 只接受 `com.cryptotrading.events` 下实现 `SpecificRecord` 的类。
+- **trace 上下文**：写入时用 Micrometer Tracing 的 `Propagator.inject` 把当前上下文存成消息头，投递时 `extract` 出来作为 `outbox send` span 的父级，在这个 span 里调用 `KafkaTemplate.send`（P8 开启 Kafka 观测后，生产者 span 是它的子 span，并覆盖 `traceparent`）。W3C `traceparent` 的标志位可能是 `03`（采样 + 随机 trace id，Trace Context Level 2），测试不要写死 `01`。依赖都是 `compileOnly`，没有 Micrometer Tracing 时用空实现。
+- **测试**：`KafkaConsumer` 的构造参数里传入的反序列化器实例不会被消费者 `configure`，要自己调 `configure(config, false)`。第二个实例用 `SpringApplicationBuilder` 在同一个 JVM 里再启动一个应用上下文（连同一个 PostgreSQL 和 Kafka），比手工 new 一个调度器更接近真实部署。common-kafka 的两个集成测试在 classpath 上都有 PostgreSQL 驱动，原有的 `KafkaTestApplication` 排除了 `DataSourceAutoConfiguration`；Outbox 的测试应用放在库包之外（`com.cryptotrading.outboxit`），避免两个 `@SpringBootApplication` 互相扫描。
