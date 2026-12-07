@@ -403,5 +403,12 @@ class ReconcileIntegrationTest {
                         .value())
                 .isEqualTo(0.5);
         assertThat(meters.get("ledger.reconcile.diff.current").gauge().value()).isEqualTo(1.0);
+        // Alice got the opening 1,000 USD; 99,000 USD open 99 more accounts.
+        assertThat(meters.get("platform.funds.allocated")
+                        .tag("asset", "USD")
+                        .gauge()
+                        .value())
+                .isEqualTo(1000.0);
+        assertThat(meters.get("platform.openings.left").gauge().value()).isEqualTo(99.0);
     }
 }

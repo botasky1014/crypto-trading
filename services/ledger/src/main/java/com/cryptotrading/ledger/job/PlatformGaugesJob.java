@@ -16,8 +16,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * Gauges of the platform's funds (design.md 9.3), read from the database every 30 s on every instance (cheap
- * aggregates; scrapes never touch the database): {@code platform_funds_available{asset}} and
- * {@code ledger_reconcile_diff_current} (OPEN differences).
+ * aggregates; scrapes never touch the database): {@code platform_funds_available{asset}},
+ * {@code platform_funds_allocated{asset}} (what the users hold), {@code platform_openings_left} and
+ * {@code ledger_reconcile_diff_current} (OPEN differences). The "Platform Funds" dashboard (P4-T10) shows them.
  */
 @Component
 public class PlatformGaugesJob {
@@ -27,13 +28,18 @@ public class PlatformGaugesJob {
     private final PlatformQueryService platform;
     private final MeterRegistry meters;
     private final Map<String, AtomicReference<BigDecimal>> available = new ConcurrentHashMap<>();
+    private final Map<String, AtomicReference<BigDecimal>> allocated = new ConcurrentHashMap<>();
     private final AtomicLong openDiffs = new AtomicLong();
+    private final AtomicLong openingsLeft = new AtomicLong();
 
     public PlatformGaugesJob(PlatformQueryService platform, MeterRegistry meters) {
         this.platform = platform;
         this.meters = meters;
         Gauge.builder("ledger.reconcile.diff.current", openDiffs, AtomicLong::get)
                 .description("Reconciliation differences waiting for an admin")
+                .register(meters);
+        Gauge.builder("platform.openings.left", openingsLeft, AtomicLong::get)
+                .description("New accounts PLATFORM's available USD can still fund")
                 .register(meters);
     }
 
@@ -42,18 +48,34 @@ public class PlatformGaugesJob {
         try {
             PlatformOverview overview = platform.overview();
             openDiffs.set(overview.reconcile().openDiffs());
+            openingsLeft.set(overview.openingsLeft());
             for (PlatformOverview.PlatformAsset asset : overview.assets()) {
-                available.computeIfAbsent(asset.asset(), this::register).set(asset.platformAvailable());
+                available
+                        .computeIfAbsent(
+                                asset.asset(),
+                                name -> register(
+                                        "platform.funds.available",
+                                        "PLATFORM's available balance (funds not allocated to users)",
+                                        name))
+                        .set(asset.platformAvailable());
+                allocated
+                        .computeIfAbsent(
+                                asset.asset(),
+                                name -> register(
+                                        "platform.funds.allocated",
+                                        "What the users hold in total (available + frozen of every account but PLATFORM)",
+                                        name))
+                        .set(asset.allocated());
             }
         } catch (RuntimeException e) {
             log.warn("Refreshing the platform gauges failed: {}", e.toString());
         }
     }
 
-    private AtomicReference<BigDecimal> register(String asset) {
+    private AtomicReference<BigDecimal> register(String name, String description, String asset) {
         AtomicReference<BigDecimal> value = new AtomicReference<>(BigDecimal.ZERO);
-        Gauge.builder("platform.funds.available", value, v -> v.get().doubleValue())
-                .description("PLATFORM's available balance (funds not allocated to users)")
+        Gauge.builder(name, value, v -> v.get().doubleValue())
+                .description(description)
                 .tag("asset", asset)
                 .register(meters);
         return value;

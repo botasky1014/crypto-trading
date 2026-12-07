@@ -277,15 +277,28 @@
 **验证：** 执行几次开户与补发，大盘数据随之变化。
 
 **Checklist：**
-- [ ] 大盘以文件形式提交
+- [x] 大盘以文件形式提交
+
+**完成说明（2026-12-07）：**
+- 大盘 `deploy/grafana/dashboards/platform-funds.json`（Platform Funds，uid `platform-funds`，默认最近 6 小时、30 秒刷新）。Pool：PLATFORM 可用 USD、用户持有 USD、可开户人数（少于 10 红色，与告警阈值一致）、未处理对账差异、不变式违反行数；各资产资金表（资金池可用 / 用户持有）；USD 资金池与用户持有的走势。Account openings：时间范围内开户结果（`funded` / `insufficient_platform_funds` / `error`）、每 5 分钟开户结果柱状图、可开户人数走势。Reconciliation and invariants：每小时对账结果、未处理差异走势、范围内巡检结果、各不变式违反行数。ledger 每个实例上报同样的数据库汇总值，面板一律取 `max`。
+- "已分配总额"和"可开户人数"原来没有指标：ledger 的 `job/PlatformGaugesJob` 加了 `platform_funds_allocated{asset}` 和 `platform_openings_left`（与平台视图同源，30 秒刷新），design.md 9.3 补上；`ReconcileIntegrationTest` 的指标测试覆盖新指标。手续费差额（P5）和重置次数（P6）等有了指标再加。
+- 验证：Grafana 自动导入；用 Prometheus API 逐个执行面板查询，都有数据且与数据库一致（资金池 93,750、用户持有 6,250、可开户 93）。跑两次 E2E（各注册一个新用户）并在管理员页给 `p4t06-carol` 补发 500 USD 后，大盘变为 91,250 / 8,750 / 91，开户柱状图出现 `funded`。account 重启后计数器从 0 开始，`increase` 能正确处理重置（20 分钟内 1 + 2 = 3 次开户）。金额面板用 `suffix: USD` 显示完整数值（`currencyUSD` 会缩写成 "$91.25K"）。
 
 ---
 
 ## P4 阶段验收
 
-- [ ] 新用户自动获得 1,000 USD，分录平衡
-- [ ] 资金池不足与补发流程可用
-- [ ] 对账恒等式成立，差异可人工确认
-- [ ] 账本不变式属性测试与并发测试通过
-- [ ] 资产页、管理员资金池页、Grafana 平台资金大盘可用
-- [ ] 所有重要修改处都有 `// AUDIT:` 标注
+- [x] 新用户自动获得 1,000 USD，分录平衡
+- [x] 资金池不足与补发流程可用
+- [x] 对账恒等式成立，差异可人工确认
+- [x] 账本不变式属性测试与并发测试通过
+- [x] 资产页、管理员资金池页、Grafana 平台资金大盘可用
+- [x] 所有重要修改处都有 `// AUDIT:` 标注
+
+**阶段验收说明（2026-12-07，alpaca-mock）：**
+- **测试**：`./gradlew build integrationTest` 通过（集成测试 149 个，无失败、无跳过）。P4 相关模块另外强制重跑：common-mybatis 12 + 21、common-kafka 集成 11、ledger 3 + 45、account 22 + 13，全部通过。其中 `LedgerInvariantsPropertyTest`（jqwik，任意操作序列后不变式成立）、`LedgerServiceIntegrationTest` 的 `concurrentProvisionsOfOneUserAllocateOnce`、`fiftyConcurrentFreezesOfOneUserNeverOverspend`、`PlatformShortOfFundsScenarioTest`（场景 6）、`ReconcileIntegrationTest`、`InvariantCheckIntegrationTest`、`FirstVisitIntegrationTest`。前端 114 个测试和 E2E 冒烟测试（新用户在资产页看到 1,000.00 USD）在 P4-T09 / T10 通过。
+- **开发库**：不变式 1（每个 `tx_id` + 资产分录和为 0）、2（无负余额）、3（余额等于分录和）违反行数都是 0；6 笔开户 `ALLOCATE`（`PROVISION`）都是 1,000 USD，另有 4 笔管理员补发（`ADMIN`）；所有 `FUNDED` 用户在 ledger 都有余额；Outbox 22 条全部 `SENT`。
+- **对账恒等式**：PLATFORM + 所有用户的 `available + frozen` = USD 100,000、BTC 0.5、ETH 5，与 alpaca-mock 当前现金和持仓完全一致；最近的定时对账都是 `OK`，`reconcile_diff` 没有记录。差异的人工确认由 `ReconcileIntegrationTest` 和场景测试覆盖（alpaca-mock 不能改现金，无法在开发环境制造差异）。
+- **页面与大盘**：资产页、管理员资金池页（非 admin 看到"页面不存在"、原因必填、补发后用户页面实时更新）见 P4-T09；平台资金大盘随开户和补发变化见 P4-T10。
+- **审计标注**：design.md 5.9.1 中 P4 涉及的动作编码都已用 `// AUDIT:` 标注：`ACCOUNT_PROVISION`、`PROFILE_UPDATE`（account），`FUNDS_ALLOCATE`（开户划拨与管理员补发）、`FUNDS_RECLAIM`、`FUNDS_DUST`、`FUNDS_FREEZE`、`FUNDS_RELEASE`、`BALANCE_INIT`、`BALANCE_ADJUST`（对账调账）、`FEE_ADJUST`（ledger）。成交入账、手续费扣收按 5.9.1 不逐条审计。
+- **说明**：开发库有 5 个 `PENDING` 用户（`alice` 和 4 个 e2e 用户），是 P4-T05 接入开户前注册、之后没有再登录的用户；按设计下次访问时自动领取开户资金，不是缺陷。
