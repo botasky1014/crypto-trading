@@ -868,7 +868,7 @@ flowchart LR
 | 总览 | Overview | 各服务请求量（QPS）、错误率、P50 / P99 延迟；今日下单数、成交笔数、成交额；注册用户数、在线用户数、WebSocket 连接数；当前告警 |
 | 交易 | Trading | 下单数 / 成交笔数 / 成交额（按交易对、类型、来源：手动 / 策略 / 重置）；订单状态分布；拒单原因 Top；下单延迟；UNKNOWN 订单数；Alpaca 调用耗时；全局与用户令牌桶命中 |
 | 平台资金 | Platform Funds | PLATFORM 资金池余额、已分配总额、可再开户数；对账差异；手续费估算与实际差额；不变式巡检结果；重置次数 |
-| 行情 | Market Data | 各交易对消息速率；端到端延迟；Leader 所在实例与切换记录；订单簿校验失败；推送合并比例 |
+| 行情 | Market Data | 各交易对消息速率；端到端延迟；Leader 所在实例与切换记录（含回填 K 线数）；行情连接重连；订单簿校验失败；浏览器推送连接数；推送合并比例（v0 未做，见 P3-T11） |
 | 服务实例 | Service Instances | 按服务和 Pod：CPU、内存、JVM 堆 / 非堆、GC、线程数（含虚拟线程）、连接池使用率、启动时间、重启次数 |
 | 弹性伸缩 | Autoscaling | 每个服务当前副本数、目标副本数、触发扩容的指标值与阈值 |
 | 服务器 / 集群 | Nodes & Cluster | 节点 CPU、内存、磁盘、网络；Pod 状态；未调度 Pod |
@@ -903,7 +903,10 @@ flowchart LR
 | `platform_funds_available` | Gauge | asset | PLATFORM 资金池余额 |
 | `ledger_reconcile_diff_current` | Gauge | — | 未处理的对账差异数 |
 | `md_e2e_latency_seconds` | Histogram | symbol, channel | 行情端到端延迟：Alpaca 时间戳 → 推送交给浏览器连接；channel 为 `ticker` / `book`（K 线的时间是开始时间，不计） |
-| `md_ws_reconnect_total` | Counter | reason | 行情连接重连次数 |
+| `md_ws_reconnect_total` | Counter | stream, reason | 行情连接重连次数 |
+| `md_messages_total` | Counter | symbol, type | Leader 发出的行情消息数（trade / quote / bar / orderbook），"各交易对消息速率"取自它 |
+| `md_backfill_bars_total` | Counter | symbol | 新 Leader 回填的分钟 K 线数 |
+| `md_orderbook_check_failed_total` / `md_orderbook_rebuild_total` | Counter | symbol（rebuild 另有 reason） | 订单簿校验失败次数 / 重建次数 |
 | `leader_change_total` | Counter | role | 本实例当选 Leader 的次数，各实例求和即 Leader 切换次数（market-data / order） |
 | `leader_active` / `leader_epoch` | Gauge | role | 本实例是否为 Leader（1 / 0，配合公共标签 `instance` 看 Leader 在哪个实例）；当前任期的 epoch |
 | `push_ws_connections_current` | Gauge | instance | 浏览器 WebSocket 连接数 |

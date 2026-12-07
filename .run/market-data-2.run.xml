@@ -1,0 +1,29 @@
+<component name="ProjectRunConfigurationManager">
+  <!-- Second market-data instance on port 8092 (P3-T11, leader failover): same as market-data.run.xml, with
+       `server.port` passed to bootRun. Both instances take part in the leader election; only the leader holds
+       Alpaca's market data stream (design.md 5.2.2). Prometheus scrapes it (deploy/compose/prometheus/targets).
+       Runs `:services:market-data:bootRun` through Gradle, so local secrets are read from .env.local
+       (see the crypto-trading.spring-service convention plugin). Needs `scripts/dev.sh up core mock` (Nacos, PostgreSQL, Redis, Vault, Keycloak; alpaca-mock by default, ALPACA_TARGET=paper only when a task says so). -->
+  <configuration default="false" name="market-data-2" type="GradleRunConfiguration" factoryName="Gradle">
+    <ExternalSystemSettings>
+      <option name="executionName" />
+      <option name="externalProjectPath" value="$PROJECT_DIR$" />
+      <option name="externalSystemIdString" value="GRADLE" />
+      <option name="scriptParameters" value="--args='--server.port=8092'" />
+      <option name="taskDescriptions">
+        <list />
+      </option>
+      <option name="taskNames">
+        <list>
+          <option value=":services:market-data:bootRun" />
+        </list>
+      </option>
+      <option name="vmOptions" />
+    </ExternalSystemSettings>
+    <ExternalSystemDebugServerProcess>true</ExternalSystemDebugServerProcess>
+    <ExternalSystemReattachDebugProcess>true</ExternalSystemReattachDebugProcess>
+    <DebugAllEnabled>false</DebugAllEnabled>
+    <RunAsTest>false</RunAsTest>
+    <method v="2" />
+  </configuration>
+</component>

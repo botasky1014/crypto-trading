@@ -344,9 +344,22 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/api/assets | jq
 **验证：** 手动运行两个实例，在终端 `kill -9` Leader 进程；浏览器行情不中断（短暂停顿可接受）；Grafana 中看到 Leader 切换。
 
 **Checklist：**
-- [ ] 集成测试通过
-- [ ] 手动演练通过
-- [ ] 大盘以文件形式提交
+- [x] 集成测试通过
+- [x] 手动演练通过
+- [x] 大盘以文件形式提交
+
+**完成记录（2026-12-07）：**
+- 集成测试 `failover/LeaderFailoverIntegrationTest`：两个 market-data 实例和 alpaca-mock 都是独立的 JVM 进程（`ChildProcess`），中间件用 Testcontainers（TimescaleDB、Redis、Kafka 4.4.0、Apicurio 3.3.6，测试前像脚本一样建 Topic、注册 Schema）。实例用服务自己的运行时 classpath 启动（Gradle 以系统属性 `failover.service-classpath` 传入；不用测试套件的 classpath，否则组件扫描会捡到其他集成测试的 `@TestConfiguration`）；mock 用它的可执行 jar（alpaca-mock 新增 `bootJarElements` 配置，系统属性 `failover.alpaca-mock-jar`）。没有用 Docker 镜像：mock 镜像目前只有 arm64（P9-T01 才加 amd64），CI 跑不了。
+  - 过程：A 当选后启动 B；测试直接读 `md.bars.1m`，按 A 的第一根实时 K 线算出"K 线在分钟结束后多久到达"，在下一根到达前 3 秒 `destroyForcibly`（kill -9）A，于是这根 K 线一定没被旧 Leader 收到。断言：30 秒内 B 当选且 epoch 更大；这根 K 线由 B 回填（`x-backfill`，B 的 epoch）；从 A 的第一根到 B 的第一根实时 K 线之间，`md.bars.1m` 包含 mock 的全部分钟 K 线（BTC/USD、ETH/USD）。
+  - 实测：接管 9.8 秒（锁 TTL 10 秒），epoch 1 → 2，漏掉的 02:29 分钟 K 线被回填，两个交易对 02:28～02:30 无缺口。单个测试约 3 分钟（K 线按真实时间每分钟一根）。
+- `.run/market-data-2.run.xml`：`bootRun --args='--server.port=8092'`；Kafka Streams 的状态目录本来就按端口区分。`deploy/compose/prometheus/targets/services.json` 加 8092；plan.md 端口表注明第二个实例。
+- 大盘 `deploy/grafana/dashboards/market-data.json`（Market Data，uid `market-data`）：Leader 所在实例、epoch、范围内切换次数、实例数、浏览器连接数；按实例的 Leader 时间线（state timeline）；回填 K 线数；各交易对 / 各类型消息速率（`md_messages_total`）；端到端延迟 P50 / P99；Alpaca 行情流消息速率与重连次数；各实例浏览器连接数；订单簿校验失败与重建次数；交易对变量；每次 Leader 切换在所有面板上画标注线。design.md 9.1 中的"推送合并比例"没有对应指标，v0 不做；design.md 9.3 补了大盘用到的 `md_messages_total`、`md_backfill_bars_total`、`md_orderbook_check_failed_total` / `md_orderbook_rebuild_total`，`md_ws_reconnect_total` 的标签补上 `stream`。
+- 手工演练（`core mq obs mock`，8082 与 8092 两个实例，浏览器面板登录 admin 打开 `/trade/BTC-USD` 和 Grafana）：
+  - 第一次 `kill -9` Leader 8082：8092 在 10 秒后当选（epoch 15 → 16），行情流重新连接。下一根分钟 K 线还没发出，由新连接收到，所以回填 0 根。
+  - 第二次 `kill -9` 8092：它同时是 Leader 和浏览器推送连接所在的实例。页面在 1.4 秒后重连到 8082（在页面里包装 `WebSocket` 记录消息时间）；8082 在 9 秒后当选（epoch 17），订单簿推送停了约 8 秒（无 Leader 的时间），然后恢复为每秒 2 次。这段回放成交很少，最新价没有变化。
+  - Grafana：Leader 时间线显示 8082 → 8092 → 8082，标注线和"Leader changes = 2"与之一致，其他面板都有数据。端到端延迟停在直方图上限 30 秒，原因是 mock 按整分钟平移回放时间戳（这次的余数约 46 秒，分钟 K 线也晚约 46 秒到达，见 compatibility.md P3-T08），连真实行情时才有意义。
+  - 浏览器面板被隐藏时页面不会刷新（`requestAnimationFrame` 暂停），这时看不出数据是否在更新，所以演练用页面里记录的消息时间作为依据。
+- 顺带修复 `BarsIntegrationTest` 日线测试的偶发失败（2026-12-07，用户同意）：TimescaleDB 的刷新策略（窗口为前 3 天到前 1 小时，每 10 分钟）在测试期间运行过一次以后，watermark 移到当天，过去的日期只从物化结果读取：没刷新过的天返回不了，刷新过的天是旧值。手动刷新不会把 watermark 移回去。现在测试开头故意先跑一次策略任务（`run_job`），过去三天在显式刷新这个时间范围后再比较；实时聚合改用当天的 K 线检查（策略永远不会物化当天）。连续运行 3 次都通过。
 
 ---
 

@@ -66,7 +66,7 @@
 | web（Vite 开发服务器） | 5173 |
 | gateway | 8080 |
 | account | 8081 |
-| market-data | 8082 |
+| market-data | 8082（第二个实例 8092，P3-T11 故障切换演练）|
 | order | 8083 |
 | risk | 8084（HTTP，Actuator）/ 9095（gRPC） |
 | ledger | 8085 |

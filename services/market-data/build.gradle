@@ -55,6 +55,7 @@ dependencies {
     integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
     integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     integrationTestImplementation 'org.testcontainers:testcontainers-postgresql'
+    integrationTestImplementation 'org.testcontainers:testcontainers-kafka'
     integrationTestImplementation 'com.redis:testcontainers-redis'
     integrationTestImplementation 'org.awaitility:awaitility'
     integrationTestImplementation 'org.springframework:spring-webflux'
@@ -63,4 +64,42 @@ dependencies {
 tasks.named('compileJava', JavaCompile).configure {
     // Every target property of a MapStruct mapper must be mapped explicitly.
     options.compilerArgs.add('-Amapstruct.unmappedTargetPolicy=ERROR')
+}
+
+// Leader failover test (P3-T11, LeaderFailoverIntegrationTest): two instances and alpaca-mock run as separate
+// processes, so the leader can be killed like a crashed instance (kill -9). The test gets the service's own
+// runtime classpath (not the test suite's: integration test configurations must not be scanned) and the
+// mock's executable jar.
+configurations {
+    alpacaMockJar {
+        canBeConsumed = false
+        canBeResolved = true
+    }
+}
+
+dependencies {
+    alpacaMockJar project(path: ':tools:alpaca-mock', configuration: 'bootJarElements')
+}
+
+tasks.named('integrationTest', Test).configure {
+    def serviceClasspath = sourceSets.main.runtimeClasspath
+    def mockJar = configurations.alpacaMockJar
+    inputs.files(serviceClasspath).withPropertyName('serviceClasspath').withNormalizer(ClasspathNormalizer)
+    inputs.files(mockJar).withPropertyName('alpacaMockJar').withNormalizer(ClasspathNormalizer)
+    jvmArgumentProviders.add(new FailoverTestArguments(serviceClasspath: serviceClasspath, mockJar: mockJar))
+}
+
+class FailoverTestArguments implements CommandLineArgumentProvider {
+
+    @Internal
+    FileCollection serviceClasspath
+
+    @Internal
+    FileCollection mockJar
+
+    @Override
+    Iterable<String> asArguments() {
+        ["-Dfailover.service-classpath=${serviceClasspath.asPath}".toString(),
+         "-Dfailover.alpaca-mock-jar=${mockJar.singleFile.absolutePath}".toString()]
+    }
 }

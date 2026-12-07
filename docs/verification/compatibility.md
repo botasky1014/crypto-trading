@@ -384,3 +384,14 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **ECharts 6.1.0**：按需引入 `echarts/core` + `echarts/charts`（`LineChart`）+ `echarts/components`（`GridComponent`、`TooltipComponent`）+ `echarts/renderers`（`CanvasRenderer`），`echarts.use([...])`。容器尺寸变化要自己调 `chart.resize()`（`ResizeObserver`）。
 - **jsdom 没有 canvas**：两个图表库在 Vitest 里用 `vi.mock` 换成记录调用的假实现；`HTMLCanvasElement.prototype.getContext` 返回 null（jsdom 会打印 "Not implemented"），测试里 `vi.spyOn(...).mockReturnValue(null)`。`ResizeObserver` 用 `vi.stubGlobal` 补上。
 - **Playwright**：`getByRole('radio', { name: '5m' })` 默认按子串匹配，会同时匹配 "15m"，要加 `exact: true`。
+
+## P3-T11：多进程故障切换测试、Grafana 大盘（2026-12-07）
+
+- **非优雅停止要用独立进程。** 同一个 JVM 里关闭 Spring 上下文是优雅停机，会主动释放 Leader 锁，测不到"锁等 TTL 过期"的路径。测试用 `ProcessBuilder` 启动服务（`java -cp <服务运行时 classpath> com.cryptotrading.marketdata.MarketDataApplication --...`），用 `Process.destroyForcibly()`（SIGKILL）模拟 `kill -9`。子进程的环境变量只保留 `PATH`、`HOME` 等几个，避免本机的 `ALPACA_TARGET`、密码等改变配置。
+- **不要用测试套件的 classpath 启动服务。** 它包含 `integrationTest` 的类，`@SpringBootApplication` 的组件扫描会把其他测试里嵌套的 `@TestConfiguration`（例如 `OrderBookIntegrationTest.Leadership`）当成普通配置加载。Gradle 把 `sourceSets.main.runtimeClasspath` 作为系统属性传给测试（`CommandLineArgumentProvider`，同时声明为任务输入）。
+- **跨项目取另一个模块的可执行 jar**：在 alpaca-mock 声明 `consumable('bootJarElements')` 并把 `bootJar` 加为它的产物，market-data 用一个只解析的配置依赖 `project(path: ':tools:alpaca-mock', configuration: 'bootJarElements')`，不直接引用别的项目的任务（配置缓存和项目隔离都不允许）。Spring Boot 4.1 的 Gradle 插件不再提供可被其他项目使用的 `bootArchives` 变体。
+- **mock 只开一个端口**：`--mock.websocket-port=-1` 时不加第二个连接器，REST 和两个流都在 `server.port` 上（README 说明两个端口提供相同接口）。
+- **Grafana**：`state-timeline` 面板用值映射把 `leader_active` 显示成 Leader 时间线。annotation 用 `increase(leader_change_total[1m]) > 0` 标出切换。刚启动的实例如果在第一次抓取前就当选，`increase()` 看不到这次切换（序列第一次出现时已经是 1），所以"切换次数"可能少算刚启动时的那一次；故障切换时接管的实例早已运行，可以计入。
+- **浏览器面板（及任何被隐藏的标签页）里 `requestAnimationFrame` 不执行**，`useMarketStream` 的每帧合并不会写入，页面看起来"停了"。消息其实照常到达（`message` 事件仍然触发），显示出来就恢复。验证实时性时要让页面可见，或者在页面里直接记录 WebSocket 消息。
+- **TimescaleDB 连续聚合的 watermark 只前进不后退。** 刷新策略运行后，watermark 之前的时间段只从物化结果读取（实时聚合只补 watermark 之后的部分）。所以之后再写入的过去日期，要等下一次刷新才可见。对空表执行 `refresh_continuous_aggregate(..., NULL, NULL)` 只会清空物化结果，watermark 不变，这些日期会直接查不到。测试过去的日期时要先刷新这段时间；检查实时聚合要用当天的 K 线（策略窗口截止到 1 小时前，当天的桶不会被物化）。生产中的影响：跨过零点的回填会让前一天的日 K 线最多晚 10 分钟（一个策略周期）才更新，这在 design.md 的设计之内。
+

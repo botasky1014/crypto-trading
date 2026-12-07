@@ -178,13 +178,20 @@ class BarsIntegrationTest {
     }
 
     /**
-     * Uses its own pair and three complete past days: days that are already materialized keep their materialized
-     * values until the next refresh (TimescaleDB real-time aggregation only adds the buckets after the watermark),
-     * so data written by other tests for the same pair and days must not be involved.
+     * Uses its own pair (ETH/USD) and three complete past days. Past days are below the continuous aggregate's
+     * watermark as soon as the refresh policy has run once (it may run at any time during the tests; here it runs on
+     * purpose first): real-time aggregation then reads them only from the materialization, which is stale until the
+     * next refresh, and a refresh never moves the watermark back. So past days are compared after refreshing their
+     * range, and real-time aggregation is checked with today's bar, which the policy never materializes (its window
+     * ends an hour ago, before the end of today's bucket).
      */
     @Test
     void historyOfMinutesHasNoGapsAndDailyBarsAgreeWithTheMinutes() {
-        Instant firstDay = Instant.now().truncatedTo(ChronoUnit.DAYS).minus(Duration.ofDays(4));
+        Instant today = Instant.now().truncatedTo(ChronoUnit.DAYS);
+        Instant firstDay = today.minus(Duration.ofDays(4));
+        bars.storeMinuteBar(minute("ETH/USD", firstDay.plus(Duration.ofDays(2)), new Random(9)));
+        jdbc.execute("CALL public.run_job(" + refreshJob() + ")");
+        jdbc.update("DELETE FROM bar_1m");
         Random random = new Random(3);
         List<Bar> minutes = new ArrayList<>();
         for (int i = 0; i < 3 * 1440; i++) {
@@ -201,16 +208,38 @@ class BarsIntegrationTest {
             assertThat(Instant.parse((String) oneHour.get(i).get("time"))).isEqualTo(hour.plus(Duration.ofMinutes(i)));
         }
 
+        jdbc.update(
+                "CALL public.refresh_continuous_aggregate('bar_1d', ?::timestamptz, ?::timestamptz)",
+                firstDay.toString(),
+                firstDay.plus(Duration.ofDays(3)).toString());
         String days = "/api/market/ETH-USD/bars?tf=1d&from=" + firstDay + "&to=" + firstDay.plus(Duration.ofDays(3));
-        // Real-time aggregation (not materialized yet), then again after a refresh: same result.
-        assertDailyBars(get(days).getBody(), minutes, firstDay);
-        jdbc.execute("CALL public.refresh_continuous_aggregate('bar_1d', NULL, NULL)");
-        assertDailyBars(get(days).getBody(), minutes, firstDay);
+        assertDailyBars(get(days).getBody(), minutes, firstDay, 3);
+
+        // Today: real-time aggregation of minutes that are not materialized.
+        long minutesToday = Math.max(1, Duration.between(today, Instant.now()).toMinutes());
+        List<Bar> todayMinutes = new ArrayList<>();
+        for (int i = 0; i < Math.min(minutesToday, 120); i++) {
+            todayMinutes.add(minute("ETH/USD", today.plus(Duration.ofMinutes(i)), random));
+        }
+        todayMinutes.forEach(bars::storeMinuteBar);
+        assertDailyBars(
+                get("/api/market/ETH-USD/bars?tf=1d&from=" + today + "&to=" + today.plus(Duration.ofDays(1)))
+                        .getBody(),
+                todayMinutes,
+                today,
+                1);
     }
 
-    void assertDailyBars(List<Map<String, Object>> days, List<Bar> minutes, Instant firstDay) {
-        assertThat(days).hasSize(3);
-        for (int d = 0; d < 3; d++) {
+    int refreshJob() {
+        Integer job = jdbc.queryForObject(
+                "SELECT job_id FROM timescaledb_information.jobs WHERE proc_name = 'policy_refresh_continuous_aggregate'",
+                Integer.class);
+        return java.util.Objects.requireNonNull(job);
+    }
+
+    void assertDailyBars(List<Map<String, Object>> days, List<Bar> minutes, Instant firstDay, int count) {
+        assertThat(days).hasSize(count);
+        for (int d = 0; d < count; d++) {
             Instant dayStart = firstDay.plus(Duration.ofDays(d));
             List<Bar> ofDay = minutes.stream()
                     .filter(bar ->

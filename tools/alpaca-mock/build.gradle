@@ -28,3 +28,13 @@ jib {
         ports = ['8099', '8098']
     }
 }
+
+// The executable jar for other modules' integration tests: market-data's leader failover test (P3-T11)
+// runs the mock as a separate process, like the services. Consumed through this configuration
+// (project(path: ':tools:alpaca-mock', configuration: 'bootJarElements')), not through a task reference.
+configurations {
+    consumable('bootJarElements')
+}
+artifacts {
+    bootJarElements(tasks.named('bootJar'))
+}
