@@ -10,6 +10,10 @@ ledger:
   provision:
     amount: 1000
     assets: [USD, BTC, ETH, SOL, LTC, DOGE]
+  # Estimated trading fee per fill, from the received asset (design.md 5.4.5, P5-T05): Alpaca's taker fee; the
+  # fee reconciliation corrects it to the real fee. 0 turns fees off.
+  fee:
+    estimated-rate: 0.0025
   # Platform reconciliation (design.md 5.4.6, P4-T08): hourly (Spring cron, UTC; read at startup). A difference
   # is |Alpaca - ledger| above the asset's tolerance (`default` for assets without their own entry).
   reconcile:

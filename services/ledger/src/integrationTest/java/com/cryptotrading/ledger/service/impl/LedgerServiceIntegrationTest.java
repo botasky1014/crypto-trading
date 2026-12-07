@@ -113,34 +113,7 @@ class LedgerServiceIntegrationTest {
 
     /** Fails the test if the ledger now breaks invariant 1 or 3, or a balance differs from its last event. */
     private void assertConsistent() {
-        assertThat(jdbc.queryForList(
-                        "SELECT tx_id::text FROM ledger_entry GROUP BY tx_id, asset HAVING sum(amount) <> 0",
-                        String.class))
-                .as("invariant 1")
-                .isEmpty();
-        assertThat(jdbc.queryForList("""
-                        SELECT b.user_id || ':' || b.asset FROM account_balance b
-                        LEFT JOIN ledger_entry e ON e.user_id = b.user_id AND e.asset = b.asset
-                        GROUP BY b.user_id, b.asset, b.available, b.frozen
-                        HAVING b.available <> coalesce(sum(e.amount) FILTER (WHERE e.account_type = 'AVAILABLE'), 0)
-                            OR b.frozen <> coalesce(sum(e.amount) FILTER (WHERE e.account_type = 'FROZEN'), 0)
-                        """, String.class)).as("invariant 3").isEmpty();
-        List<BalanceChanged> events = LedgerTestInfrastructure.events(jdbc);
-        jdbc.query("SELECT user_id, asset, available, frozen, version FROM account_balance", rs -> {
-            String user = rs.getString("user_id");
-            String asset = rs.getString("asset");
-            List<BalanceChanged> mine = events.stream()
-                    .filter(e -> e.getUserId().equals(user) && e.getAsset().equals(asset))
-                    .toList();
-            // One event per change of the row; the last one shows the current balance.
-            assertThat(mine).as(user + ":" + asset).hasSize((int) rs.getLong("version"));
-            if (!mine.isEmpty()) {
-                BalanceChanged last = mine.getLast();
-                assertThat(last.getAvailable()).isEqualByComparingTo(rs.getBigDecimal("available"));
-                assertThat(last.getFrozen()).isEqualByComparingTo(rs.getBigDecimal("frozen"));
-                assertThat(last.getBalanceVersion()).isEqualTo(rs.getLong("version"));
-            }
-        });
+        LedgerTestInfrastructure.assertConsistent(jdbc);
     }
 
     @Test

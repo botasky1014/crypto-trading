@@ -464,6 +464,7 @@ reconcile_diff(id, asset, local_total, remote_total, diff, detected_at,
 - **冻结幂等（用户决定）：** 同一订单再次冻结时，用户、资产、金额都相同则返回已有冻结单、不改余额；参数不同返回 `FREEZE_CONFLICT`。
 - **条件更新（用户决定）：** 一条语句加上差额并带条件 `available + Δ ≥ 0 AND frozen + Δ ≥ 0`（版本号照常加 1，但不比较），在行锁下串行执行，并发写不会丢失，只有余额真的不足才失败。一笔过账涉及的余额行按 `(user_id, asset)` 字节序（PostgreSQL `COLLATE "C"`）加锁，自己锁行的代码（如重置归还）必须按同一顺序，避免死锁。
 - 过账核心（`PostingService`）检查每种资产的分录之和为 0、金额非零且不超过 18 位小数；所有余额变化都经过它。
+- **实现（P5-T05）：** ledger 的 `listener/OrderEventsListener`（消费组 `ledger`）只处理 `OrderFilled` 和终态事件（`status` 为 `FILLED` / `CANCELED` / `EXPIRED` / `REJECTED`），`OrderAccepted` 直接跳过、不记消费。`OrderSettlementService.apply` 在一个事务里：`ConsumedEvents.markConsumed("ledger-order-events", eventId)` 去重 → 成交时 `settleTrade` + 估算手续费 `chargeFee` → 终态时 `unfreeze`（剩余为 0 不写分录）。同一事件既是最后一笔成交又是终态（`OrderFilled` + `FILLED`）时三步依次执行。订单没有冻结单（不该出现）时只记警告、不报错。处理失败（如成交超出冻结且可用不足）按 common-kafka 规则重试 3 次后进 `order.events.DLT`。
 
 #### 5.4.5 手续费
 
@@ -472,6 +473,8 @@ Alpaca 的手续费按平台账户整体交易量分档、日终入账，且模�
 1. 成交时按当前费率估算用户手续费，记 `FEE` 分录（从收到的资产中扣除，与 Alpaca 规则一致），费用计入 PLATFORM 的 FEE 账户。分录：用户该资产 AVAILABLE −费用，PLATFORM（`'0'`）FEE +费用。FEE 账户不计入余额（这部分已付给 Alpaca），所以不影响对账恒等式。
 2. 每日对账任务拉取 Activities 中的手续费流水，能按订单匹配的，差额记该用户的 `FEE_ADJUST`；无法匹配的差额记入 PLATFORM。分录：用户（或 PLATFORM）AVAILABLE +退还额，PLATFORM FEE −退还额（多收为负）。
 3. 若确认模拟盘不收费，把估算费率配置为 0 即可。
+
+- **实现（P5-T05）：** 估算费率 `ledger.fee.estimated-rate`（Nacos `ledger.yaml`，默认 0.0025，即吃单费率，可动态修改）。买单手续费 = 本次成交量 × 费率，记基础货币；卖单 = `roundDown(成交量 × 成交价, 18)` × 费率，记报价货币；结果按 18 位小数截断，为 0 时不记 `FEE`。第 2 步的每日调整（拉取 `CFEE` 活动、记 `FEE_ADJUST`）目前计划中还没有对应任务；`LedgerService.adjustFee` 已在 P4-T03 实现。
 
 #### 5.4.6 平台总额对账
 

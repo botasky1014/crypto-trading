@@ -1,5 +1,7 @@
 package com.cryptotrading.ledger;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.cryptotrading.events.ledger.BalanceChanged;
 import com.redis.testcontainers.RedisContainer;
 import java.io.IOException;
@@ -54,6 +56,8 @@ public final class LedgerTestInfrastructure {
         // No Kafka: events stay in the outbox table, where the tests read them.
         properties.put("crypto-trading.outbox.enabled", "false");
         properties.put("spring.kafka.bootstrap-servers", "localhost:1");
+        // Listeners (order.events) do not start; tests call them directly.
+        properties.put("spring.kafka.listener.auto-startup", "false");
         properties.put("apicurio.registry.url", "http://localhost:1/apis/registry/v3");
         return properties;
     }
@@ -67,7 +71,8 @@ public final class LedgerTestInfrastructure {
      * provider remembers that it inserted a lock row and would never get the lock again (release with UPDATE).
      */
     public static void truncate(JdbcTemplate jdbc) {
-        jdbc.execute("TRUNCATE ledger_entry, account_balance, balance_freeze, outbox, reconcile_diff, reconcile_run");
+        jdbc.execute(
+                "TRUNCATE ledger_entry, account_balance, balance_freeze, outbox, reconcile_diff, reconcile_run, consumed_event");
         jdbc.update("UPDATE shedlock SET lock_until = locked_at");
     }
 
@@ -78,6 +83,41 @@ public final class LedgerTestInfrastructure {
                 return BalanceChanged.getDecoder().decode(rs.getBytes("payload"));
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
+            }
+        });
+    }
+
+    /**
+     * Fails the test if the ledger now breaks invariant 1 or 3, or a balance differs from its last BalanceChanged event
+     * (one event per change of the row).
+     */
+    public static void assertConsistent(JdbcTemplate jdbc) {
+        assertThat(jdbc.queryForList(
+                        "SELECT tx_id::text FROM ledger_entry GROUP BY tx_id, asset HAVING sum(amount) <> 0",
+                        String.class))
+                .as("invariant 1")
+                .isEmpty();
+        assertThat(jdbc.queryForList("""
+                        SELECT b.user_id || ':' || b.asset FROM account_balance b
+                        LEFT JOIN ledger_entry e ON e.user_id = b.user_id AND e.asset = b.asset
+                        GROUP BY b.user_id, b.asset, b.available, b.frozen
+                        HAVING b.available <> coalesce(sum(e.amount) FILTER (WHERE e.account_type = 'AVAILABLE'), 0)
+                            OR b.frozen <> coalesce(sum(e.amount) FILTER (WHERE e.account_type = 'FROZEN'), 0)
+                        """, String.class)).as("invariant 3").isEmpty();
+        List<BalanceChanged> events = events(jdbc);
+        jdbc.query("SELECT user_id, asset, available, frozen, version FROM account_balance", rs -> {
+            String user = rs.getString("user_id");
+            String asset = rs.getString("asset");
+            List<BalanceChanged> mine = events.stream()
+                    .filter(e -> e.getUserId().equals(user) && e.getAsset().equals(asset))
+                    .toList();
+            // One event per change of the row; the last one shows the current balance.
+            assertThat(mine).as(user + ":" + asset).hasSize((int) rs.getLong("version"));
+            if (!mine.isEmpty()) {
+                BalanceChanged last = mine.getLast();
+                assertThat(last.getAvailable()).isEqualByComparingTo(rs.getBigDecimal("available"));
+                assertThat(last.getFrozen()).isEqualByComparingTo(rs.getBigDecimal("frozen"));
+                assertThat(last.getBalanceVersion()).isEqualTo(rs.getLong("version"));
             }
         });
     }

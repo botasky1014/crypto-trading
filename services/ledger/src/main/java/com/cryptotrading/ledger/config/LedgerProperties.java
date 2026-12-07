@@ -23,6 +23,20 @@ public class LedgerProperties {
 
     private InvariantCheck invariantCheck = new InvariantCheck();
 
+    private Fee fee = new Fee();
+
+    /** Estimated trading fee (design.md 5.4.5, P5-T05). Refreshed from Nacos without a restart. */
+    @Getter
+    @Setter
+    public static class Fee {
+
+        /**
+         * Share of the received asset charged per fill (Alpaca's taker fee, 25 bp, docs/verification/alpaca-findings.md);
+         * the daily fee reconciliation corrects the difference to Alpaca's real fee. 0 turns fees off.
+         */
+        private BigDecimal estimatedRate = new BigDecimal("0.0025");
+    }
+
     /** Platform reconciliation (design.md 5.4.6, P4-T08). Tolerances are refreshed from Nacos without a restart. */
     @Getter
     @Setter
