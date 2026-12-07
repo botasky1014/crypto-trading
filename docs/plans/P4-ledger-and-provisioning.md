@@ -204,8 +204,15 @@
 **验证：** `http/ledger.http` 中各请求返回正确；用户只能看到自己的流水。
 
 **Checklist：**
-- [ ] 用户隔离有测试
-- [ ] 管理员接口需要 admin 角色
+- [x] 用户隔离有测试
+- [x] 管理员接口需要 admin 角色
+
+**完成说明（2026-12-07）：**
+- 用户决定：分页 `page`（从 1 开始）/ `size`（默认 20，最大 100），响应 `PageResponse<T>`（`libs/common-web` 的 `paging` 包，以后订单列表等共用）；流水不显示 `EXTERNAL` 分录；"已分配"取用户当前持有（`available + frozen`）；对账时间与结果先返回 `null`，P4-T08 补上。
+- ledger：`BalanceController`（`/api/balances`、`/api/ledger/entries`）→ `BalanceQueryService`；`AdminPlatformController`（`/api/admin/platform`）→ `PlatformQueryService`，汇总用 `AccountBalanceMapper.assetTotals`（一条 `GROUP BY` + `FILTER`），未结差异数用新的 `ReconcileDiffMapper.countOpen`。余额复用 `libs/ledger-api` 的 `BalanceResponse`。
+- gateway（Nacos `gateway.yaml`）：`ledger` 路由补齐 `/api/balances/**`、`/api/ledger/**`、`/api/portfolio/**`、`/api/admin/platform/**`、`/api/admin/reconcile-diffs/**`（P4-T08 的 `/api/admin/reconcile/run` 到时再加）。新增 `http/ledger.http`，`http-client.env.json` 加 `ledgerUrl`。`pnpm -C web gen:api` 重新生成，`types.ts` 多了 `ledger` 命名空间。
+- 测试：`QueryApiIntegrationTest`（5 个：余额和流水只看本人、`userId` 参数被忽略、`EXTERNAL` 不显示、倒序分页和资产筛选、分页参数 400、未登录 401、平台视图数值和 403）；common-web `PageResponseTest`。
+- 联调（经 gateway）：admin 的 `/api/admin/platform` 中 PLATFORM USD 96,000 + 用户 4,000 = alpaca-mock 初始现金 100,000，`openingsLeft` 96；`size=101` → 400；admin（P4-T06 联调时开户遇到资金不足）补发 1,000 后提示消失。`p4t06-carol` 只看到自己的 1 条流水（库里共 20 条、6 个账户），访问 `/api/admin/platform` 和补发都是 403。
 
 ---
 

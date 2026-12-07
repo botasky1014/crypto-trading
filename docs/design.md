@@ -783,6 +783,9 @@ sequenceDiagram
 
 约定：交易对在路径中写作 `BTC-USD`；金额、数量用字符串；错误响应为 RFC 9457 Problem Details，其中 `code` 是稳定的英文错误码（大写下划线，例如 `INSUFFICIENT_PLATFORM_FUNDS`），`title` / `detail` 只用英文；后端不做国际化，前端按 `code` 显示中英文文案（12.4）；API 版本化使用 Spring Framework 7 内置版本化（请求头 `API-Version`）。
 
+- **分页（P4-T07，用户决定 2026-12-07）：** 列表接口用 `page`（从 1 开始，默认 1）和 `size`（默认 20，最大 100），越界返回 400 `VALIDATION_FAILED`；响应是 common-web 的 `PageResponse<T>`：`{items, page, size, total}`。
+- **ledger 查询（P4-T07，用户决定 2026-12-07）：** `GET /api/balances` 返回本人各资产 `available` / `frozen`（未开户为空数组）。`GET /api/ledger/entries` 只返回本人 `AVAILABLE` / `FROZEN` 分录（不显示 `EXTERNAL` 对方分录），按 ID 倒序，`asset` 可选（不区分大小写），每条带 `txId`、`entryType`、`refType` / `refId`、`createdAt`。`GET /api/admin/platform`（admin）：每种资产 PLATFORM 的可用 / 冻结、`allocated`（除 PLATFORM 外所有账户 `available + frozen` 之和，即用户当前持有）、持有该资产的用户数；`provisionAmount`、`openingsLeft`（PLATFORM 可用 USD ÷ 开户金额，向下取整）；`reconcile`：`openDiffs`（`OPEN` 的差异数），`lastRunAt` / `lastResult` 在 P4-T08 记录对账运行后才有值，此前为 `null`。用户 ID 一律取自令牌。
+
 ### 7.2 内部接口（路径前缀 `/internal`，gateway 不路由）
 
 | 调用方 → 被调方 | 方式 | 接口 |

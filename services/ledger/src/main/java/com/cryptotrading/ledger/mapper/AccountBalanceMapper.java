@@ -1,6 +1,7 @@
 package com.cryptotrading.ledger.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.cryptotrading.ledger.model.dto.AssetTotals;
 import com.cryptotrading.ledger.model.entity.AccountBalance;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -60,4 +61,20 @@ public interface AccountBalanceMapper extends BaseMapper<AccountBalance> {
             """)
     @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
     List<AccountBalance> selectForUpdate(@Param("userIds") List<String> userIds);
+
+    /**
+     * Per asset (every asset any account holds a row of): PLATFORM's available and frozen balance, the users' sum of
+     * available + frozen, and how many users hold a positive amount. Ordered by asset.
+     */
+    @Select("""
+            SELECT asset,
+                   coalesce(sum(available) FILTER (WHERE user_id = '0'), 0)::NUMERIC(38, 18) AS platform_available,
+                   coalesce(sum(frozen) FILTER (WHERE user_id = '0'), 0)::NUMERIC(38, 18) AS platform_frozen,
+                   coalesce(sum(available + frozen) FILTER (WHERE user_id <> '0'), 0)::NUMERIC(38, 18) AS allocated,
+                   count(*) FILTER (WHERE user_id <> '0' AND available + frozen > 0) AS users
+            FROM account_balance
+            GROUP BY asset
+            ORDER BY asset
+            """)
+    List<AssetTotals> assetTotals();
 }

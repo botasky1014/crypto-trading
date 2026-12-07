@@ -1,0 +1,47 @@
+# ledger service (P4-T07) through the gateway; {{ledgerUrl}} (port 8085) works the same without it.
+# Select the environment `dev` (http-client.env.json). The first request opens the Keycloak login (public client
+# `web`, authorization code + PKCE). User requests: log in as alice. Admin requests (/api/admin/**): log in as admin
+# (clear the HTTP Client's token first). Passwords are in .env.local, never in this directory.
+
+### My balances: available and frozen per asset (empty until GET /api/me opened the account).
+GET {{gatewayUrl}}/api/balances
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json
+
+### My entries, newest first: {items, page, size, total}. EXTERNAL counter-legs are not shown.
+GET {{gatewayUrl}}/api/ledger/entries?page=1&size=20
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json
+
+### Only USD.
+GET {{gatewayUrl}}/api/ledger/entries?asset=USD
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json
+
+### Page size above 100: 400 Problem Details (code VALIDATION_FAILED).
+GET {{gatewayUrl}}/api/ledger/entries?size=101
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json
+
+### Admin: PLATFORM's balances, what users hold, openings left, reconciliation state (403 for other users).
+GET {{gatewayUrl}}/api/admin/platform
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json
+
+### Admin: top up a user's USD from PLATFORM (P4-T06). Replace the id with the user's Keycloak sub.
+POST {{gatewayUrl}}/api/admin/users/00000000-0000-0000-0000-000000000000/funds
+Authorization: Bearer {{$auth.token("keycloak")}}
+Content-Type: application/json
+
+{
+  "amount": "1000",
+  "reason": "Opening after PLATFORM was short"
+}
+
+### Without a token: 401 Problem Details (code UNAUTHORIZED).
+GET {{gatewayUrl}}/api/balances
+Accept: application/json
+
+### OpenAPI document (anonymous), as aggregated by the gateway for Swagger UI.
+GET {{gatewayUrl}}/api-docs/ledger
+Accept: application/json

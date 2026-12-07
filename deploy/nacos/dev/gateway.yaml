@@ -46,11 +46,12 @@ spring:
               uri: lb://market-data
               predicates:
                 - Path=/ws
-            # ledger (P4-T06): admin top-up; P4-T07 adds the other ledger paths.
+            # ledger (P4-T06, P4-T07): balances, entries, portfolio (P7), the admin's platform view, top-ups and
+            # reconciliation diffs.
             - id: ledger
               uri: lb://ledger
               predicates:
-                - Path=/api/admin/users/**
+                - Path=/api/balances/**,/api/ledger/**,/api/portfolio/**,/api/admin/platform/**,/api/admin/users/**,/api/admin/reconcile-diffs/**
               filters:
                 - RequestRateLimiter
             - id: ledger-api-docs
