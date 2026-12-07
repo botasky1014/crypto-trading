@@ -3,11 +3,13 @@ package com.cryptotrading.order.service.impl;
 import com.cryptotrading.order.model.entity.Order;
 import com.cryptotrading.order.model.enums.TradeUpdateOutcome;
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.stereotype.Component;
 
 /** Trading metrics of design.md 9.3. */
@@ -15,9 +17,28 @@ import org.springframework.stereotype.Component;
 class OrderMetrics {
 
     private final MeterRegistry registry;
+    private final AtomicLong unknownOrders = new AtomicLong();
 
     OrderMetrics(MeterRegistry registry) {
         this.registry = registry;
+        Gauge.builder("order.unknown.current", unknownOrders, AtomicLong::get)
+                .description("Orders in UNKNOWN (refreshed from the database)")
+                .register(registry);
+    }
+
+    /** {@code order_unknown_current}: every instance reports the count it read last. */
+    void unknownOrders(long count) {
+        unknownOrders.set(count);
+    }
+
+    /** {@code order_recovery_total}: what the recovery jobs did, by job and result. */
+    void recovery(String job, String result) {
+        Counter.builder("order.recovery")
+                .description("Orders handled by the recovery jobs, by job and result")
+                .tag("job", job)
+                .tag("result", result)
+                .register(registry)
+                .increment();
     }
 
     /** {@code trade_orders_total}: an order was received (created), whatever happens to it next. */

@@ -45,6 +45,20 @@ class SubmitRecords {
         return true;
     }
 
+    /**
+     * UNKNOWN to SUBMITTING for the resubmission after Alpaca answered 404 (P5-T07); false when the order is no longer
+     * UNKNOWN (e.g. a trade update accepted it meanwhile).
+     */
+    @Transactional
+    public boolean markResubmitting(Order order) {
+        // AUDIT: ORDER_RECOVER
+        if (!status.apply(order, OrderEvent.RESUBMIT, StatusChange.none())) {
+            return false;
+        }
+        submitOutbox.countAttempt(id(order));
+        return true;
+    }
+
     /** Alpaca accepted the order: ACCEPTED (from SUBMITTING or UNKNOWN), OrderAccepted, message done. */
     @Transactional
     public boolean accept(Order order, String alpacaOrderId) {

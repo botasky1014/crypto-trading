@@ -60,6 +60,8 @@ import org.testcontainers.utility.DockerImageName;
         locations = "classpath:no-nacos.properties",
         properties = {
             "spring.flyway.create-schemas=true",
+            // The recovery jobs (P5-T07) would resolve what these tests leave UNKNOWN; OrderRecoveryIntegrationTest.
+            "order.recovery.enabled=false",
             "crypto-trading.outbox.enabled=false",
             "spring.kafka.bootstrap-servers=localhost:1",
             "apicurio.registry.url=http://localhost:1/apis/registry/v3",

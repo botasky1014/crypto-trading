@@ -374,6 +374,13 @@ sequenceDiagram
 2. 补偿任务（ShedLock，每 10 秒）扫描 `UNKNOWN` 超过 5 秒的订单，按 `client_order_id` 查询 Alpaca：查到则按返回状态推进；明确不存在（404）则回到 `SUBMITTING` 用同一 ID 重新提交；仍超时则下次再查。
 3. `UNKNOWN` 超过 5 分钟触发告警。状态变更记审计 `ORDER_RECOVER`。
 
+- **实现（P5-T07）：** `job/OrderRecoveryJob` 用 ShedLock（`order-unknown-recovery`，每 10 秒；`order-open-orders-poll`，每 30 秒）调 `RecoveryService`，参数在 Nacos `order.recovery.*`（`unknown-after` 5 秒、`poll-quiet` 1 分钟、`stuck-new-after` 1 分钟、`batch-size` 50）。每次查询 Alpaca 前申请 `SYSTEM_QUERY` 令牌，拿不到就结束本轮，剩下的下一轮再查。
+  - 查到：交给 `TradeUpdateRecords.applySnapshot`，与成交回报同一套规则（锁行、按转换表推进、`raiseFilledQty`、补记成交，见 5.3.5）。Alpaca 状态为 `rejected` 时，`UNKNOWN` 没有 `REJECT` 转换，只记错误日志，留给告警和人工处理。
+  - 404：`SubmitService.resubmit` 先申请全局 `ORDER` 令牌（用户令牌在第一次提交时已经扣过），再按 `EXACT_STATUS` 把 `UNKNOWN` 置为 `SUBMITTING`（期间被回报推进了就不生效），然后用同一个 `client_order_id` POST，结果处理与第一次提交相同。如果返回 422 且说明里含 `client_order_id`（订单在 404 之后才到达 Alpaca），就回到 `UNKNOWN`，下一轮查询。
+  - 其他错误（超时、5xx、429、熔断打开）：什么都不改，下一轮再查。
+  - 指标 `order_unknown_current`：每个实例每 15 秒从数据库读一次（`order.recovery.gauge-interval`）；`order_recovery_total{job, result}` 记录每次处理的结果。
+  - 停在 `NEW` 的订单（P5-T03：冻结结果未知、释放也失败）随 UNKNOWN 任务一起处理：超过 `stuck-new-after` 就调 ledger 释放（404 视为没有冻结），成功后置 `REJECTED_LOCAL`（`LEDGER_UNAVAILABLE`），失败就下一轮再试。`LedgerClient` 遇到任何异常都不抛出（包括负载均衡找不到 ledger 实例、取不到服务令牌）：冻结返回 UNKNOWN，释放返回失败。
+
 #### 5.3.5 成交回报连接
 
 - 平台只有一个 Alpaca 账户，因此只有一条成交回报连接，由 order 服务的 **Leader** 持有（与 market-data 相同的 JDBC 锁 Leader 选举机制，锁名不同）。
@@ -389,6 +396,8 @@ sequenceDiagram
     - 撤单 / 过期：转换成功才发事件，同时写入回报里的累计成交量（可能比已收到的成交多）。
   - 同一订单的回报乱序时（`fill` 先于 `partial_fill`），order 先置 `FILLED`，发出 `status = FILLED`、`filledQty` 为全部数量的 `OrderFilled`；迟到的部分成交再发一条，状态同样是终态。ledger 怎么处理见 5.4.4。
   - 指标 `order_trade_updates_total{event, outcome}`（`applied` / `stale` / `ignored` / `foreign` / `unknown_order` / `failed`）。
+- **未完结订单轮询（P5-T07）：** 按 ID 分页读取 `updated_at` 早于 `poll-quiet` 的 `ACCEPTED` / `PARTIALLY_FILLED` / `CANCEL_REQUESTED` 订单（上一页最后的 ID 记在实例内存中，读到不满一页就从头开始，所以订单再多也都能轮到），按 `client_order_id` 查询，交给 `applySnapshot`：`new` 等状态按 `ACCEPT` 处理；`partially_filled` / `filled` 按转换表推进（没有对应转换时只提高累计量）；`canceled` / `expired` 先记成交，再走 `CANCEL` / `EXPIRE`。Alpaca 查不到（404）的未完结订单只记错误日志。
+- **补记漏掉的成交（用户决定，2026-12-08，P5-T07）：** 如果 Alpaca 的累计成交量大于 `order_fill` 已记录的数量之和，就补记**一笔**差额成交：数量是两者之差，价格是 (累计量 × 均价 − Σ已记录数量 × 价格) ÷ 差额（保留 18 位），这样各笔成交加起来正好等于 Alpaca 的累计量和均价；`execution_id = recovered-<订单ID>-<累计量>`；写 `order_fill` 并发 `OrderFilled`，ledger 照常入账，补齐后释放冻结（5.4.4）。快照的累计量比本地记录的还小（快照过时）时不补记。之后再收到这部分成交的回报，就会超出累计量：回报处理时，如果已记录数量 + 本次数量 > 订单的累计成交量，这条成交既不写入也不发事件（已经由补记覆盖了；重复回报同样被挡住）。
 
 #### 5.3.6 撤单
 
@@ -981,7 +990,8 @@ flowchart LR
 | `trade_volume_usd_total` | Counter | symbol, side | 成交额（折算 USD） |
 | `trade_order_rejected_total` | Counter | reason | 拒单数（本地拒绝的 `rejectReason` 与 Alpaca 拒单 `ALPACA_<状态码>`） |
 | `order_submit_latency_seconds` | Histogram | type | SUBMITTING → ACCEPTED（下单调用耗时，只统计被受理的） |
-| `order_unknown_current` | Gauge | — | 当前 UNKNOWN 订单数 |
+| `order_unknown_current` | Gauge | — | 当前 UNKNOWN 订单数（每个实例每 15 秒从数据库读取，取 `max`） |
+| `order_recovery_total` | Counter | job, result | 恢复任务的处理结果：`job` 为 `unknown` / `poll` / `stuck_new`，`result` 如 `found_applied`、`resubmitted`、`query_failed`、`no_token`、`not_found`、`rejected`（P5-T07） |
 | `order_trade_updates_total` | Counter | event, outcome | Leader 收到的成交回报，按 Alpaca 事件类型和处理结果（`applied` / `stale` / `ignored` / `foreign` / `unknown_order` / `failed`）计数（P5-T06） |
 | `alpaca_ratelimit_rejected_total` | Counter | bucket, priority | 令牌桶拒绝次数 |
 | `alpaca_http_requests_seconds` | Histogram | endpoint, status | Alpaca 调用耗时 |

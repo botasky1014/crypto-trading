@@ -105,12 +105,45 @@ class SubmitServiceImpl implements SubmitService {
             log.info("Order {} changed before it was submitted, skipping", orderId);
             return;
         }
+        post(order, false);
+    }
+
+    @Override
+    public boolean resubmit(long orderId) {
+        Order order = orders.selectById(orderId);
+        if (order == null || order.getStatus() != OrderStatus.UNKNOWN) {
+            return false;
+        }
+        // The user's token was spent on the first attempt: the resubmission takes a global ORDER token only.
+        RateLimitDecision token = rateLimiter.tryAcquire(RateLimitPriority.ORDER);
+        if (!token.allowed()) {
+            log.info("No Alpaca token to resubmit order {} ({}); next round", orderId, token.rejectedBy());
+            return false;
+        }
+        if (!records.markResubmitting(order)) {
+            log.info("Order {} is no longer UNKNOWN, not resubmitted", orderId);
+            return false;
+        }
+        log.info("Resubmitting order {} with client_order_id {}", orderId, order.getClientOrderId());
+        post(order, true);
+        return true;
+    }
+
+    /** POST /v2/orders for a SUBMITTING order and records the outcome. */
+    private void post(Order order, boolean resubmission) {
+        long orderId = Objects.requireNonNull(order.getId());
         PlaceOrderRequest request = request(order);
         long started = System.nanoTime();
         com.cryptotrading.alpaca.model.trading.Order placed;
         try {
             placed = alpaca.placeOrder(request);
         } catch (AlpacaRejectedException e) {
+            if (resubmission && isDuplicateClientOrderId(e)) {
+                // Alpaca has the order after all (it arrived after the 404): the next recovery round finds it.
+                log.warn("Resubmitted order {} already exists at Alpaca; back to UNKNOWN", orderId);
+                records.uncertain(order, "duplicate client_order_id on resubmission");
+                return;
+            }
             String reason = "ALPACA_" + e.httpStatus();
             log.warn("Alpaca rejected order {}: {} {}", orderId, e.httpStatus(), e.alpacaMessage());
             if (records.reject(order, reason, e.alpacaMessage())) {
@@ -133,6 +166,12 @@ class SubmitServiceImpl implements SubmitService {
         if (current != null && current.getStatus() == OrderStatus.UNKNOWN && records.accept(current, alpacaOrderId)) {
             metrics.submitted(current, latency);
         }
+    }
+
+    /** Alpaca's answer to a second order with the same client_order_id (422). */
+    static boolean isDuplicateClientOrderId(AlpacaRejectedException e) {
+        String message = e.alpacaMessage();
+        return e.httpStatus() == 422 && message != null && message.contains("client_order_id");
     }
 
     static PlaceOrderRequest request(Order order) {

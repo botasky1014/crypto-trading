@@ -10,7 +10,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestClientException;
 
 /** ledger's internal freeze API (design.md 7.2) with order's service client token (svc-order, internal.ledger). */
 @Component
@@ -31,14 +30,15 @@ public class LedgerClient {
             return new FreezeResult(FreezeResult.Outcome.FROZEN, null);
         } catch (HttpClientErrorException e) {
             return new FreezeResult(FreezeResult.Outcome.REFUSED, code(e));
-        } catch (RestClientException e) {
-            log.warn("Freeze of order {} failed: {}", orderId, e.getMessage());
+        } catch (RuntimeException e) {
+            // RestClientException, but also no ledger instance (load balancer) or no service token (Keycloak).
+            log.warn("Freeze of order {} failed: {}", orderId, e.toString());
             return new FreezeResult(FreezeResult.Outcome.UNKNOWN, null);
         }
     }
 
     /**
-     * Releases whatever is frozen for the order; idempotent.
+     * Releases whatever is frozen for the order; idempotent. Never throws.
      *
      * @return true when nothing is frozen any more (released, or there was no freeze)
      */
@@ -48,8 +48,8 @@ public class LedgerClient {
             return true;
         } catch (HttpClientErrorException.NotFound e) {
             return true;
-        } catch (RestClientException e) {
-            log.warn("Release of the freeze of order {} failed: {}", orderId, e.getMessage());
+        } catch (RuntimeException e) {
+            log.warn("Release of the freeze of order {} failed: {}", orderId, e.toString());
             return false;
         }
     }

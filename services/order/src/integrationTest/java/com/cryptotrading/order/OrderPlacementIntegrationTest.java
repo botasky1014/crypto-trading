@@ -62,6 +62,8 @@ import org.testcontainers.utility.DockerImageName;
         locations = "classpath:no-nacos.properties",
         properties = {
             "spring.flyway.create-schemas=true",
+            // The recovery jobs (P5-T07) would resolve what these tests leave UNKNOWN; OrderRecoveryIntegrationTest.
+            "order.recovery.enabled=false",
             // Placement only: orders stay FUNDS_FROZEN (submission is OrderSubmitIntegrationTest), nothing may
             // reach Alpaca or Kafka.
             "order.submit.enabled=false",

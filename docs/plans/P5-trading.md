@@ -108,7 +108,7 @@ grpcurl -plaintext -d '{"user_id":"1","symbol":"BTC/USD","side":"BUY","type":"LI
 - 联调（alpaca-mock，gateway → order → risk / ledger）：新注册用户开户 1,000 USD；限价买 0.001 @ 45,000 → 202 `FUNDS_FROZEN`，ledger 冻结 45.1125 USD（= 0.001 × 45,000 × 1.0025），`submit_outbox` 一条 `PENDING`；同一 Key 再发返回同一订单；市价按数量买 0.0005 冻结 22.7549 USD（卖一 44,946.908 × 1.01 × 1.0025）；没有 BTC 的卖单 `INSUFFICIENT_BALANCE`、无冻结；限价 60,000 被 risk R04 拒绝；卖单限价 45,000 ≤ 自己的买单 45,000 被 R08 拒绝且没有调用 risk；市价卖按金额 400 `INVALID_ORDER`；缺少 Key 400。OpenAPI 文档经 gateway `/api-docs/order` 可用（响应 202）。
 - 发现并修复：首次响应和重复 Key 的响应金额精度不同（`0.001` 与 `0.001000000000000000`），响应统一为 18 位小数，超过 18 位小数的输入直接拒绝（否则数据库会静默舍入）。
 
-**留给后续任务：** 冻结结果未知且释放也失败的订单会停在 `NEW`（只记错误日志），P5-T07 的恢复任务要扫描超时的 `NEW` 订单：释放冻结后置 `REJECTED_LOCAL`（`LEDGER_UNAVAILABLE`）。
+**留给后续任务：** 冻结结果未知且释放也失败的订单会停在 `NEW`（只记错误日志），P5-T07 的恢复任务要扫描超时的 `NEW` 订单：释放冻结后置 `REJECTED_LOCAL`（`LEDGER_UNAVAILABLE`）。（已完成，见 P5-T07。）
 
 **P5-T01 留下的事项：** 风控 R08（限价单不得与平台内同一交易对的反向挂单价格交叉，design.md 5.5）还没有实现。本任务要先确定挂单价格的数据来源（例如 order 维护的各交易对未完结限价单的最高买价 / 最低卖价），再决定由 risk 还是 order 检查，并补上通过与拒绝的测试。（已完成：由 order 检查，见上。）
 
@@ -225,7 +225,7 @@ grpcurl -plaintext -d '{"user_id":"1","symbol":"BTC/USD","side":"BUY","type":"LI
     - 余额：用户 USD 可用 888.0186 → 438.1145，BTC 0.009975（扣 0.25% 手续费），PLATFORM FEE 0.000025 BTC。
     - `order.events.DLT` 为空，消费组没有积压。
   - **Leader 切换：** 停掉 Leader（8083）后，8093 约 140 ms 内成为 Leader（epoch 2）并连上流；经 8093 下的单正常成交、入账、解冻。
-- **留给后续任务（P5-T07）：** 回报处理失败，或 Leader 切换期间漏掉的回报（包括某条成交彻底丢失、导致 ledger 一直不解冻），由未完结订单轮询补齐。轮询发现累计成交量大于已记录成交之和时，需要补记成交（`order_fill` 和 `OrderFilled`），否则 ledger 永远等不到这部分。
+- **留给后续任务（P5-T07）：** 回报处理失败，或 Leader 切换期间漏掉的回报（包括某条成交彻底丢失、导致 ledger 一直不解冻），由未完结订单轮询补齐。轮询发现累计成交量大于已记录成交之和时，需要补记成交（`order_fill` 和 `OrderFilled`），否则 ledger 永远等不到这部分。（已完成：按差额补记一笔，见 P5-T07。）
 
 ---
 
@@ -241,9 +241,21 @@ grpcurl -plaintext -d '{"user_id":"1","symbol":"BTC/USD","side":"BUY","type":"LI
 - 场景 1 集成测试：mock 注入下单接口延迟超过超时时间（但 mock 实际收下订单）→ 订单进入 `UNKNOWN` → 恢复任务查到并推进；断言 mock 中该 `client_order_id` 只有一笔订单。
 
 **Checklist：**
-- [ ] UNKNOWN 不会直接重发
-- [ ] 404 时用同一 ID 重提
-- [ ] 场景 1 通过，Alpaca 侧只有一笔
+- [x] UNKNOWN 不会直接重发
+- [x] 404 时用同一 ID 重提
+- [x] 场景 1 通过，Alpaca 侧只有一笔
+
+**完成说明（2026-12-08）：**
+- 用户决定（2026-12-08）：轮询或恢复发现 Alpaca 的累计成交量大于 `order_fill` 已记录之和时，**按差额补记一笔成交**（数量 = 差额，价格使各笔成交合计等于 Alpaca 的累计量 × 均价，`execution_id = recovered-<订单ID>-<累计量>`），并发 `OrderFilled`；之后迟到的这部分回报因为会超出累计量而不再记录。design.md 5.3.4、5.3.5、9.3 已同步。
+- 实现：`job/OrderRecoveryJob`（ShedLock `order-unknown-recovery` 每 10 秒，含停在 `NEW` 的订单；`order-open-orders-poll` 每 30 秒；`order_unknown_current` 每个实例每 15 秒刷新）→ `RecoveryServiceImpl`（每次查询申请 `SYSTEM_QUERY` 令牌，没有就结束本轮）→ `TradeUpdateRecords.applySnapshot`（按 Alpaca 订单快照推进，补记差额成交）/ `SubmitService.resubmit`（404 后全局 `ORDER` 令牌 → `RESUBMIT`（`EXACT_STATUS`）→ 同一 `client_order_id` POST；422 重复 ID 回到 `UNKNOWN`）/ `LedgerClient.release` + `OrderRecords.rejectLocally`（`LEDGER_UNAVAILABLE`）。`// AUDIT: ORDER_RECOVER` 标在 `RESUBMIT`、恢复时的推进和停滞 `NEW` 的拒绝上。参数 `order.recovery.*`（Nacos `order.yaml`，已发布）。order 接入 ShedLock（`SchedulingConfig` 的 `LockProvider` / `LockingTaskExecutor`，表 `shedlock` 在 V1 已建）。`OrderMapper.selectUnchangedSince`（按 ID 分页）、`countByStatus`；`OrderFillMapper.sumQty` / `sumValue`。指标 `order_recovery_total{job, result}`。
+- 修复（P5-T03 遗留）：ledger 没有注册实例时，负载均衡抛出的 `IllegalStateException` 不是 `RestClientException`，会穿过 `LedgerClient`，下单接口返回 500、订单停在 `NEW`。现在 `LedgerClient` 捕获所有运行时异常：冻结返回 UNKNOWN，释放返回失败（随后由停滞 `NEW` 处理）。
+- 测试：单元 `RecoveryServiceImplTest`（8 个：查到推进、404 重提、查询失败不重提、无令牌结束本轮、分页轮询、无令牌下次从该订单继续、停滞 `NEW` 释放后才拒绝、指标）、`TradeUpdateRecordsTest`（8 个：差额补记与价格、过时快照不补、已齐不补、`UNKNOWN` 部分成交后撤单的推进和事件顺序、`UNKNOWN` 查到 `new`、`UNKNOWN` 被拒留给人工、被补记覆盖的回报不再记录、累计量内的乱序回报照常记录）、`SubmitServiceImplTest` 加 4 个重提用例、`LedgerClientTest`（3 个）；集成 `OrderRecoveryIntegrationTest`（4 个，alpaca-mock 独立进程，不连成交回报流：场景 1 `delay_ms` 2 秒 > 超时 1 秒 → `UNKNOWN` → 查到 → `ACCEPTED`，mock 中 `ct-<id>` 只有一笔、POST 次数 1；`UNKNOWN` 且 mock 中没有 → 同一 ID 重提，次数 2；订单簿穿越造成部分成交和全部成交 → 轮询补记 `recovered-<id>-0.0004` 和 `recovered-<id>-0.001`（0.0006）两笔并发两条 `OrderFilled`；停滞 `NEW` 释放后 `REJECTED_LOCAL`），`OrderMapperTest` 加分页查询。其他集成测试设 `order.recovery.enabled=false`。
+- 联调（alpaca-mock，risk、market-data、ledger、account、gateway、order 都在运行，用户 alice）：
+  - 场景 1：mock `delay_ms` 7000（下单超时 5 秒）→ 订单 10 `UNKNOWN`，约 2 秒后被成交回报流的 `new` 推进到 `ACCEPTED`（回报路径）。再加 `drop_rate` 1 重做：订单 11 `UNKNOWN`、`order_unknown_current` = 1；延迟期间查询超时、熔断打开，记 `query_failed`，不重提；去掉延迟后下一轮查到 → `ACCEPTED`，mock 中 `ct-11` 只有一笔，`submit_outbox.attempts` = 1，指标回到 0。
+  - 漏掉的成交：保持 `drop_rate` 1，用 `/admin/orderbooks` 让订单 10、11 在 mock 中全部成交（订单 10 先部分成交 0.0004）→ 轮询各补记一笔 `recovered-<id>-0.001`（0.001 @ 43000），状态 `FILLED`；ledger 入账并释放冻结（各释放 0.1075 USD 手续费缓冲），alice 的 BTC 0.001995、USD 914、冻结 0。
+  - 404 重提：mock `rate429` 1 → 订单 12 `UNKNOWN`（POST 没有创建订单），429 冻结了全局桶，恢复任务记 `no_token`；去掉故障后查询返回 404 → 用 `ct-12` 重提（`attempts` = 2），mock 中只有一笔，随后由回报流成交，ledger 释放冻结。
+  - 停滞 `NEW`：停掉 ledger 后下单，修复前返回 500（订单 13、14 停在 `NEW`），修复后返回 202 `NEW`（订单 15）；ledger 不在时释放失败、订单不变；ledger 启动后三笔都被释放并置 `REJECTED_LOCAL`（`LEDGER_UNAVAILABLE`），订单 15 等满 1 分钟才处理。
+  - 环境注意：Docker 重启后 alpaca-mock 是全新的，P5-T04 留下的 3 笔 `ACCEPTED` 订单（2、3、6）在 mock 中已不存在，轮询每 30 秒记一次错误日志（`not_found`）。它们的冻结还在，P6 的账户重置或手工处理后才会消失。
 
 ---
 

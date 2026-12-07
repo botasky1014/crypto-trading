@@ -69,17 +69,23 @@ final class AlpacaMockProcess {
                 .build());
     }
 
+    /** GET of a mock endpoint; the body. */
+    static String get(String path) {
+        return send(HttpRequest.newBuilder(URI.create(url(path))).GET().build());
+    }
+
     /** Back to the initial account, no orders, no faults. */
     static void reset() {
         post("/admin/reset", "{}");
     }
 
-    private static void send(HttpRequest request) {
+    private static String send(HttpRequest request) {
         try {
             HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() >= 300) {
                 throw new IllegalStateException(request.uri() + " answered " + response.statusCode());
             }
+            return response.body();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (InterruptedException e) {

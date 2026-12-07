@@ -277,4 +277,64 @@ class SubmitServiceImplTest {
 
         verify(alpaca).placeOrder(any());
     }
+
+    @Test
+    void anUnknownOrderIsResubmittedWithTheSameClientOrderIdAndAGlobalToken() {
+        stored(order(OrderStatus.UNKNOWN));
+        given(records.markResubmitting(any())).willReturn(true);
+
+        assertThat(service.resubmit(ID)).isTrue();
+
+        ArgumentCaptor<PlaceOrderRequest> sent = ArgumentCaptor.forClass(PlaceOrderRequest.class);
+        verify(alpaca).placeOrder(sent.capture());
+        assertThat(sent.getValue().clientOrderId()).isEqualTo("ct-42");
+        verify(limiter).tryAcquire(RateLimitPriority.ORDER);
+        verify(limiter, never()).tryAcquireUserOrder(anyString());
+        verify(records).accept(any(), eq(ALPACA_ID.toString()));
+    }
+
+    @Test
+    void aResubmissionAlpacaAlreadyHasGoesBackToUnknown() {
+        stored(order(OrderStatus.UNKNOWN));
+        given(records.markResubmitting(any())).willReturn(true);
+        willThrow(new AlpacaRejectedException("POST /v2/orders", 422, 40010001L, "client_order_id must be unique"))
+                .given(alpaca)
+                .placeOrder(any());
+
+        assertThat(service.resubmit(ID)).isTrue();
+
+        verify(records).uncertain(any(), eq("duplicate client_order_id on resubmission"));
+        verify(records, never()).reject(any(), anyString(), any());
+    }
+
+    @Test
+    void aResubmissionAlpacaRefusesIsRejected() {
+        stored(order(OrderStatus.UNKNOWN));
+        given(records.markResubmitting(any())).willReturn(true);
+        willThrow(new AlpacaRejectedException("POST /v2/orders", 403, 40310000L, "insufficient balance"))
+                .given(alpaca)
+                .placeOrder(any());
+
+        service.resubmit(ID);
+
+        verify(records).reject(any(), eq("ALPACA_403"), eq("insufficient balance"));
+    }
+
+    @Test
+    void nothingIsResubmittedWithoutATokenOrWhenTheOrderIsNoLongerUnknown() {
+        stored(order(OrderStatus.UNKNOWN));
+        given(limiter.tryAcquire(RateLimitPriority.ORDER))
+                .willReturn(new RateLimitDecision(false, RateLimitBucket.GLOBAL, Duration.ofSeconds(1)));
+        assertThat(service.resubmit(ID)).isFalse();
+        verify(records, never()).markResubmitting(any());
+
+        given(limiter.tryAcquire(RateLimitPriority.ORDER)).willReturn(ALLOWED);
+        given(records.markResubmitting(any())).willReturn(false);
+        assertThat(service.resubmit(ID)).isFalse();
+
+        stored(order(OrderStatus.ACCEPTED));
+        assertThat(service.resubmit(ID)).isFalse();
+
+        verifyNoInteractions(alpaca);
+    }
 }

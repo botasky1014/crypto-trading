@@ -100,6 +100,33 @@ class OrderMapperTest {
     }
 
     @Test
+    void theRecoveryJobsReadQuietOrdersInPagesById() {
+        Order quiet1 = insert(OrderStatus.ACCEPTED);
+        Order recent = insert(OrderStatus.ACCEPTED);
+        Order quiet2 = insert(OrderStatus.CANCEL_REQUESTED);
+        Order otherStatus = insert(OrderStatus.FILLED);
+        Order quiet3 = insert(OrderStatus.PARTIALLY_FILLED);
+        for (Order order : List.of(quiet1, quiet2, otherStatus, quiet3)) {
+            jdbc.update("UPDATE orders SET updated_at = now() - interval '10 minutes' WHERE id = ?", order.getId());
+        }
+        List<OrderStatus> open =
+                List.of(OrderStatus.ACCEPTED, OrderStatus.PARTIALLY_FILLED, OrderStatus.CANCEL_REQUESTED);
+        Instant before = Instant.now().minusSeconds(60);
+        long start = Objects.requireNonNull(quiet1.getId()) - 1;
+
+        List<Order> first = mapper.selectUnchangedSince(open, before, start, 2);
+        List<Order> second =
+                mapper.selectUnchangedSince(open, before, first.getLast().getId(), 2);
+
+        assertThat(first).extracting(Order::getId).containsExactly(quiet1.getId(), quiet2.getId());
+        assertThat(second).extracting(Order::getId).containsExactly(quiet3.getId());
+        assertThat(mapper.countByStatus(OrderStatus.CANCEL_REQUESTED))
+                .isEqualTo(jdbc.queryForObject(
+                        "SELECT count(*) FROM orders WHERE status = 'CANCEL_REQUESTED'", Long.class));
+        assertThat(recent.getId()).isNotNull();
+    }
+
+    @Test
     void theGeneratedRankEqualsTheEnumRankForEveryStatus() {
         for (OrderStatus status : OrderStatus.values()) {
             Order order = insert(status);

@@ -1,6 +1,7 @@
 package com.cryptotrading.order.service.impl;
 
 import com.cryptotrading.alpaca.model.stream.TradeUpdate;
+import com.cryptotrading.common.core.money.Decimals;
 import com.cryptotrading.order.mapper.OrderFillMapper;
 import com.cryptotrading.order.mapper.OrderMapper;
 import com.cryptotrading.order.model.dto.StatusChange;
@@ -13,6 +14,7 @@ import com.cryptotrading.order.statemachine.OrderEvent;
 import com.cryptotrading.order.statemachine.OrderStateMachine;
 import com.cryptotrading.order.statemachine.OrderStatus;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
@@ -24,7 +26,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The local transaction of one trade update (design.md 5.3.5, P5-T06): the order row is locked, the status moves
+ * The local transaction of one trade update or Alpaca order snapshot (design.md 5.3.5, P5-T06): the order row is locked, the status moves
  * forward through the state machine, a fill is stored once per Alpaca execution id, and the events go to the
  * outbox in the same transaction. Repeated and out-of-order updates change nothing they should not: the status only
  * moves forward, the cumulative fill only grows, and every execution is recorded (and announced) exactly once.
@@ -34,6 +36,9 @@ class TradeUpdateRecords {
 
     /** reject_reason of an order Alpaca rejected on the trade updates stream (no HTTP status there). */
     static final String STREAM_REJECT_REASON = "ALPACA_REJECTED";
+
+    /** execution_id prefix of a fill recorded from Alpaca's cumulative fill instead of a trade update. */
+    static final String RECOVERED_PREFIX = "recovered-";
 
     private static final Logger log = LoggerFactory.getLogger(TradeUpdateRecords.class);
 
@@ -147,11 +152,108 @@ class TradeUpdateRecords {
         if (!moved) {
             moved = status.raiseFilledQty(order, cumulativeQty, avgPrice);
         }
+        // Never more executions than Alpaca's cumulative fill: an execution beyond it was already covered by a
+        // recovered fill (decided 2026-12-08, P5-T07), or is a repeat.
+        BigDecimal recorded = fills.sumQty(id(order));
+        if (recorded.add(qty).compareTo(filled(order)) > 0) {
+            log.info(
+                    "Execution {} of order {} ({}) is already covered by the recorded fills; not recorded",
+                    executionId,
+                    order.getId(),
+                    qty.toPlainString());
+            return moved;
+        }
         boolean newExecution = fills.insertIfAbsent(fill(order, executionId, qty, price, update.timestamp())) == 1;
         if (newExecution) {
             events.publishFill(order, qty, price);
         }
         return moved || newExecution;
+    }
+
+    /**
+     * Brings the order up to Alpaca's view of it ({@code GET /v2/orders:by_client_order_id}; UNKNOWN recovery and
+     * the open orders poll, design.md 5.3.4, 5.3.5, P5-T07): accepted, filled as far as Alpaca reports, then
+     * canceled / expired / rejected. Executions the trade updates did not deliver are recorded as one recovered
+     * fill for the difference (decided 2026-12-08), so ledger can book them and release the freeze.
+     */
+    @Transactional
+    public TradeUpdateOutcome applySnapshot(long orderId, com.cryptotrading.alpaca.model.trading.Order reported) {
+        Order order = orders.selectForUpdate(orderId);
+        if (order == null) {
+            log.warn("Alpaca order {} for unknown order {}", reported.id(), orderId);
+            return TradeUpdateOutcome.UNKNOWN_ORDER;
+        }
+        String alpacaOrderId = reported.id().toString();
+        com.cryptotrading.alpaca.model.trading.OrderStatus alpacaStatus = reported.status();
+        if (alpacaStatus == com.cryptotrading.alpaca.model.trading.OrderStatus.REJECTED) {
+            boolean rejected = reject(order, alpacaOrderId);
+            if (!rejected && status(order) != OrderStatus.REJECTED) {
+                // No REJECT edge from UNKNOWN / ACCEPTED in design.md 5.3.1: left for a person (order_unknown_current).
+                log.error("Alpaca rejected order {}, which is {} here; not changed", orderId, status(order));
+            }
+            return rejected ? TradeUpdateOutcome.APPLIED : TradeUpdateOutcome.STALE;
+        }
+        boolean changed = accept(order, alpacaOrderId);
+        BigDecimal cumulative = reported.filledQty() == null ? BigDecimal.ZERO : reported.filledQty();
+        BigDecimal avgPrice = reported.filledAvgPrice();
+        if (cumulative.signum() > 0) {
+            OrderEvent fillEvent = alpacaStatus == com.cryptotrading.alpaca.model.trading.OrderStatus.FILLED
+                    ? OrderEvent.FILL
+                    : OrderEvent.PARTIAL_FILL;
+            boolean moved = false;
+            if ((alpacaStatus == com.cryptotrading.alpaca.model.trading.OrderStatus.FILLED
+                            || alpacaStatus == com.cryptotrading.alpaca.model.trading.OrderStatus.PARTIALLY_FILLED)
+                    && OrderStateMachine.isAllowed(status(order), fillEvent)) {
+                moved = status.apply(order, fillEvent, new StatusChange(cumulative, avgPrice, alpacaOrderId, null));
+            }
+            if (!moved) {
+                moved = status.raiseFilledQty(order, cumulative, avgPrice);
+            }
+            changed |= moved;
+            changed |= recoverMissingFills(order, cumulative, avgPrice, reported.filledAt());
+        }
+        if (alpacaStatus == com.cryptotrading.alpaca.model.trading.OrderStatus.CANCELED) {
+            changed |= finish(order, OrderEvent.CANCEL, alpacaOrderId, cumulative, avgPrice);
+        } else if (alpacaStatus == com.cryptotrading.alpaca.model.trading.OrderStatus.EXPIRED) {
+            changed |= finish(order, OrderEvent.EXPIRE, alpacaOrderId, cumulative, avgPrice);
+        }
+        return changed ? TradeUpdateOutcome.APPLIED : TradeUpdateOutcome.STALE;
+    }
+
+    /**
+     * One recovered fill for the part of Alpaca's cumulative fill no execution was recorded for: quantity = the
+     * difference, price = what makes the recorded fills add up to cumulative x average price. Only when the snapshot
+     * is not behind the stored cumulative fill.
+     */
+    private boolean recoverMissingFills(
+            Order order, BigDecimal cumulative, @Nullable BigDecimal avgPrice, @Nullable Instant filledAt) {
+        long id = id(order);
+        if (cumulative.compareTo(filled(order)) != 0) {
+            return false;
+        }
+        BigDecimal gap = cumulative.subtract(fills.sumQty(id));
+        if (gap.signum() <= 0) {
+            return false;
+        }
+        if (avgPrice == null || avgPrice.signum() <= 0) {
+            log.error("Order {} misses fills of {} but Alpaca reports no average price", id, gap.toPlainString());
+            return false;
+        }
+        BigDecimal value = cumulative.multiply(avgPrice).subtract(fills.sumValue(id));
+        BigDecimal price =
+                value.signum() > 0 ? value.divide(gap, Decimals.STORAGE_SCALE, RoundingMode.HALF_EVEN) : avgPrice;
+        String executionId =
+                RECOVERED_PREFIX + id + "-" + cumulative.stripTrailingZeros().toPlainString();
+        if (fills.insertIfAbsent(fill(order, executionId, gap, price, filledAt)) != 1) {
+            return false;
+        }
+        log.info(
+                "Order {}: recorded a recovered fill of {} at {} (no trade update for it)",
+                id,
+                gap.toPlainString(),
+                price.toPlainString());
+        events.publishFill(order, gap, price);
+        return true;
     }
 
     /** {@code canceled} / {@code expired}: final, with the cumulative fill Alpaca reports (maybe ahead of the fills). */
@@ -178,6 +280,15 @@ class TradeUpdateRecords {
         fill.setPrice(price);
         fill.setFilledAt(timestamp == null ? clock.instant() : timestamp);
         return fill;
+    }
+
+    private static long id(Order order) {
+        return Objects.requireNonNull(order.getId(), "order id");
+    }
+
+    private static BigDecimal filled(Order order) {
+        BigDecimal filled = order.getFilledQty();
+        return filled == null ? BigDecimal.ZERO : filled;
     }
 
     private static OrderStatus status(Order order) {

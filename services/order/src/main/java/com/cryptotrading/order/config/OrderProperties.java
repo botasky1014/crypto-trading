@@ -20,6 +20,8 @@ public class OrderProperties {
 
     private final Submit submit = new Submit();
 
+    private final Recovery recovery = new Recovery();
+
     /** Freeze amounts (design.md 5.4.3). */
     @Getter
     @Setter
@@ -63,5 +65,38 @@ public class OrderProperties {
 
         /** Shortest wait when no Alpaca token is available. */
         private Duration minRetryDelay = Duration.ofMillis(100);
+    }
+
+    /** UNKNOWN recovery, the open orders poll and stuck NEW orders (design.md 5.3.4, 5.3.5; P5-T07). */
+    @Getter
+    @Setter
+    public static class Recovery {
+
+        /** Whether this instance runs the recovery jobs (tests of other parts turn them off). */
+        private boolean enabled = true;
+
+        /** Pause between two UNKNOWN recovery rounds (read at startup). */
+        private Duration unknownInterval = Duration.ofSeconds(10);
+
+        /** An UNKNOWN order is queried once it has been UNKNOWN this long. */
+        private Duration unknownAfter = Duration.ofSeconds(5);
+
+        /** Pause between two polls of the open orders (read at startup). */
+        private Duration pollInterval = Duration.ofSeconds(30);
+
+        /** An open order is polled when nothing changed it for this long (no trade update). */
+        private Duration pollQuiet = Duration.ofMinutes(1);
+
+        /**
+         * A NEW order older than this is stuck (the freeze outcome was unknown and the release failed): its freeze
+         * is released and it is rejected with LEDGER_UNAVAILABLE. Far longer than a placement takes.
+         */
+        private Duration stuckNewAfter = Duration.ofMinutes(1);
+
+        /** Orders handled per round and kind. */
+        private int batchSize = 50;
+
+        /** How often every instance reads the UNKNOWN count for {@code order_unknown_current} (read at startup). */
+        private Duration gaugeInterval = Duration.ofSeconds(15);
     }
 }

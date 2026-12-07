@@ -19,6 +19,20 @@ order:
     batch-size: 20
     # A claimed message belongs to its instance this long (longer than the 5 s order timeout).
     lease: 60s
+  # UNKNOWN recovery, open orders poll, stuck NEW orders (design.md 5.3.4, 5.3.5; P5-T07).
+  recovery:
+    # Pause between UNKNOWN recovery rounds (read at startup).
+    unknown-interval: 10s
+    # An UNKNOWN order is queried at Alpaca after this long.
+    unknown-after: 5s
+    # Pause between polls of the open orders (read at startup).
+    poll-interval: 30s
+    # Open orders without a change for this long are polled.
+    poll-quiet: 1m
+    # NEW orders older than this are released and rejected (LEDGER_UNAVAILABLE).
+    stuck-new-after: 1m
+    # Orders per round and kind.
+    batch-size: 50
 
 spring:
   grpc:

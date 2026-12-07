@@ -21,6 +21,9 @@ dependencies {
     implementation project(':libs:events-schema')
     // The trade updates connection is held by the leader of role order-trade-updates (P5-T06).
     implementation project(':libs:common-leader')
+    // UNKNOWN recovery and the open orders poll run on one instance at a time (P5-T07), lock table `shedlock`.
+    implementation 'net.javacrumbs.shedlock:shedlock-spring'
+    implementation 'net.javacrumbs.shedlock:shedlock-provider-jdbc-template'
     implementation 'org.springframework.boot:spring-boot-starter-grpc-client'
     implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
     implementation 'org.springframework.cloud:spring-cloud-starter-loadbalancer'

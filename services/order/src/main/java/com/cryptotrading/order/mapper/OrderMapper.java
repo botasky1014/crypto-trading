@@ -6,6 +6,8 @@ import com.cryptotrading.order.statemachine.OrderStatus;
 import com.cryptotrading.order.statemachine.TransitionGuard;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
@@ -106,4 +108,30 @@ public interface OrderMapper extends BaseMapper<Order> {
             @Param("avgFillPrice") @Nullable BigDecimal avgFillPrice,
             @Param("updatedAt") Instant updatedAt,
             @Param("updatedBy") String updatedBy);
+
+    /**
+     * Orders in one of {@code statuses} not changed since {@code before} with an id above {@code afterId}, by id: the
+     * recovery jobs' work (P5-T07), read in pages so every order gets its turn.
+     */
+    @Select("""
+            <script>
+            SELECT * FROM orders
+            WHERE status IN <foreach collection="statuses" item="s" open="(" separator="," close=")">#{s}</foreach>
+              AND updated_at &lt; #{before}
+              AND id &gt; #{afterId}
+            ORDER BY id
+            LIMIT #{limit}
+            </script>
+            """)
+    @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
+    List<Order> selectUnchangedSince(
+            @Param("statuses") Collection<OrderStatus> statuses,
+            @Param("before") Instant before,
+            @Param("afterId") long afterId,
+            @Param("limit") int limit);
+
+    /** Number of orders in the status (e.g. {@code order_unknown_current}). */
+    @Select("SELECT count(*) FROM orders WHERE status = #{status}")
+    @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
+    long countByStatus(@Param("status") OrderStatus status);
 }
