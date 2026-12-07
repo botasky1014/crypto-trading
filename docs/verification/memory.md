@@ -222,3 +222,13 @@ hello 的 JVM：堆已用 81 MiB、已提交 249 MiB（SerialGC 的初始堆按�
 | order（宿主机进程，骨架） | RSS 175 MiB | 每个服务约 0.4 GB | 约 −57% |
 
 - 只是骨架（没有 Kafka、Vault、Alpaca starter、gRPC 客户端），P5 后续任务接入下单链路后复测。
+
+## P5-T03：order 下单链路（2026-12-07）
+
+`scripts/dev.sh up core mq mock obs`，risk、ledger、account、market-data、gateway、order 用 `bootRun` 在宿主机运行，order 接入 gRPC 客户端（risk）、OAuth2 客户端 + LoadBalancer（ledger）、Redis、Vault 后，经 gateway 下了 6 笔单后读取。
+
+| 组件 | 读数 | design.md 10.1 估算 | 差异 |
+| --- | --- | --- | --- |
+| order（宿主机进程，下单链路） | RSS 313 MiB | 每个服务约 0.4 GB | 约 −22% |
+
+- 比骨架（175 MiB）多约 140 MiB，主要是 gRPC（Netty）、OAuth2 客户端、Redis 和 Vault 客户端。P5-T04 接入 Alpaca starter 和 Kafka 后复测。

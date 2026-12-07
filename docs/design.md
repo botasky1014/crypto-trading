@@ -334,8 +334,8 @@ sequenceDiagram
     R-->>O: PASS / REJECT(规则)
     O->>L: POST /internal/freezes (orderId, userId, asset, amount)
     L-->>O: 冻结成功 / 余额不足
-    O->>O: 同一事务：状态 FUNDS_FROZEN + 写 Outbox(SUBMIT) + 写 audit_outbox
-    O-->>U: 202 Accepted (orderId)
+    O->>O: 同一事务：状态 FUNDS_FROZEN + 写 submit_outbox + 写 audit_outbox
+    O-->>U: 202 Accepted (订单)
     O->>A: Outbox 投递（经全局 + 用户令牌桶）：POST /v2/orders (client_order_id)
     A-->>O: 200 订单 / 4xx 拒单 / 超时
     O->>K: order.events (ACCEPTED / REJECTED / UNKNOWN)
@@ -345,6 +345,13 @@ sequenceDiagram
     K-)L: 消费：按成交入账、终态解冻剩余
     K-)U: market-data 推送订单更新
 ```
+
+- **实现（P5-T03）：**
+  - 请求体 `symbol`、`side`、`type`、`tif`，`qty` 与 `notional` 二选一（`notional` 只用于市价买），限价单必须有 `limitPrice`、市价单不能有；数值为正、最多 18 位小数。不合法返回 400 `INVALID_ORDER`，不落库。
+  - 顺序：幂等检查 → 生成订单 ID（序列）并在同一事务里落库 `NEW` 和 `order_idempotency`（`ON CONFLICT DO NOTHING`，并发的同一个 Key 只有一个请求继续，其他请求返回胜出者的订单）→ `UserTradingGuard`（P6 前放行）→ R08（order 自己检查，见 5.5）→ risk（gRPC，deadline 默认 2 秒，Nacos `order.risk.deadline`）→ 计算冻结金额（5.4.3）→ ledger 冻结 → 同一事务置 `FUNDS_FROZEN` 并写 `submit_outbox`（P5-T04 的提交任务读取）。
+  - **POST 一律返回 202 和订单当前状态**（`orderId`、`clientOrderId`、`status`、`rejectReason` 等，金额按存储精度 18 位小数）：进入提交队列的是 `FUNDS_FROZEN`；被拒绝的是 `REJECTED_LOCAL`，`rejectReason` 为风控规则编码（如 `R04`）、ledger 的错误码（如 `INSUFFICIENT_BALANCE`）或 order 自己的原因（`R08`、`TRADING_BLOCKED`、`RISK_UNAVAILABLE`、`NO_REFERENCE_PRICE`、`LEDGER_UNAVAILABLE`）。重复的 Key 返回首次请求的订单的当前状态。
+  - risk 不可用（超时、连接失败）时拒单（`RISK_UNAVAILABLE`），不放行。
+  - ledger 冻结结果未知（超时、5xx）时先调用释放（幂等，404 视为没有冻结）：释放成功则 `REJECTED_LOCAL`（`LEDGER_UNAVAILABLE`）；释放也失败则订单留在 `NEW`，由 P5-T07 的恢复任务释放并拒绝。冻结成功但本地置 `FUNDS_FROZEN` 失败时同样释放冻结。
 
 #### 5.3.3 幂等
 
@@ -437,7 +444,7 @@ reconcile_diff(id, asset, local_total, remote_total, diff, detected_at,
 | 市价买（按 qty） | 报价货币 | `qty × 最新卖一价 × (1 + 滑点缓冲) × (1 + 最高费率)` |
 | 任意卖单 | 基础货币 | `qty` |
 
-最高费率默认 25bp、滑点缓冲默认 1%，均配置在 Nacos `ledger.yaml`。
+最高费率默认 25bp、滑点缓冲默认 1%，均配置在 Nacos `order.yaml`（`order.freeze.max-fee-rate`、`order.freeze.slippage-buffer`；冻结金额由 order 计算，P5-T03 从 `ledger.yaml` 移过来）。冻结金额按 18 位小数向上取整。市价按数量买入的卖一价取 Redis `md:book:{symbol}:asks` 的最优档，没有订单簿时取 `md:last:{symbol}` 的成交价，两者都没有时拒单（`NO_REFERENCE_PRICE`）。
 
 #### 5.4.4 成交与解冻
 
@@ -508,7 +515,7 @@ message CheckResponse {
 | R05 | 单用户每分钟下单次数上限 | 30 次 |
 | R06 | 当日已实现亏损上限（占初始资金比例） | 50% |
 | R07 | 单币种持仓占总资产比例上限（买单） | 80% |
-| R08 | 限价单不得与平台内同一交易对的反向挂单价格交叉（买单限价 ≥ 最低卖挂单价、卖单限价 ≤ 最高买挂单价时拒绝）。平台共用一个 Alpaca 账户，交叉的订单会被 Alpaca 的自成交防护拒绝（Q11）；市价单不受限制。挂单价格的数据来源随下单 Saga（P5-T03）确定 | — |
+| R08 | 限价单不得与平台内同一交易对的反向挂单价格交叉（买单限价 ≥ 最低卖挂单价、卖单限价 ≤ 最高买挂单价时拒绝）。平台共用一个 Alpaca 账户，交叉的订单会被 Alpaca 的自成交防护拒绝（Q11）；市价单不受限制。由 order 在调用 risk 之前用自己的数据库检查（P5-T03） | — |
 
 - `source = RESET` 的订单只执行 R01–R03。
 - 余额是否足够**不在 risk 校验**，由 ledger 冻结时原子判断，避免检查与扣减之间的竞态。
@@ -524,7 +531,7 @@ message CheckResponse {
   - R05 用滑动窗口近似：每次检查对当前分钟的 `risk:cnt:{userId}:{分钟}` 执行 INCR（第一次设 2 分钟过期），并读取上一分钟的计数；窗口内次数 = 当前分钟计数 + 上一分钟计数 × 上一分钟仍在窗口里的比例，大于上限拒绝。只有走到 R05 的订单才计数（被 R01–R04 拒绝的不算），被 R05 拒绝的也计数。
   - R06、R07 由 `risk.daily-loss-limit.enabled` / `risk.concentration-limit.enabled` 控制，默认关闭。持仓读模型（P7）之前没有数据，打开开关也会放行；P7-T02 接入读模型时再确认 R06 是否只限制买单（目前对所有订单生效）。R07 只检查买单：（该资产现值 + 本单金额）÷ 总资产 大于阈值拒绝。
   - 截止时间：调用方的 deadline 随 gRPC 请求传入，每条规则开始前检查，过期或已取消就停止并返回 `DEADLINE_EXCEEDED` / `CANCELLED`。读 Redis 失败时返回 `UNAVAILABLE`，不放行。
-  - R08 不在 P5-T01 实现，挂单价格的数据来源和实现随下单 Saga（P5-T03）确定。
+  - R08 由 order 实现（P5-T03，2026-12-07 确定），不经过 risk：挂单价格取 order 库中同一交易对、所有用户的未完结限价单（`status_rank` 1–6，即已冻结到撤单中），新限价买单 ≥ 最低卖单价、或新限价卖单 ≤ 最高买单价时 `REJECTED_LOCAL`（`rejectReason = R08`），在调用 risk 之前判断。市价单不检查。
   - `risk.yaml` 的参数绑定到可变的 `@ConfigurationProperties`，Nacos 修改后下一次检查就生效（实测约 1 秒），不需要重启。gRPC 端口 9095（Netty、明文、在平台内网）；注册到 Nacos 的端口是 HTTP 8084（只有 Actuator），gRPC 端口放在元数据 `grpc-port`。服务端开启了 gRPC 反射和健康检查（`grpc.health.v1.Health`）。
 
 ### 5.6 Alpaca 调用限流
@@ -678,8 +685,8 @@ sequenceDiagram
 | `common.yaml` | Kafka、Redis、OTel 地址 | 否 |
 | `market-data.yaml` | 订阅交易对、订单簿档数、推送频率 | 是 |
 | `risk.yaml` | 风控阈值 R04–R07 | 是 |
-| `order.yaml` | 超时、重试、全局与用户令牌桶参数 | 是 |
-| `ledger.yaml` | 开户金额、估算费率、滑点缓冲、对账容差与周期 | 是 |
+| `order.yaml` | 冻结参数（最高费率、滑点缓冲）、风控调用超时、重试、全局与用户令牌桶参数 | 是 |
+| `ledger.yaml` | 开户金额、估算费率、对账容差与周期 | 是 |
 | `account.yaml` | 重置间隔（24 小时） | 是 |
 | `strategy.yaml` | 每用户最多运行中策略实例数（5）、定投可选间隔 | 是 |
 
@@ -705,7 +712,7 @@ sequenceDiagram
 | --- | --- |
 | account | `user_profile`、`user_preference`、`account_reset`、`outbox`、`audit_outbox`、`shedlock` |
 | market | `bar_1m`（超表）、`bar_agg`（超表，Kafka Streams 产出的 5m / 15m / 1h）、`bar_1d`（`bar_1m` 的连续聚合）、`asset_meta`、`INT_LOCK`、`leader_epoch`、`shedlock` |
-| order | `orders`、`order_fill`、`order_idempotency`、`INT_LOCK`、`leader_epoch`、`outbox`、`audit_outbox`、`consumed_event`、`shedlock` |
+| order | `orders`、`order_fill`、`order_idempotency`、`submit_outbox`、`INT_LOCK`、`leader_epoch`、`outbox`、`audit_outbox`、`consumed_event`、`shedlock` |
 | ledger | 写模型：`account_balance`、`balance_freeze`、`ledger_entry`、`reconcile_diff`；读模型：`position`、`pnl_daily`、`equity_snapshot`；`outbox`、`audit_outbox`、`consumed_event`、`shedlock` |
 | strategy | `strategy_def`、`strategy_instance`、`signal`、`outbox`、`audit_outbox`、`consumed_event` |
 | audit | `audit_log`（按月分区，只追加）、`audit_chain_head`、`audit_chain_check` |

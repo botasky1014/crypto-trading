@@ -1,7 +1,21 @@
 # Initial config of the order service (design.md 5.10). Published to namespace `dev`, group DEFAULT_GROUP by
 # `scripts/dev.sh up core` only when it does not exist yet; later edits are made in Nacos and are never
 # overwritten by this file.
-#
-# No settings yet: the rate limits, recovery and polling intervals are added with the Saga (P5-T03 onwards).
-# The file must exist because the service imports it (`spring.config.import: nacos:order.yaml`).
-order: {}
+order:
+  # Freeze amounts (design.md 5.4.3; moved here from ledger.yaml, decided 2026-12-07, P5-T03).
+  freeze:
+    # Highest fee rate a fill can cost (25 bp, Alpaca's taker fee).
+    max-fee-rate: 0.0025
+    # Price buffer of a market buy by quantity over the best ask.
+    slippage-buffer: 0.01
+  risk:
+    # Deadline of the RiskService.Check call (propagated to risk).
+    deadline: 2s
+
+spring:
+  grpc:
+    client:
+      channel:
+        # risk's gRPC port (design.md 5.5). Read at startup.
+        risk:
+          target: static://localhost:9095

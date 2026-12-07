@@ -55,7 +55,9 @@ class OrderMapperTest {
 
     Order insert(OrderStatus status) {
         Order order = new Order();
-        order.setClientOrderId("ct-pending-" + System.nanoTime());
+        long id = mapper.nextId();
+        order.setId(id);
+        order.setClientOrderId(Order.clientOrderId(id));
         order.setUserId("user-1");
         order.setSymbol("BTC/USD");
         order.setSource(OrderSource.MANUAL);

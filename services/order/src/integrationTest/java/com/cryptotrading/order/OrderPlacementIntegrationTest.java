@@ -1,0 +1,354 @@
+package com.cryptotrading.order;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
+
+import com.cryptotrading.api.risk.CheckRequest;
+import com.cryptotrading.api.risk.CheckResponse;
+import com.cryptotrading.api.risk.RiskServiceGrpc;
+import com.redis.testcontainers.RedisContainer;
+import io.grpc.Server;
+import io.grpc.ServerBuilder;
+import io.grpc.stub.StreamObserver;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.client.RestClient;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+
+/**
+ * The first half of the order Saga over HTTP (design.md 5.3.2) against real PostgreSQL and Redis, a fake risk gRPC
+ * server and a ledger stub: idempotency, R08, risk and ledger rejections, the freeze amount and the submit queue. A
+ * bearer token {@code <sub>} is accepted as a token of user {@code <sub>}.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Testcontainers
+@TestPropertySource(locations = "classpath:no-nacos.properties", properties = "spring.flyway.create-schemas=true")
+class OrderPlacementIntegrationTest {
+
+    static final int CONCURRENT_REQUESTS = 16;
+    static final ParameterizedTypeReference<Map<String, Object>> BODY = new ParameterizedTypeReference<>() {};
+
+    @Container
+    @ServiceConnection
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
+            DockerImageName.parse("timescale/timescaledb:2.32.1-pg18").asCompatibleSubstituteFor("postgres"));
+
+    @Container
+    @ServiceConnection
+    static final RedisContainer REDIS = new RedisContainer(DockerImageName.parse("redis:8.8.4-alpine"));
+
+    /** Users risk rejects with R04; every request risk received. */
+    static final Set<String> RISK_REJECTS = ConcurrentHashMap.newKeySet();
+
+    static final List<CheckRequest> RISK_CALLS = new CopyOnWriteArrayList<>();
+    static final Server RISK = startRisk();
+
+    @DynamicPropertySource
+    static void collaborators(DynamicPropertyRegistry registry) {
+        LedgerFreezeStub.register(registry);
+        registry.add("spring.grpc.client.channel.risk.target", () -> "static://127.0.0.1:" + RISK.getPort());
+    }
+
+    @AfterAll
+    static void stopRisk() {
+        RISK.shutdownNow();
+    }
+
+    static Server startRisk() {
+        try {
+            return ServerBuilder.forPort(0)
+                    .addService(new RiskServiceGrpc.RiskServiceImplBase() {
+                        @Override
+                        public void check(CheckRequest request, StreamObserver<CheckResponse> response) {
+                            RISK_CALLS.add(request);
+                            CheckResponse.Builder answer = CheckResponse.newBuilder();
+                            if (RISK_REJECTS.contains(request.getUserId())) {
+                                answer.setPassed(false).setRule("R04").setMessage("too far from the market");
+                            } else {
+                                answer.setPassed(true);
+                            }
+                            response.onNext(answer.build());
+                            response.onCompleted();
+                        }
+                    })
+                    .build()
+                    .start();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    StringRedisTemplate redis;
+
+    @MockitoBean
+    JwtDecoder jwtDecoder;
+
+    RestClient client;
+
+    @BeforeEach
+    void setUp() {
+        jdbc.execute("TRUNCATE submit_outbox, order_idempotency, order_fill, orders CASCADE");
+        redis.getConnectionFactory().getConnection().serverCommands().flushAll();
+        LedgerFreezeStub.reset();
+        RISK_REJECTS.clear();
+        RISK_CALLS.clear();
+        client = RestClient.builder()
+                .baseUrl("http://localhost:" + port)
+                .defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {})
+                .build();
+        given(jwtDecoder.decode(anyString())).willAnswer(call -> {
+            String subject = call.getArgument(0);
+            return Jwt.withTokenValue(subject)
+                    .header("alg", "none")
+                    .subject(subject)
+                    .claim("preferred_username", subject)
+                    .issuedAt(Instant.now())
+                    .expiresAt(Instant.now().plusSeconds(300))
+                    .build();
+        });
+    }
+
+    ResponseEntity<Map<String, Object>> place(String userId, UUID key, String body) {
+        return client.post()
+                .uri("/api/orders")
+                .header("Authorization", "Bearer " + userId)
+                .header("Idempotency-Key", key.toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .toEntity(BODY);
+    }
+
+    static String limit(String side, String qty, String price) {
+        return """
+                {"symbol":"BTC/USD","side":"%s","type":"LIMIT","tif":"GTC","qty":"%s","limitPrice":"%s"}
+                """.formatted(side, qty, price);
+    }
+
+    static long orderId(ResponseEntity<Map<String, Object>> response) {
+        return ((Number) Objects.requireNonNull(response.getBody()).get("orderId")).longValue();
+    }
+
+    static Object field(ResponseEntity<Map<String, Object>> response, String name) {
+        return Objects.requireNonNull(response.getBody()).get(name);
+    }
+
+    String status(long orderId) {
+        return jdbc.queryForObject("SELECT status FROM orders WHERE id = ?", String.class, orderId);
+    }
+
+    int queued(long orderId) {
+        Integer count = jdbc.queryForObject(
+                "SELECT count(*) FROM submit_outbox WHERE order_id = ? AND status = 'PENDING'", Integer.class, orderId);
+        return count == null ? 0 : count;
+    }
+
+    @Test
+    void aLimitBuyIsFrozenWithFeeAndQueuedForSubmission() {
+        ResponseEntity<Map<String, Object>> response =
+                place("alice", UUID.randomUUID(), limit("BUY", "0.001", "60000"));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(202);
+        long id = orderId(response);
+        assertThat(field(response, "status")).isEqualTo("FUNDS_FROZEN");
+        assertThat(field(response, "clientOrderId")).isEqualTo("ct-" + id);
+        assertThat(status(id)).isEqualTo("FUNDS_FROZEN");
+        assertThat(queued(id)).isEqualTo(1);
+        LedgerFreezeStub.Freeze freeze = LedgerFreezeStub.FROZEN.get(id);
+        assertThat(freeze.userId()).isEqualTo("alice");
+        assertThat(freeze.asset()).isEqualTo("USD");
+        // 0.001 x 60000 x (1 + 0.0025)
+        assertThat(freeze.amount()).isEqualByComparingTo("60.15");
+        assertThat(RISK_CALLS).singleElement().satisfies(request -> {
+            assertThat(request.getUserId()).isEqualTo("alice");
+            assertThat(request.getLimitPrice()).isEqualTo("60000");
+        });
+    }
+
+    @Test
+    void aSellFreezesTheBaseAsset() {
+        long id = orderId(place("alice", UUID.randomUUID(), limit("SELL", "0.002", "70000")));
+
+        assertThat(status(id)).isEqualTo("FUNDS_FROZEN");
+        LedgerFreezeStub.Freeze freeze = LedgerFreezeStub.FROZEN.get(id);
+        assertThat(freeze.asset()).isEqualTo("BTC");
+        assertThat(freeze.amount()).isEqualByComparingTo("0.002");
+    }
+
+    @Test
+    void aRepeatedKeyReturnsTheSameOrderWithoutAnotherFreeze() {
+        UUID key = UUID.randomUUID();
+        long first = orderId(place("alice", key, limit("BUY", "0.001", "60000")));
+        ResponseEntity<Map<String, Object>> again = place("alice", key, limit("BUY", "0.001", "60000"));
+
+        assertThat(again.getStatusCode().value()).isEqualTo(202);
+        assertThat(orderId(again)).isEqualTo(first);
+        assertThat(field(again, "status")).isEqualTo("FUNDS_FROZEN");
+        assertThat(LedgerFreezeStub.callsFor(first)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM orders", Integer.class))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void theSameKeyOfAnotherUserIsAnotherOrder() {
+        UUID key = UUID.randomUUID();
+        long alice = orderId(place("alice", key, limit("BUY", "0.001", "60000")));
+        long bob = orderId(place("bob", key, limit("BUY", "0.001", "60000")));
+
+        assertThat(bob).isNotEqualTo(alice);
+    }
+
+    @Test
+    void concurrentRequestsWithOneKeyCreateOneOrderAndOneFreeze() throws Exception {
+        UUID key = UUID.randomUUID();
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<ResponseEntity<Map<String, Object>>>> futures = new ArrayList<>();
+        try (ExecutorService pool = Executors.newFixedThreadPool(CONCURRENT_REQUESTS)) {
+            for (int i = 0; i < CONCURRENT_REQUESTS; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return place("alice", key, limit("BUY", "0.001", "60000"));
+                }));
+            }
+            start.countDown();
+        }
+
+        Set<Long> ids = ConcurrentHashMap.newKeySet();
+        for (Future<ResponseEntity<Map<String, Object>>> future : futures) {
+            ResponseEntity<Map<String, Object>> response = future.get();
+            assertThat(response.getStatusCode().value()).isEqualTo(202);
+            ids.add(orderId(response));
+        }
+        assertThat(ids).hasSize(1);
+        long id = ids.iterator().next();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM orders", Integer.class))
+                .isEqualTo(1);
+        assertThat(LedgerFreezeStub.CALLS).hasSize(1);
+        assertThat(RISK_CALLS).hasSize(1);
+        assertThat(status(id)).isEqualTo("FUNDS_FROZEN");
+        assertThat(queued(id)).isEqualTo(1);
+    }
+
+    @Test
+    void aRiskRejectionIsRejectedLocallyWithoutFreezing() {
+        RISK_REJECTS.add("carol");
+
+        ResponseEntity<Map<String, Object>> response = place("carol", UUID.randomUUID(), limit("BUY", "0.001", "1"));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(202);
+        assertThat(field(response, "status")).isEqualTo("REJECTED_LOCAL");
+        assertThat(field(response, "rejectReason")).isEqualTo("R04");
+        assertThat(status(orderId(response))).isEqualTo("REJECTED_LOCAL");
+        assertThat(LedgerFreezeStub.CALLS).isEmpty();
+        assertThat(queued(orderId(response))).isZero();
+    }
+
+    @Test
+    void anInsufficientBalanceIsRejectedWithLedgersCode() {
+        LedgerFreezeStub.INSUFFICIENT.add("dave");
+
+        ResponseEntity<Map<String, Object>> response = place("dave", UUID.randomUUID(), limit("BUY", "1", "60000"));
+
+        assertThat(field(response, "status")).isEqualTo("REJECTED_LOCAL");
+        assertThat(field(response, "rejectReason")).isEqualTo("INSUFFICIENT_BALANCE");
+        assertThat(queued(orderId(response))).isZero();
+    }
+
+    @Test
+    void r08RejectsALimitOrderCrossingAnOpenOppositeOrderOfAnyUser() {
+        long sell = orderId(place("alice", UUID.randomUUID(), limit("SELL", "0.001", "70000")));
+        assertThat(status(sell)).isEqualTo("FUNDS_FROZEN");
+
+        ResponseEntity<Map<String, Object>> crossing = place("bob", UUID.randomUUID(), limit("BUY", "0.001", "70000"));
+        ResponseEntity<Map<String, Object>> below = place("bob", UUID.randomUUID(), limit("BUY", "0.001", "69999.99"));
+
+        assertThat(field(crossing, "status")).isEqualTo("REJECTED_LOCAL");
+        assertThat(field(crossing, "rejectReason")).isEqualTo("R08");
+        assertThat(field(below, "status")).isEqualTo("FUNDS_FROZEN");
+        // R08 is decided before risk is asked.
+        assertThat(RISK_CALLS).hasSize(2);
+    }
+
+    @Test
+    void aMarketBuyByQuantityIsFrozenAtTheBestAsk() {
+        redis.opsForZSet().add("md:book:BTC/USD:asks", "65000.5:0.3", 65000.5);
+        redis.opsForZSet().add("md:book:BTC/USD:asks", "65100:1", 65100);
+        redis.opsForHash().put("md:last:BTC/USD", "price", "64000");
+
+        long id = orderId(place("alice", UUID.randomUUID(), """
+                {"symbol":"BTC/USD","side":"BUY","type":"MARKET","tif":"IOC","qty":"0.01"}
+                """));
+
+        assertThat(status(id)).isEqualTo("FUNDS_FROZEN");
+        // 0.01 x 65000.5 x (1 + 0.01 slippage) x (1 + 0.0025 fee), rounded up
+        BigDecimal expected =
+                new BigDecimal("650.005").multiply(new BigDecimal("1.01")).multiply(new BigDecimal("1.0025"));
+        assertThat(LedgerFreezeStub.FROZEN.get(id).amount()).isEqualByComparingTo(expected);
+    }
+
+    @Test
+    void aMarketBuyByQuantityWithoutAnyPriceIsRejected() {
+        ResponseEntity<Map<String, Object>> response = place("alice", UUID.randomUUID(), """
+                {"symbol":"BTC/USD","side":"BUY","type":"MARKET","tif":"IOC","qty":"0.01"}
+                """);
+
+        assertThat(field(response, "status")).isEqualTo("REJECTED_LOCAL");
+        assertThat(field(response, "rejectReason")).isEqualTo("NO_REFERENCE_PRICE");
+        assertThat(LedgerFreezeStub.CALLS).isEmpty();
+    }
+
+    @Test
+    void anInvalidCombinationIsBadRequestWithoutAnOrder() {
+        ResponseEntity<Map<String, Object>> response = place("alice", UUID.randomUUID(), """
+                {"symbol":"BTC/USD","side":"SELL","type":"MARKET","tif":"IOC","notional":"100"}
+                """);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(400);
+        assertThat(field(response, "code")).isEqualTo("INVALID_ORDER");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM orders", Integer.class))
+                .isZero();
+    }
+}

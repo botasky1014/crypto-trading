@@ -1,0 +1,61 @@
+# order service (P5-T03) through the gateway; {{orderUrl}} (port 8083) works the same without it.
+# Select the environment `dev` (http-client.env.json) and log in as a user (Keycloak, client `web` + PKCE).
+# Every POST needs a new Idempotency-Key ({{$random.uuid}}); repeat a request with the same key to get the same order.
+# The answer is always 202 with the order: FUNDS_FROZEN (queued for Alpaca, P5-T04) or REJECTED_LOCAL + rejectReason.
+
+### Limit buy: freezes qty x limitPrice x (1 + order.freeze.max-fee-rate) USD.
+POST {{gatewayUrl}}/api/orders
+Authorization: Bearer {{$auth.token("keycloak")}}
+Idempotency-Key: {{$random.uuid}}
+Content-Type: application/json
+
+{
+  "symbol": "BTC/USD",
+  "side": "BUY",
+  "type": "LIMIT",
+  "tif": "GTC",
+  "qty": "0.001",
+  "limitPrice": "60000"
+}
+
+### Market buy by USD amount (notional only for market buys).
+POST {{gatewayUrl}}/api/orders
+Authorization: Bearer {{$auth.token("keycloak")}}
+Idempotency-Key: {{$random.uuid}}
+Content-Type: application/json
+
+{
+  "symbol": "BTC/USD",
+  "side": "BUY",
+  "type": "MARKET",
+  "tif": "IOC",
+  "notional": "20"
+}
+
+### Market buy by quantity: frozen at the best ask x (1 + slippage-buffer) x (1 + max-fee-rate).
+POST {{gatewayUrl}}/api/orders
+Authorization: Bearer {{$auth.token("keycloak")}}
+Idempotency-Key: {{$random.uuid}}
+Content-Type: application/json
+
+{
+  "symbol": "BTC/USD",
+  "side": "BUY",
+  "type": "MARKET",
+  "tif": "IOC",
+  "qty": "0.0002"
+}
+
+### Invalid: a market sell by notional is 400 INVALID_ORDER.
+POST {{gatewayUrl}}/api/orders
+Authorization: Bearer {{$auth.token("keycloak")}}
+Idempotency-Key: {{$random.uuid}}
+Content-Type: application/json
+
+{
+  "symbol": "BTC/USD",
+  "side": "SELL",
+  "type": "MARKET",
+  "tif": "IOC",
+  "notional": "20"
+}

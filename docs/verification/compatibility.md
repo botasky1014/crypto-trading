@@ -474,3 +474,9 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - 指标：观测导出的是 `grpc_server_seconds`（标签 `rpc_service`、`rpc_method`、`grpc_status_code`）和 `grpc_server_active_seconds`，不是 design.md 9.3 写的 `grpc_server_processing_duration_seconds`。
 - **protobuf 插件**：`com.google.protobuf:protobuf-gradle-plugin:0.10.1` 放进 build-logic，约定插件 `crypto-trading.grpc-proto` 应用。protoc 和 `protoc-gen-grpc-java` 是按平台下载的二进制（osx-aarch_64、linux-aarch_64、linux-x86_64 都有），版本写在版本目录里，必须与 Boot 管理的运行时（protobuf-java 4.36.2、grpc 1.84.1）一致。生成代码在 `build/generated/sources/proto`，不经过 Error Prone / NullAway（java-conventions 已排除 `build/generated`）。grpc 生成器加 `option '@generated=omit'`，避免 `javax.annotation.Generated`。
 - grpcurl（`brew install grpcurl`，1.9.4）按 proto JSON 映射解析请求：`string` 字段不能传数字（`"user_id":1` 报 `expecting string`）。
+
+## P5-T03：Spring Boot 4.1 gRPC 客户端（2026-12-07）
+
+- starter `spring-boot-starter-grpc-client`。通道按名字配置：`spring.grpc.client.channel.<名字>.target`（如 `static://localhost:9095`，默认明文），代码里注入 `GrpcChannelFactory`，`createChannel("risk")` 后用生成的 `RiskServiceGrpc.newBlockingStub(channel)`；每次调用 `withDeadlineAfter(...)`，deadline 会随请求传给服务端。失败抛 `StatusRuntimeException`（`DEADLINE_EXCEEDED`、`UNAVAILABLE` 等）。
+- 集成测试里的假服务端用 grpc-java 自己的 `ServerBuilder.forPort(0).addService(...).build().start()`（`integrationTestImplementation 'io.grpc:grpc-netty'`，版本由 Boot 管理），再用 `@DynamicPropertySource` 把 `spring.grpc.client.channel.risk.target` 指向 `static://127.0.0.1:<端口>`。
+- 依赖 `spring-cloud-starter-vault-config` 后，切片测试（`@WebMvcTest`）也会初始化 Vault：测试资源 `no-nacos.properties` 要加 `spring.cloud.vault.enabled=false`，否则报 `Cannot configure RoleId`。

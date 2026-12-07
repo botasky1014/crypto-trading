@@ -7,12 +7,40 @@ import com.cryptotrading.order.statemachine.TransitionGuard;
 import java.math.BigDecimal;
 import java.time.Instant;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 import org.jspecify.annotations.Nullable;
 
 @Mapper
 public interface OrderMapper extends BaseMapper<Order> {
+
+    /** The next order id; the order is then inserted with it and client_order_id = "ct-" + id. */
+    @Select("SELECT nextval(pg_get_serial_sequence('orders', 'id'))")
+    @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
+    long nextId();
+
+    /**
+     * R08: the lowest limit price of the platform's open sell orders on the symbol (any user), or null. Open = not
+     * final and past NEW: the order may be resting at Alpaca or about to be.
+     */
+    @Select("""
+            SELECT min(limit_price) FROM orders
+            WHERE symbol = #{symbol} AND side = 'SELL' AND type = 'LIMIT'
+              AND status_rank BETWEEN 1 AND 6
+            """)
+    @Nullable
+    BigDecimal lowestOpenSell(@Param("symbol") String symbol);
+
+    /** R08: the highest limit price of the platform's open buy orders on the symbol (any user), or null. */
+    @Select("""
+            SELECT max(limit_price) FROM orders
+            WHERE symbol = #{symbol} AND side = 'BUY' AND type = 'LIMIT'
+              AND status_rank BETWEEN 1 AND 6
+            """)
+    @Nullable
+    BigDecimal highestOpenBuy(@Param("symbol") String symbol);
 
     /**
      * Moves the order from {@code from} to {@code to} when it is still at {@code version} and the guard holds

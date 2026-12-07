@@ -27,7 +27,8 @@ public class Order extends BaseEntity {
     /** Prefix of the client_order_id sent to Alpaca (design.md 5.3.3). */
     public static final String CLIENT_ORDER_ID_PREFIX = "ct-";
 
-    @TableId(type = IdType.AUTO)
+    // Taken from the sequence before the insert (OrderMapper.nextId), so client_order_id can be written with it.
+    @TableId(type = IdType.INPUT)
     private @Nullable Long id;
 
     private @Nullable String clientOrderId;

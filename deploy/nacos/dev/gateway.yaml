@@ -60,6 +60,19 @@ spring:
                 - Path=/api-docs/ledger
               filters:
                 - SetPath=/v3/api-docs
+            # order (P5-T03): placing orders; cancels and queries follow in P5-T08.
+            - id: order
+              uri: lb://order
+              predicates:
+                - Path=/api/orders/**
+              filters:
+                - RequestRateLimiter
+            - id: order-api-docs
+              uri: lb://order
+              predicates:
+                - Path=/api-docs/order
+              filters:
+                - SetPath=/v3/api-docs
             - id: market-data-api-docs
               uri: lb://market-data
               predicates:
@@ -76,6 +89,8 @@ springdoc:
         url: /api-docs/market-data
       - name: ledger
         url: /api-docs/ledger
+      - name: order
+        url: /api-docs/order
 
 gateway:
   # Per user (JWT sub), across all routes: design.md 6.3 gw:rl:{userId}.
