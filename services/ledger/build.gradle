@@ -50,6 +50,8 @@ dependencies {
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
     integrationTestImplementation project(':libs:common-kafka')
+    // Holding a job's lock like another instance would (P4-T08).
+    integrationTestImplementation 'net.javacrumbs.shedlock:shedlock-spring'
 }
 
 tasks.named('compileJava', JavaCompile).configure {

@@ -148,6 +148,38 @@ export namespace ledger {
       patch?: never
       trace?: never
     }
+    '/api/admin/reconcile/run': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      get?: never
+      put?: never
+      post: operations['run']
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/admin/reconcile-diffs/{id}/confirm': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      get?: never
+      put?: never
+      post: operations['confirm']
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
     '/api/ledger/entries': {
       parameters: {
         query?: never
@@ -172,6 +204,22 @@ export namespace ledger {
         cookie?: never
       }
       get: operations['balances']
+      put?: never
+      post?: never
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/admin/reconcile-diffs': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      get: operations['diffs']
       put?: never
       post?: never
       delete?: never
@@ -221,6 +269,46 @@ export namespace ledger {
         /** Format: decimal */
         frozen: string
       }
+      ReconcileDiffView: {
+        /** Format: int64 */
+        id: number
+        asset: string
+        /** Format: decimal */
+        localTotal: string
+        /** Format: decimal */
+        remoteTotal: string
+        /** Format: decimal */
+        diff: string
+        /** @enum {string} */
+        status: 'OPEN' | 'CONFIRMED' | 'RESOLVED'
+        /** Format: date-time */
+        detectedAt: string
+        /** Format: date-time */
+        lastSeenAt: string
+        reason: string | null
+        /** Format: date-time */
+        confirmedAt: string | null
+        confirmedBy: string | null
+        /** Format: date-time */
+        resolvedAt: string | null
+      }
+      ReconcileRunView: {
+        /** Format: int64 */
+        id: number
+        /** Format: date-time */
+        startedAt: string
+        /** Format: date-time */
+        finishedAt: string
+        /** @enum {string} */
+        trigger: 'SCHEDULED' | 'MANUAL'
+        /** @enum {string} */
+        result: 'OK' | 'DIFF' | 'FAILED'
+        diffs: components['schemas']['ReconcileDiffView'][]
+        error: string | null
+      }
+      ConfirmDiffRequest: {
+        reason: string
+      }
       LedgerEntryView: {
         /** Format: int64 */
         id: number
@@ -250,6 +338,15 @@ export namespace ledger {
       }
       PageResponseLedgerEntryView: {
         items: components['schemas']['LedgerEntryView'][]
+        /** Format: int64 */
+        page: number
+        /** Format: int64 */
+        size: number
+        /** Format: int64 */
+        total: number
+      }
+      PageResponseReconcileDiffView: {
+        items: components['schemas']['ReconcileDiffView'][]
         /** Format: int64 */
         page: number
         /** Format: int64 */
@@ -318,6 +415,52 @@ export namespace ledger {
         }
       }
     }
+    run: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['ReconcileRunView']
+          }
+        }
+      }
+    }
+    confirm: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': components['schemas']['ConfirmDiffRequest']
+        }
+      }
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['ReconcileDiffView']
+          }
+        }
+      }
+    }
     entries: {
       parameters: {
         query?: {
@@ -358,6 +501,30 @@ export namespace ledger {
           }
           content: {
             '*/*': components['schemas']['BalanceResponse'][]
+          }
+        }
+      }
+    }
+    diffs: {
+      parameters: {
+        query?: {
+          status?: 'OPEN' | 'CONFIRMED' | 'RESOLVED' | null
+          page?: number
+          size?: number
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['PageResponseReconcileDiffView']
           }
         }
       }

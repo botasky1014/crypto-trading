@@ -230,9 +230,16 @@
 **验证：** 集成测试：正常情况无差异；通过 mock 改变账户现金后产生差异；确认后再次对账无差异。
 
 **Checklist：**
-- [ ] 无差异时不写记录
-- [ ] 差异确认后恒等式恢复
-- [ ] 巡检任务可发现人为写坏的数据（测试）
+- [x] 无差异时不写记录
+- [x] 差异确认后恒等式恢复
+- [x] 巡检任务可发现人为写坏的数据（测试）
+
+**完成说明（2026-12-07）：**
+- 用户决定：每种资产最多一条 `OPEN` 差异（后续运行更新，回到容差内置 `RESOLVED`）；增加 `GET /api/admin/reconcile-diffs`（分页，可按状态筛选）；容差按资产，默认 USD 0.01、其他 0.000000001。
+- Flyway `V2__reconcile_runs.sql`：`reconcile_diff` 加 `last_seen_at`、`resolved_at`、状态 `RESOLVED`、每资产一条 `OPEN` 的部分唯一索引；新表 `reconcile_run`（每次运行一行；"无差异时不写记录"指 `reconcile_diff`）。
+- ledger：`ReconcileService`（锁、Alpaca、比较、确认 `// AUDIT: BALANCE_ADJUST`）、`job/ReconcileJob`（每小时，`ledger.reconcile.cron`）、`InvariantCheckService` + `job/InvariantCheckJob`（每天，`LedgerInvariantMapper` 三组 SQL）、`job/PlatformGaugesJob`（每个实例 30 秒刷新 `platform_funds_available{asset}` 和 `ledger_reconcile_diff_current`）、`AdminReconcileController`；平台视图的 `lastRunAt` / `lastResult` 取自 `reconcile_run`。新错误码 `RECONCILE_RUNNING`、`RECONCILE_DIFF_NOT_FOUND`、`RECONCILE_DIFF_NOT_OPEN`。Nacos `ledger.yaml` 加 `reconcile`、`invariant-check`；gateway `ledger` 路由加 `/api/admin/reconcile/**`；`http/ledger.http` 加三条请求；`types.ts` 重新生成。
+- 测试：`ReconcileIntegrationTest`（9 个：无差异只记运行、同一条差异被更新直到消失、两边资产并集与容差、确认后入账且再次对账为 OK、重复确认 409 / 未知 404 / 缺原因 400、负差额超过 PLATFORM 409、Alpaca 失败记 FAILED、锁被占用 409、列表与权限、指标）；`InvariantCheckIntegrationTest`（4 个：正常、不平的过账、余额与分录不符、去掉约束后的负余额）；`PlatformShortOfFundsScenarioTest` 改为走真实的对账和确认接口（场景 6 完整）。ledger 集成测试共 45 个通过。
+- 联调：ledger 以 `LEDGER_RECONCILE_CRON='0 * * * * *'` 运行，对 alpaca-mock 两次定时对账都是 `OK`、无差异行；`/actuator/prometheus` 中 `platform_funds_available{asset="USD"}` 95000、BTC 0.5、ETH 5，`ledger_reconcile_runs_total{result="ok"}` 2；开发库上不变式 1、3 的查询结果为 0。alpaca-mock 没有修改现金的管理接口，所以"改变现金产生差异"只在集成测试（Mockito）里验证。
 
 ---
 

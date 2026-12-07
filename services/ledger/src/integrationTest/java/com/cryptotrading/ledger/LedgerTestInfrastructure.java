@@ -67,7 +67,7 @@ public final class LedgerTestInfrastructure {
      * provider remembers that it inserted a lock row and would never get the lock again (release with UPDATE).
      */
     public static void truncate(JdbcTemplate jdbc) {
-        jdbc.execute("TRUNCATE ledger_entry, account_balance, balance_freeze, outbox");
+        jdbc.execute("TRUNCATE ledger_entry, account_balance, balance_freeze, outbox, reconcile_diff, reconcile_run");
         jdbc.update("UPDATE shedlock SET lock_until = locked_at");
     }
 

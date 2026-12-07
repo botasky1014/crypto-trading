@@ -460,3 +460,8 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - account 新加的消费组 `account` 第一次启动时从 `ledger.events` 最早的消息读起（`auto-offset-reset=earliest`），历史上的开户 `ALLOCATE` 只会命中已是 `FUNDED` 的用户，条件更新不生效，只多写 `consumed_event` 行。
 - 不连 Kafka 的 account 集成测试设 `spring.kafka.listener.auto-startup=false`，直接调用监听器 bean 测完整流程。
 
+## P4-T08：平台对账（2026-12-07）
+
+- ShedLock 的 `JdbcTemplateLockProvider` + `usingDbTime()` 用 `timezone('utc', CURRENT_TIMESTAMP)` 写和比较锁时间，存进 `TIMESTAMPTZ` 时按会话时区解释，和 SQL 里的 `now()` 不是同一个时间基准（JVM 时区不是 UTC 时相差若干小时）。测试里要模拟"别的实例持有锁"，用 `LockProvider.lock(...)` 拿锁、`SimpleLock.unlock()` 释放，不要手写 `INSERT ... lock_until = now() + ...`（锁会实际多占几个小时，后面的测试都拿不到锁）。释放锁仍可用 `UPDATE shedlock SET lock_until = locked_at`。
+- `./gradlew bootRun --args='--x=a b'` 会按空格拆参数，cron 这类带空格的值用环境变量传（如 `LEDGER_RECONCILE_CRON='0 * * * * *'`）。
+- Nacos 里的 `ledger.yaml` 是 P4-T02 时发布的版本（`dev.sh` 不覆盖已有配置），缺少 P4-T04 加的 `provision`；本任务联调前按仓库文件重新发布（值与代码默认值相同）。

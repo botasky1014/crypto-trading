@@ -10,3 +10,14 @@ ledger:
   provision:
     amount: 1000
     assets: [USD, BTC, ETH, SOL, LTC, DOGE]
+  # Platform reconciliation (design.md 5.4.6, P4-T08): hourly (Spring cron, UTC; read at startup). A difference
+  # is |Alpaca - ledger| above the asset's tolerance (`default` for assets without their own entry).
+  reconcile:
+    cron: "0 0 * * * *"
+    tolerance:
+      default: 0.000000001
+      USD: 0.01
+  # Daily check of the ledger invariants 1-3 (Spring cron, UTC; read at startup).
+  invariant-check:
+    cron: "0 30 3 * * *"
+    sample-size: 10

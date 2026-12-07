@@ -8,11 +8,9 @@ import com.cryptotrading.alpaca.client.AlpacaTradingApi;
 import com.cryptotrading.alpaca.model.trading.Account;
 import com.cryptotrading.common.core.money.Decimals;
 import com.cryptotrading.ledger.LedgerTestInfrastructure;
-import com.cryptotrading.ledger.client.AlpacaAccountClient;
 import com.cryptotrading.ledger.job.PlatformInitJob;
-import com.cryptotrading.ledger.service.LedgerService;
+import com.jayway.jsonpath.JsonPath;
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,7 +33,8 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
 /**
  * Key scenario 6, account opening part (design.md 13, P4-T06): PLATFORM starts with 1,500 USD from the Alpaca
  * account; the first user is funded, the second gets nothing and is told PLATFORM is short; the admin's top-up fails
- * with 409; after cash arrives at Alpaca and the reconciliation difference is booked to PLATFORM, the top-up works.
+ * with 409; after cash arrives at Alpaca, the reconciliation finds the difference and the admin confirms it, the
+ * top-up works.
  * Also the admin endpoint's own rules (role, reason, unknown user).
  */
 @SpringBootTest
@@ -66,18 +65,11 @@ class PlatformShortOfFundsScenarioTest {
     PlatformInitJob platformInit;
 
     @Autowired
-    AlpacaAccountClient alpacaAccount;
-
-    @Autowired
-    LedgerService ledger;
-
-    @Autowired
     JdbcTemplate jdbc;
 
     @BeforeEach
     void platformWith1500Usd() {
         LedgerTestInfrastructure.truncate(jdbc);
-        jdbc.execute("TRUNCATE reconcile_diff");
         alpacaCash("1500");
         given(alpaca.listPositions()).willReturn(List.of());
         assertThat(platformInit.runOnce()).isPresent();
@@ -133,33 +125,27 @@ class PlatformShortOfFundsScenarioTest {
                 "SELECT available FROM account_balance WHERE user_id = ? AND asset = 'USD'", BigDecimal.class, userId));
     }
 
-    /** What the reconciliation (P4-T08) does for USD: Alpaca's cash against all accounts, the diff booked. */
-    private void reconcileUsd() {
-        BigDecimal remote = alpacaAccount.holdings().balances().get("USD");
-        BigDecimal local = Objects.requireNonNull(jdbc.queryForObject(
-                "SELECT sum(available + frozen) FROM account_balance WHERE asset = 'USD'", BigDecimal.class));
-        BigDecimal diff = remote.subtract(local);
-        Instant now = Instant.now();
-        Long id = jdbc.queryForObject(
-                """
-                INSERT INTO reconcile_diff (asset, local_total, remote_total, diff, detected_at, status, reason,
-                    confirmed_at, created_at, created_by, updated_at, updated_by)
-                VALUES ('USD', ?, ?, ?, ?, 'CONFIRMED', 'cash deposited at Alpaca', ?, ?, 'test', ?, 'test')
-                RETURNING id
-                """,
-                Long.class,
-                local,
-                remote,
-                diff,
-                java.sql.Timestamp.from(now),
-                java.sql.Timestamp.from(now),
-                java.sql.Timestamp.from(now),
-                java.sql.Timestamp.from(now));
-        ledger.reconcileAdjust("USD", diff, Objects.requireNonNull(id));
+    /** The reconciliation finds the USD difference; the admin confirms it with a reason (P4-T08). */
+    private void reconcileUsd() throws Exception {
+        MvcTestResult run =
+                mvc.post().uri("/api/admin/reconcile/run").with(admin()).exchange();
+        assertThat(run).hasStatusOk();
+        assertThat(run).bodyJson().extractingPath("$.result").isEqualTo("DIFF");
+        assertThat(run).bodyJson().extractingPath("$.diffs[0].asset").isEqualTo("USD");
+        Number id = JsonPath.read(run.getResponse().getContentAsString(), "$.diffs[0].id");
+
+        MvcTestResult confirmed = mvc.post()
+                .uri("/api/admin/reconcile-diffs/{id}/confirm", id.longValue())
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"1,000 USD deposited at Alpaca\"}")
+                .exchange();
+        assertThat(confirmed).hasStatusOk();
+        assertThat(confirmed).bodyJson().extractingPath("$.status").isEqualTo("CONFIRMED");
     }
 
     @Test
-    void secondUserWaitsForPlatformFundsAndGetsThemFromTheAdmin() {
+    void secondUserWaitsForPlatformFundsAndGetsThemFromTheAdmin() throws Exception {
         MvcTestResult alice = provision(ALICE);
         assertThat(alice).hasStatusOk();
         assertThat(alice).bodyJson().extractingPath("$.fundingStatus").isEqualTo("FUNDED");
@@ -215,10 +201,14 @@ class PlatformShortOfFundsScenarioTest {
                     assertThat(e.getRefType()).isEqualTo("ADMIN");
                 });
 
-        // The ledger agrees with Alpaca again: every USD of every account is Alpaca's cash.
+        // The ledger agrees with Alpaca again: every USD of every account is Alpaca's cash; a new run finds nothing.
         assertThat(jdbc.queryForObject(
                         "SELECT sum(available + frozen) FROM account_balance WHERE asset = 'USD'", BigDecimal.class))
                 .isEqualByComparingTo("2500");
+        assertThat(mvc.post().uri("/api/admin/reconcile/run").with(admin()).exchange())
+                .bodyJson()
+                .extractingPath("$.result")
+                .isEqualTo("OK");
     }
 
     @Test

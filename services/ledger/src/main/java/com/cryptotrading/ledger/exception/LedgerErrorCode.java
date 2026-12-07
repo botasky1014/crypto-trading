@@ -21,7 +21,13 @@ public enum LedgerErrorCode implements ErrorCode {
     /** No freeze for the order. */
     FREEZE_NOT_FOUND(404),
     /** The freeze is closed or of another asset, so it cannot be settled. */
-    FREEZE_NOT_USABLE(409);
+    FREEZE_NOT_USABLE(409),
+    /** Another reconciliation run holds the lock; try again shortly. */
+    RECONCILE_RUNNING(409),
+    /** No reconciliation difference with this id. */
+    RECONCILE_DIFF_NOT_FOUND(404),
+    /** The difference was confirmed or resolved already. */
+    RECONCILE_DIFF_NOT_OPEN(409);
 
     private final int httpStatus;
 

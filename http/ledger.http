@@ -38,6 +38,25 @@ Content-Type: application/json
   "reason": "Opening after PLATFORM was short"
 }
 
+### Admin: run the platform reconciliation now (P4-T08): result OK, DIFF (with the differences) or FAILED.
+POST {{gatewayUrl}}/api/admin/reconcile/run
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json
+
+### Admin: OPEN reconciliation differences, newest first (status OPEN / CONFIRMED / RESOLVED, or none for all).
+GET {{gatewayUrl}}/api/admin/reconcile-diffs?status=OPEN
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json
+
+### Admin: book a difference to PLATFORM (RECONCILE posting). Replace the id; the reason is required.
+POST {{gatewayUrl}}/api/admin/reconcile-diffs/1/confirm
+Authorization: Bearer {{$auth.token("keycloak")}}
+Content-Type: application/json
+
+{
+  "reason": "Cash deposited at Alpaca"
+}
+
 ### Without a token: 401 Problem Details (code UNAUTHORIZED).
 GET {{gatewayUrl}}/api/balances
 Accept: application/json

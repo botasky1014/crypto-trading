@@ -463,6 +463,8 @@ Alpaca 的手续费按平台账户整体交易量分档、日终入账，且模�
 - 每小时（ShedLock）：拉取 Alpaca 账户现金与全部持仓，对每种资产检查不变式 4。
 - 差异超过容差写入 `reconcile_diff` 并告警，**不自动修正**；管理员确认后通过 `POST /api/admin/reconcile-diffs/{id}/confirm` 调整 PLATFORM 余额（`RECONCILE` 分录，必须填写原因，记审计）。
 - 系统首次启动时，以 Alpaca 账户当前现金（`cash`，挂单占用的资金仍属于账户）和全部持仓的 `qty` 初始化 PLATFORM 余额（`BALANCE_INIT`，记审计）。只在 PLATFORM 还没有任何余额行时执行（ShedLock 锁 `platform-init` + 事务内再次检查 + 主键约束）；Alpaca 不可用时启动后台重试，不阻塞启动（P4-T02）。
+- **实现（P4-T08，用户决定 2026-12-07）：** 先读 Alpaca（`BACKGROUND` 令牌），再在一个事务里比较每种资产（两边资产的并集，缺的一边按 0）。容差在 Nacos `ledger.reconcile.tolerance`（按资产，`default` 兜底；默认 USD 0.01、其他 0.000000001），`|remote − local|` 超过容差才算差异。**每种资产最多一条 `OPEN` 差异**：之后的运行更新它（最新的 local / remote / diff 和 `last_seen_at`，保留首次 `detected_at`）；回到容差内则置为 `RESOLVED`（不记分录）。确认按记录里最新的 `diff` 记 `RECONCILE` 分录（PLATFORM 可用 ± diff，负差额超过 PLATFORM 可用余额返回 409 `INSUFFICIENT_PLATFORM_FUNDS`），状态 `CONFIRMED`，原因存入 `reconcile_diff.reason`（P6 起另记审计）。每次运行（含无差异和失败）记入 `reconcile_run`（`OK` / `DIFF` / `FAILED`），平台视图的 `lastRunAt` / `lastResult` 取最近一次。ShedLock 锁 `platform-reconcile`，手动运行遇到锁被占用返回 409 `RECONCILE_RUNNING`。
+- **不变式巡检（P4-T08）：** 每天 03:30 UTC（`ledger.invariant-check.cron`，ShedLock `ledger-invariant-check`）在一个只读事务里统计不变式 1（每个 `tx_id` + 资产的分录和）、2（负余额）、3（`available` / `frozen` 分别与 AVAILABLE / FROZEN 分录之和比较）的违反行数，违反时按不变式记 ERROR 日志（附前 `sample-size` 行），指标见 9.3。
 
 #### 5.4.7 持仓与盈亏读模型
 
@@ -779,6 +781,8 @@ sequenceDiagram
 | PUT | `/api/admin/configs/{dataId}` | account | 修改业务配置（必填原因） |
 | POST | `/api/admin/users/{id}/funds` | ledger | 管理员补发资金（必填原因） |
 | GET | `/api/admin/platform` | ledger | PLATFORM 资金池余额、已分配总额、对账状态 |
+| POST | `/api/admin/reconcile/run` | ledger | 立即执行平台对账（P4-T08） |
+| GET | `/api/admin/reconcile-diffs?status&page` | ledger | 对账差异列表（P4-T08，用户决定 2026-12-07） |
 | POST | `/api/admin/reconcile-diffs/{id}/confirm` | ledger | 确认对账差异并调账（必填原因） |
 
 约定：交易对在路径中写作 `BTC-USD`；金额、数量用字符串；错误响应为 RFC 9457 Problem Details，其中 `code` 是稳定的英文错误码（大写下划线，例如 `INSUFFICIENT_PLATFORM_FUNDS`），`title` / `detail` 只用英文；后端不做国际化，前端按 `code` 显示中英文文案（12.4）；API 版本化使用 Spring Framework 7 内置版本化（请求头 `API-Version`）。
@@ -933,6 +937,9 @@ flowchart LR
 | `alpaca_http_requests_seconds` | Histogram | endpoint, status | Alpaca 调用耗时 |
 | `platform_funds_available` | Gauge | asset | PLATFORM 资金池余额 |
 | `ledger_reconcile_diff_current` | Gauge | — | 未处理的对账差异数 |
+| `ledger_reconcile_runs_total` | Counter | result | 对账运行次数：`ok` / `diff` / `failed`（P4-T08） |
+| `ledger_invariant_violations` | Gauge | invariant | 最近一次巡检中违反不变式 1 / 2 / 3 的行数（P4-T08） |
+| `ledger_invariant_checks_total` | Counter | result | 不变式巡检次数：`ok` / `violated` / `failed`（P4-T08） |
 | `account_provision_total` | Counter | result | 开户结果：`funded`（本次划拨）、`insufficient_platform_funds`（首次确认资金不足）、`error`（ledger 调用失败，下次重试） |
 | `outbox_sent_total` / `outbox_send_failed_total` | Counter | topic | Outbox 送达条数 / 失败的投递次数（各实例分别计数） |
 | `outbox_pending_current` / `outbox_stuck_current` | Gauge | — | 待发消息数 / 失败次数达到阈值的待发消息数（读自服务自己的 `outbox` 表，各实例数值相同，取 max） |
@@ -959,6 +966,7 @@ flowchart LR
 | 行情延迟 | 端到端延迟 P99 > 2 秒持续 5 分钟 |
 | 订单卡住 | `order_unknown_current > 0` 持续 5 分钟 |
 | 对账差异 | `ledger_reconcile_diff_current > 0` |
+| 不变式被破坏 | `max(ledger_invariant_violations) > 0` |
 | Outbox 卡住 | 任一服务 `outbox_stuck_current > 0` |
 | 资金池不足 | `platform_funds_available{asset="USD"} < 10 × 开户金额` |
 | 开户资金不足 | `increase(account_provision_total{result="insufficient_platform_funds"}[5m]) > 0`（design 5.1.1 第 4 步） |

@@ -77,7 +77,6 @@ class QueryApiIntegrationTest {
     @BeforeEach
     void data() {
         LedgerTestInfrastructure.truncate(jdbc);
-        jdbc.execute("TRUNCATE reconcile_diff");
         postings.post(new Posting(
                 EntryType.RECONCILE,
                 "TEST",
@@ -92,9 +91,9 @@ class QueryApiIntegrationTest {
         ledger.settleTrade(new TradeSettlement(
                 2, BOB, TradeSide.BUY, "BTC", "USD", new BigDecimal("0.001"), new BigDecimal("100000")));
         jdbc.update("""
-                INSERT INTO reconcile_diff (asset, local_total, remote_total, diff, detected_at, created_at,
-                    created_by, updated_at, updated_by)
-                VALUES ('USD', 2400, 2450, 50, now(), now(), 'test', now(), 'test')
+                INSERT INTO reconcile_diff (asset, local_total, remote_total, diff, detected_at, last_seen_at,
+                    created_at, created_by, updated_at, updated_by)
+                VALUES ('USD', 2400, 2450, 50, now(), now(), now(), 'test', now(), 'test')
                 """);
     }
 

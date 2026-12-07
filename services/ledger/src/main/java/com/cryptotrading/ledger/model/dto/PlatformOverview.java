@@ -34,8 +34,8 @@ public record PlatformOverview(
     /**
      * State of the platform reconciliation.
      *
-     * @param lastRunAt when the last reconciliation ran; {@code null} until runs are recorded (P4-T08)
-     * @param lastResult its result; {@code null} until runs are recorded (P4-T08)
+     * @param lastRunAt when the last reconciliation run finished; {@code null} before the first run
+     * @param lastResult its result: OK, DIFF or FAILED; {@code null} before the first run
      * @param openDiffs differences waiting for an admin (reconcile_diff OPEN)
      */
     public record Reconcile(

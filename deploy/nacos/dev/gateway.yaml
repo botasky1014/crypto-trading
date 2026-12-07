@@ -47,11 +47,11 @@ spring:
               predicates:
                 - Path=/ws
             # ledger (P4-T06, P4-T07): balances, entries, portfolio (P7), the admin's platform view, top-ups and
-            # reconciliation diffs.
+            # reconciliation (P4-T08).
             - id: ledger
               uri: lb://ledger
               predicates:
-                - Path=/api/balances/**,/api/ledger/**,/api/portfolio/**,/api/admin/platform/**,/api/admin/users/**,/api/admin/reconcile-diffs/**
+                - Path=/api/balances/**,/api/ledger/**,/api/portfolio/**,/api/admin/platform/**,/api/admin/users/**,/api/admin/reconcile/**,/api/admin/reconcile-diffs/**
               filters:
                 - RequestRateLimiter
             - id: ledger-api-docs
