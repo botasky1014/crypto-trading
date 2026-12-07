@@ -86,3 +86,9 @@ springdoc:
     enabled: true
     path: /v3/api-docs
   paths-to-match: /api/**
+
+crypto-trading:
+  security:
+    # Browser WebSocket (design.md 7.3): authenticated by the one-time ticket in the query, not by a JWT.
+    anonymous-paths:
+      - /ws

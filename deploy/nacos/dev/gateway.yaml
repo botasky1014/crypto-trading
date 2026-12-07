@@ -31,9 +31,15 @@ spring:
             - id: market-data
               uri: lb://market-data
               predicates:
-                - Path=/api/assets/**,/api/market/**
+                - Path=/api/assets/**,/api/market/**,/api/ws-ticket
               filters:
                 - RequestRateLimiter
+            # Browser WebSocket (design.md 7.3): proxied as a WebSocket (the Upgrade header turns lb:// into
+            # ws://). Anonymous at the gateway: market-data checks the one-time ticket. Not rate limited (no user).
+            - id: market-data-ws
+              uri: lb://market-data
+              predicates:
+                - Path=/ws
             - id: market-data-api-docs
               uri: lb://market-data
               predicates:

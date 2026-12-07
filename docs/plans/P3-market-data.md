@@ -255,10 +255,20 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/api/assets | jq
 **停止条件：** Boot 4 下 Servlet 与 WebFlux WebSocket 无法在同一服务内按设计共存。
 
 **Checklist：**
-- [ ] 票据一次性且 30 秒过期
-- [ ] 合并推送频率正确
-- [ ] 慢客户端不拖慢其他连接（测试）
-- [ ] 经 gateway 可连接
+- [x] 票据一次性且 30 秒过期
+- [x] 合并推送频率正确
+- [x] 慢客户端不拖慢其他连接（测试）
+- [x] 经 gateway 可连接
+
+**完成记录（2026-12-07）：**
+- **停止条件未触发：** WebFlux WebSocket 经 Servlet 适配器（`TomcatHttpHandlerAdapter`，映射 `/ws/*`）和 Spring MVC 共用 8082 端口；只加 `spring-webflux` 依赖，握手用 `StandardWebSocketUpgradeStrategy`（Spring Framework 7 没有 `TomcatRequestUpgradeStrategy`）。细节见 `docs/verification/compatibility.md` P3-T08。
+- 票据：`POST /api/ws-ticket` → `{"ticket","expiresIn":30}`，Redis `push:ticket:{ticket}`（值为用户 ID，30 秒），握手时 `GETDEL`。`/ws` 在 market-data（common-web 新增 `crypto-trading.security.anonymous-paths`）和 gateway 都是匿名路径；gateway 新增路由 `market-data-ws`（`Path=/ws`，不限流），`/api/ws-ticket` 并入 market-data 的 API 路由，gateway.yaml 已发布到 Nacos。
+- `push/`：`MarketPushConsumer`（每个实例一个随机消费组 `market-data-push-<uuid>`，从末尾读，Leader 的消息按 epoch 过滤，失败只记日志、不进 DLT；不会推送比已推送的更早的 K 线）、`PushHub`（频道 → 连接，保存每个频道的最新值，新订阅立即收到）、`PushSession`（`offer` 不阻塞：ticker / bars 按频道只留最新、每 250ms 一次，订单簿每 500ms 一次；私有消息和回复按顺序排队，超过 256 条以 1013 关闭）、`UserChannelRelay`（持有用户连接时订阅 Redis `push:user:{userId}` 并原样转发 `user:*` 消息）、`TickerReferences`（每 10 秒读 `md:last:*` 的 `open24h`，ticker 的 `chg24h` 按每笔成交计算）。停机时以 1001 关闭所有连接。
+- 协议补充写进 design.md 7.3：`chg24h` 是百分比（4 位小数，与快照接口一致，示例改为 `"1.2300"`）、K 线消息格式、`1d` 不推送、错误消息 `INVALID_CHANNEL` / `TOO_MANY_CHANNELS` / `INVALID_MESSAGE`、关闭码 1001 / 1013、经 gateway 时无效票据表现为打开后 1002 关闭。
+- 指标：`push_ws_connections_current`、`md_e2e_latency_seconds`（channel = `ticker` / `book`；订阅时补发的缓存值不计入）。
+- 测试：单元测试 `PushSessionTest`、`PushHubTest`（虚拟时间：每秒 20 笔成交 → 每秒 4 条 ticker、2 条订单簿；一个连接完全不读，另一个照常收齐，慢连接恢复后只收到最新值）、`ChannelsTest`、`PushFramesTest`、`PushMetricsTest`、`MarketPushConsumerTest`、`WsTicketControllerTest`，common-web `ExtraAnonymousPathsTest`；集成测试 `push/PushIntegrationTest`（真实 WebSocket + Redis：票据一次性、2 秒 TTL 下过期、每秒 20 笔 → 3～4.5 条/秒、ping / 错误、用户频道只发给本人的所有连接、断开后注销）。`./gradlew build integrationTest` 通过。
+- 手工验证（alpaca-mock + gateway，alice 的令牌）：`POST /api/ws-ticket` 经 gateway 返回 200（无令牌 401），Redis TTL 30；用票据经 gateway 连上，10 秒内收到 ticker、订单簿（1.9 条/秒，20 档）、`bars:BTC/USD:1m` / `5m`、pong；同一票据再用：直连 market-data 握手 401，经 gateway 打开后 1002 关闭；票据 31 秒后：直连 401。Redis `PUBLISH push:user:<用户>` 的消息实时到达该用户的连接。
+- 未能在 mock 上看到"每秒约 4 条"：mock 录制数据里 BTC/USD 约 10 秒一笔成交（加速回放会写入时间超前的假 K 线，没有做），合并上限由上面的单元测试和集成测试验证。对着 mock 测到的 `md_e2e_latency_seconds` 约 6 秒，是 mock 按整分钟平移时间戳的余数。本机没有 websocat（`brew install websocat` 需要用户自己执行），验证用 Node 自带的 WebSocket 客户端。
 
 ---
 

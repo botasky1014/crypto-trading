@@ -268,6 +268,7 @@ flowchart LR
 - **合并推送：** 每个连接每个交易对每 250ms 最多推一次（只推最新值），订单簿每 500ms 一次。
 - 用户私有通知（订单、余额变化）：消费 `order.events`、`ledger.events`，通过 Redis Pub/Sub `push:user:{userId}` 投递到持有该用户连接的实例。
 - 推送模块与行情接入模块在代码上分属不同目录（`stream/` 与 `push/`），便于将来再拆成独立服务。
+- **实现（P3-T08）：** 浏览器 WebSocket 用 WebFlux 的 WebSocket API，通过 Servlet 适配器（`TomcatHttpHandlerAdapter`，映射 `/ws/*`）和 Spring MVC 跑在同一个 Tomcat 端口上（Spring Boot 一个应用只启动一种 Web 栈），握手用 Tomcat 的标准 JSR-356 容器。每个实例的消费组是 `market-data-push-<随机>`，从 Topic 末尾开始读（推送只要最新值），失败的记录只记日志、不进 DLT（DLT 由落库的消费组负责）。每个连接每 250ms 取一次待发数据，且只在能写出时才取：慢客户端每个频道只留最新一条，不占用 Kafka 线程，也不影响其他连接。
 
 ### 5.3 订单生命周期
 
@@ -723,7 +724,8 @@ sequenceDiagram
 | `pf:summary:{userId}` | Hash | 持仓汇总缓存 | 10 秒 |
 | `account:reset-lock:{userId}` | String | 重置 24 小时限制 | 24 小时 |
 | `account:status:{userId}` | String | 重置进行中标记（`RESETTING`），order 据此拒单 | 重置结束删除 |
-| `push:user:{userId}` | Pub/Sub | 用户私有通知 | — |
+| `push:user:{userId}` | Pub/Sub | 用户私有通知：内容是完整的推送消息（`{"ch":"user:...","data":{...}}`），持有该用户连接的实例订阅这个频道并原样转发 | — |
+| `push:ticket:{ticket}` | String | WebSocket 一次性票据，值为用户 ID；连接时 `GETDEL` | 30 秒 |
 
 ---
 
@@ -779,17 +781,25 @@ sequenceDiagram
 {"op": "ping"}
 
 // 服务端 → 客户端
-{"ch": "ticker:BTC/USD", "data": {"p": "97123.5", "chg24h": "0.0123", "ts": 1763600000000}}
+{"ch": "ticker:BTC/USD", "data": {"p": "97123.5", "chg24h": "1.2300", "ts": 1763600000000}}
 {"ch": "book:BTC/USD",   "data": {"bids": [["97120","0.5"]], "asks": [["97125","0.3"]], "ts": 1763600000000}}
+{"ch": "bars:BTC/USD:5m", "data": {"t": 1763599800000, "o": "97000", "h": "97200", "l": "96950", "c": "97123.5", "v": "12.5"}}
 {"ch": "user:orders",    "data": {"orderId": "...", "status": "FILLED"}}       // 登录后自动订阅
 {"ch": "user:balances",  "data": {"asset": "USD", "available": "512.30"}}
 {"ch": "user:notice",    "data": {"type": "RESET_DONE"}}
 {"op": "pong"}
+{"op": "error", "code": "INVALID_CHANNEL", "channels": ["ticker:XYZ/USD"]}
 ```
 
 连接时通过查询参数携带一次性票据（`POST /api/ws-ticket` 获取，30 秒有效），不把 JWT 放在 URL 中。
 
----
+约定（P3-T08 实现时补充）：
+
+- **票据：** `POST /api/ws-ticket` 返回 `{"ticket": "...", "expiresIn": 30}`；连接 `/ws?ticket=...`（经 gateway，gateway 对 `/ws` 不验 JWT、不限流）。票据未知、过期或已用过时 market-data 的握手返回 HTTP 401；经 gateway 时浏览器看不到 401（Spring Cloud Gateway 先完成与浏览器的握手，再连 market-data），表现为连接打开后立即以 1002 关闭，前端按"重新取票据再连"处理。连接属于票据绑定的用户，自动收到该用户的 `user:*` 频道，客户端不能订阅 / 退订 `user:*`。
+- **频道：** `ticker:<symbol>`、`book:<symbol>`、`bars:<symbol>:<tf>`，symbol 用 Alpaca 格式（`BTC/USD`），只能是 Nacos `market-data.subscriptions` 中的交易对；`tf` 为 `1m` / `5m` / `15m` / `1h`。`1d` 不推送（日 K 线是数据库里的连续聚合），前端用历史接口加载，当天的日 K 线由前端按实时数据更新。每个连接最多 50 个频道。
+- **字段：** 金额、价格、数量都是去掉末尾零的十进制字符串；时间是毫秒时间戳。`ticker.chg24h` 是 24 小时涨跌**百分比**（4 位小数，与快照接口的 `changePercent24h` 相同），参考价未知时为 `null`；`ts` 是 Alpaca 成交时间。`book` 是前 20 档，最优价在前，`ts` 是 Alpaca 订单簿时间。`bars.t` 是 K 线开始时间，当前周期的 K 线每次变化都会再推一次（同一 `t` 覆盖），不会推送比已推送的更早的 K 线。
+- **订阅：** 订阅后立即收到该频道的最新值（如果有）。不合法的频道返回 `{"op":"error","code":"INVALID_CHANNEL","channels":[...]}`，超出数量返回 `TOO_MANY_CHANNELS`，无法解析的消息返回 `INVALID_MESSAGE`；合法的频道照常生效，成功不单独回复。
+- **关闭码：** 实例停机时以 1001（going away）关闭，客户端应立即重连（重新取票据）；待发送的私有消息积压超过上限时以 1013 关闭，客户端重连后用 REST 重新加载状态。
 
 ## 8. 安全设计
 
@@ -891,7 +901,7 @@ flowchart LR
 | `alpaca_http_requests_seconds` | Histogram | endpoint, status | Alpaca 调用耗时 |
 | `platform_funds_available` | Gauge | asset | PLATFORM 资金池余额 |
 | `ledger_reconcile_diff_current` | Gauge | — | 未处理的对账差异数 |
-| `md_e2e_latency_seconds` | Histogram | symbol, channel | 行情端到端延迟 |
+| `md_e2e_latency_seconds` | Histogram | symbol, channel | 行情端到端延迟：Alpaca 时间戳 → 推送交给浏览器连接；channel 为 `ticker` / `book`（K 线的时间是开始时间，不计） |
 | `md_ws_reconnect_total` | Counter | reason | 行情连接重连次数 |
 | `leader_change_total` | Counter | role | 本实例当选 Leader 的次数，各实例求和即 Leader 切换次数（market-data / order） |
 | `leader_active` / `leader_epoch` | Gauge | role | 本实例是否为 Leader（1 / 0，配合公共标签 `instance` 看 Leader 在哪个实例）；当前任期的 epoch |

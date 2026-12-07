@@ -11,3 +11,14 @@ Accept: application/json
 GET {{gatewayUrl}}/api/assets
 Authorization: Bearer {{$auth.token("keycloak")}}
 Accept: application/json
+
+### One-time WebSocket ticket through the gateway (P3-T08): valid for 30 seconds, works once.
+POST {{gatewayUrl}}/api/ws-ticket
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json
+
+> {% client.global.set("wsTicket", response.body.ticket); %}
+
+### Browser WebSocket through the gateway with the ticket above (run the request before it first).
+# Send for example: {"op":"subscribe","channels":["ticker:BTC/USD"]}
+WEBSOCKET ws://localhost:8080/ws?ticket={{wsTicket}}

@@ -345,3 +345,24 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - 连续聚合里可以用 `FILTER (WHERE ...)`（VWAP 只按有 VWAP 的分钟加权）。
 - **实时聚合只补水位线之后的桶。** 已物化的天在底层分钟数据变化后，查询结果仍是旧的物化值，直到下一次刷新（策略每 10 分钟刷新最近 3 天）。所以当天的日 K 线总是实时的，补进来的往日分钟会在 10 分钟内反映到 `bar_1d`。集成测试因此给日 K 线用独立的交易对和过去的整天，避免其他测试的数据干扰。
 - 主键里带分区时间列（`symbol, start_time`）的超表可以用 `INSERT ... ON CONFLICT ... DO UPDATE`。
+
+## P3-T08：WebFlux WebSocket 与 Spring MVC 共存于同一个 Tomcat 端口（2026-12-07）
+
+**结论：可以共存，用同一个端口（8082），停止条件未触发。** Spring Boot 一个应用只启动一种 Web 栈（有 `DispatcherServlet` 时是 Servlet），不会为 WebFlux 再起 Reactor Netty。做法是把 WebFlux 的 `HttpHandler` 包成 Servlet 注册到 Tomcat：
+
+- 依赖只加 `org.springframework:spring-webflux`（不加 `spring-boot-starter-webflux`，避免带进 Reactor Netty 和响应式自动配置）。Web 应用类型仍是 SERVLET，Spring MVC、Spring Security（Servlet）都不受影响。
+- `ServletRegistrationBean<TomcatHttpHandlerAdapter>`，`HttpHandler` 由 `WebHttpHandlerBuilder.webHandler(...)` 构建，`setAsyncSupported(true)`。
+- **映射必须是路径通配**：写 `/ws` 时 `ServletHttpHandlerAdapter.init` 报 `Expected a single Servlet mapping: either the default Servlet mapping ... or a path based mapping`。用 `/ws/*`，按 Servlet 规范它也匹配 `/ws`；`/ws/其他` 在处理器里返回 404。
+- **Spring Framework 7 删掉了 `TomcatRequestUpgradeStrategy`**（以及 Jetty 之外各容器的专用策略），改用 `StandardWebSocketUpgradeStrategy`（JSR-356）。Spring Boot 4.1 在 classpath 有 `tomcat-embed-websocket` 时自动给 Tomcat 加 `WsSci`，`ServerContainer` 可用，不需要额外配置。
+- Spring Security 的 Servlet 过滤器链也作用于这个 Servlet，所以 `/ws` 要放行：common-web 新增 `crypto-trading.security.anonymous-paths`（服务追加的匿名路径列表，启动时读取），market-data 配了 `/ws`。
+- Gateway（Spring Cloud Gateway Server WebFlux）用普通的 `lb://market-data` 路由即可：请求带 `Upgrade: websocket` 时 `WebsocketRoutingFilter` 自动把 http 换成 ws。`/ws` 在 gateway 的安全规则里匿名，路由不加 `RequestRateLimiter`（没有用户可作限流键）。
+
+**Reactor：慢客户端的背压。** 每个连接的输出是 `Flux.interval(250ms).onBackpressureDrop().concatMap(tick -> 待发数据, 0)`：`concatMap` 的 prefetch 为 0 时只在下游要数据时才取下一个 tick，Tomcat 的 WebSocket 发送端写完一条才要下一条，所以客户端读得慢时 tick 被丢弃、待发数据只按频道保留最新值。`Flux.interval` 没有需求时会报溢出错误，必须接 `onBackpressureDrop()`。
+
+**Spring Kafka：一个监听器读多个 Topic、按事件类型分发时，参数写 `ConsumerRecord<String, Object>`，用 `record.value()` 分发。** 起初参数声明为 `Object`，实测监听方法拿到的不是 Avro 事件对象，所有消息都落进了 `switch` 的 `default` 分支被忽略（没有任何报错）。改成 `ConsumerRecord` 后正常；`default` 分支现在记一条 debug 日志。
+
+**alpaca-mock 的时间戳比真实时间晚 0～60 秒。** 回放时按整分钟平移时间戳（让 K 线仍从整分开始），所以对着 mock 看到的 `md_e2e_latency_seconds` 是平移的余数（本次实测约 6.3～6.6 秒，各消息一致），不是处理延迟；连真实行情时才是真实值。订阅时补发的缓存值不计入这个指标。
+
+**Jackson 3：** 读字符串节点用 `JsonNode.asString()` / `isString()`（Jackson 2 中对应 `asText()` / `isTextual()`）。
+
+**本机没有 websocat：** `brew install websocat` 需要用户自己执行；验证改用 Node 22+ 自带的 `WebSocket`（`node ws-client.mjs`）。

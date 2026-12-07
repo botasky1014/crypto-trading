@@ -1,11 +1,17 @@
 package com.cryptotrading.common.web.security;
 
 import com.cryptotrading.common.web.problem.ProblemDetailsSecurityHandler;
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Stream;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -31,8 +37,10 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>{@code /actuator/prometheus} is anonymous so Prometheus can scrape it without a token; only
  * Prometheus reaches it locally, and NetworkPolicy restricts it in Kubernetes (P9).
  *
- * <p>A service that needs different rules defines its own {@link SecurityFilterChain} bean, and
- * this one backs off.
+ * <p>A service adds anonymous paths of its own with {@value #EXTRA_ANONYMOUS_PATHS} (a list of
+ * path patterns, read at startup), e.g. an endpoint that authenticates in another way such as the
+ * one-time ticket of market-data's WebSocket. A service that needs different rules defines its own
+ * {@link SecurityFilterChain} bean, and this one backs off.
  */
 @AutoConfiguration(
         beforeName = {
@@ -43,6 +51,8 @@ import tools.jackson.databind.json.JsonMapper;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @ConditionalOnClass({DispatcherServlet.class, SecurityFilterChain.class})
 public class CommonSecurityAutoConfiguration {
+
+    static final String EXTRA_ANONYMOUS_PATHS = "crypto-trading.security.anonymous-paths";
 
     static final String[] ANONYMOUS_PATHS = {
         "/actuator/health/**", "/actuator/info", "/actuator/prometheus", "/v3/api-docs/**", "/error"
@@ -65,10 +75,16 @@ public class CommonSecurityAutoConfiguration {
     SecurityFilterChain cryptoTradingSecurityFilterChain(
             HttpSecurity http,
             KeycloakJwtAuthenticationConverter jwtAuthenticationConverter,
-            ProblemDetailsSecurityHandler problemHandler) {
+            ProblemDetailsSecurityHandler problemHandler,
+            Environment environment) {
+        List<String> extra = Binder.get(environment)
+                .bind(EXTRA_ANONYMOUS_PATHS, Bindable.listOf(String.class))
+                .orElse(List.of());
+        String[] anonymousPaths =
+                Stream.concat(Arrays.stream(ANONYMOUS_PATHS), extra.stream()).toArray(String[]::new);
         return http.authorizeHttpRequests(auth -> auth.requestMatchers(HttpMethod.OPTIONS, "/**")
                         .permitAll()
-                        .requestMatchers(ANONYMOUS_PATHS)
+                        .requestMatchers(anonymousPaths)
                         .permitAll()
                         .requestMatchers("/internal/**")
                         .denyAll()

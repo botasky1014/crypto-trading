@@ -33,7 +33,21 @@ public final class RedisKeys {
      */
     public static final String BOOK_PREFIX = "md:book:";
 
+    /** {@code push:ticket:{ticket}} (String, user id, TTL 30 s): one-time WebSocket ticket (P3-T08). */
+    public static final String WS_TICKET_PREFIX = "push:ticket:";
+
+    /** {@code push:user:{userId}} (Pub/Sub): private notifications of one user, a complete push message as JSON. */
+    public static final String USER_CHANNEL_PREFIX = "push:user:";
+
     private RedisKeys() {}
+
+    public static String wsTicket(String ticket) {
+        return WS_TICKET_PREFIX + ticket;
+    }
+
+    public static String userChannel(String userId) {
+        return USER_CHANNEL_PREFIX + userId;
+    }
 
     public static String barsLastTs(String symbol) {
         return BARS_LAST_TS_PREFIX + symbol;

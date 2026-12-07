@@ -26,7 +26,10 @@ import org.springframework.web.cors.reactive.CorsConfigurationSource;
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
 
-    /** Platform endpoints and the API documentation (Swagger UI and the aggregated documents). */
+    /**
+     * Platform endpoints, the API documentation (Swagger UI and the aggregated documents) and the browser WebSocket of
+     * market-data, which is authenticated by its one-time ticket (design.md 7.3), not by a JWT.
+     */
     static final String[] ANONYMOUS_PATHS = {
         "/actuator/health/**",
         "/actuator/info",
@@ -35,7 +38,8 @@ public class SecurityConfig {
         "/swagger-ui/**",
         "/webjars/**",
         "/v3/api-docs/**",
-        "/api-docs/**"
+        "/api-docs/**",
+        "/ws"
     };
 
     static final List<String> ALLOWED_METHODS = List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS");

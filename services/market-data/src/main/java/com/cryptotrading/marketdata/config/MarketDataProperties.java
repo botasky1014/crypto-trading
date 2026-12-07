@@ -28,6 +28,35 @@ public class MarketDataProperties {
 
     private final Bars bars = new Bars();
 
+    private final Push push = new Push();
+
+    /** Browser push (design.md 5.2.5, 7.3). Read at startup. */
+    @Getter
+    @Setter
+    public static class Push {
+
+        /** A WebSocket ticket is valid this long and only once. */
+        private Duration ticketTtl = Duration.ofSeconds(30);
+
+        /** At most one ticker / bars message per connection and channel in this interval (coalescing). */
+        private Duration tickerInterval = Duration.ofMillis(250);
+
+        /** At most one order book message per connection and channel in this interval. */
+        private Duration bookInterval = Duration.ofMillis(500);
+
+        /** Channels one connection may subscribe to. */
+        private int maxChannels = 50;
+
+        /**
+         * Messages (user notifications, replies) waiting for one connection; a client that falls this far behind is
+         * disconnected and loads the state again after reconnecting.
+         */
+        private int maxQueuedMessages = 256;
+
+        /** How often every instance reads the 24-hour reference prices of the ticker ({@code md:last:*}). */
+        private Duration referenceRefresh = Duration.ofSeconds(10);
+    }
+
     /** Bars (P3-T07). Read at startup. */
     @Getter
     @Setter

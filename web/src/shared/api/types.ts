@@ -126,3 +126,226 @@ export namespace account {
     }
   }
 }
+
+/** OpenAPI document of `market-data` (/api-docs/market-data). */
+export namespace marketData {
+  export interface paths {
+    '/api/ws-ticket': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      get?: never
+      put?: never
+      /** One-time ticket for /ws?ticket=..., valid for 30 seconds */
+      post: operations['issue']
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/market/{symbol}/snapshot': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      /** Last price, 24-hour change and the best order book levels */
+      get: operations['snapshot']
+      put?: never
+      post?: never
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/market/{symbol}/bars': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      /** Bars, oldest first: the latest `limit` bars that start in [from, to) */
+      get: operations['bars']
+      put?: never
+      post?: never
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/assets': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      /** The default trading pairs with their precision rules, in display order */
+      get: operations['list']
+      put?: never
+      post?: never
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+  }
+  export type webhooks = Record<string, never>
+  export interface components {
+    schemas: {
+      WsTicketResponse: {
+        ticket: string
+        /** Format: int64 */
+        expiresIn: number
+      }
+      MarketSnapshotResponse: {
+        symbol: string
+        price: number | null
+        /** Format: date-time */
+        time: string | null
+        open24h: number | null
+        change24h: number | null
+        changePercent24h: number | null
+        bids: components['schemas']['PriceLevelResponse'][]
+        asks: components['schemas']['PriceLevelResponse'][]
+      }
+      PriceLevelResponse: {
+        price: number
+        size: number
+      }
+      BarResponse: {
+        /** Format: date-time */
+        time: string
+        open: number
+        high: number
+        low: number
+        close: number
+        volume: number
+        vwap: number | null
+        /** Format: int64 */
+        tradeCount: number | null
+      }
+      AssetResponse: {
+        symbol: string
+        /** @enum {string} */
+        status: 'ACTIVE' | 'INACTIVE'
+        minOrderSize: number
+        qtyIncrement: number
+        priceIncrement: number
+        minOrderNotional: number
+        /** Format: date-time */
+        updatedAt: string
+      }
+    }
+    responses: never
+    parameters: never
+    requestBodies: never
+    headers: never
+    pathItems: never
+  }
+  export type $defs = Record<string, never>
+  export interface operations {
+    issue: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['WsTicketResponse']
+          }
+        }
+      }
+    }
+    snapshot: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          symbol: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['MarketSnapshotResponse']
+          }
+        }
+      }
+    }
+    bars: {
+      parameters: {
+        query?: {
+          /** @description Bar length: 1m, 5m, 15m, 1h or 1d */
+          tf?: string
+          /** @description Inclusive start (ISO-8601); default: limit bars before `to` */
+          from?: string | null
+          /** @description Exclusive end (ISO-8601); default: now */
+          to?: string | null
+          /** @description At most this many bars, 1 to 1500; default 500 */
+          limit?: number | null
+        }
+        header?: never
+        path: {
+          symbol: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['BarResponse'][]
+          }
+        }
+      }
+    }
+    list: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['AssetResponse'][]
+          }
+        }
+      }
+    }
+  }
+}

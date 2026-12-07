@@ -1,0 +1,123 @@
+package com.cryptotrading.marketdata.push;
+
+import com.cryptotrading.events.marketdata.Bar;
+import com.cryptotrading.events.marketdata.MarketTrade;
+import com.cryptotrading.events.marketdata.OrderBookSnapshot;
+import com.cryptotrading.events.marketdata.PriceLevel;
+import com.cryptotrading.marketdata.model.enums.BarTimeframe;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Collection;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * Messages of the browser protocol (design.md 7.3). Amounts are plain decimal strings without trailing zeros, times
+ * are epoch milliseconds.
+ */
+@Component
+public class PushFrames {
+
+    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+
+    private final JsonMapper json;
+
+    public PushFrames(JsonMapper json) {
+        this.json = json;
+    }
+
+    /**
+     * {@code {"ch":"ticker:BTC/USD","data":{"p":"97123.5","chg24h":"0.5831","ts":...}}}: {@code chg24h} is the
+     * 24-hour change in percent with 4 decimals, like {@code changePercent24h} of the snapshot API; null while the
+     * reference price is unknown.
+     */
+    Frame ticker(MarketTrade trade, @Nullable BigDecimal open24h) {
+        String channel = Channels.ticker(trade.getSymbol());
+        ObjectNode data = json.createObjectNode();
+        data.put("p", plain(trade.getPrice()));
+        if (open24h != null && open24h.signum() != 0) {
+            data.put(
+                    "chg24h",
+                    trade.getPrice()
+                            .subtract(open24h)
+                            .multiply(HUNDRED)
+                            .divide(open24h, 4, RoundingMode.HALF_EVEN)
+                            .toPlainString());
+        } else {
+            data.putNull("chg24h");
+        }
+        data.put("ts", trade.getTime().toEpochMilli());
+        return new Frame(channel, message(channel, data), Frame.Kind.TICKER, trade.getSymbol(), trade.getTime());
+    }
+
+    /** {@code {"ch":"book:BTC/USD","data":{"bids":[["97120","0.5"]],"asks":[["97125","0.3"]],"ts":...}}}. */
+    Frame book(OrderBookSnapshot snapshot) {
+        String channel = Channels.book(snapshot.getSymbol());
+        ObjectNode data = json.createObjectNode();
+        data.set("bids", levels(snapshot.getBids()));
+        data.set("asks", levels(snapshot.getAsks()));
+        data.put("ts", snapshot.getTime().toEpochMilli());
+        return new Frame(channel, message(channel, data), Frame.Kind.BOOK, snapshot.getSymbol(), snapshot.getTime());
+    }
+
+    /**
+     * {@code {"ch":"bars:BTC/USD:5m","data":{"t":...,"o":"...","h":"...","l":"...","c":"...","v":"..."}}}: {@code t}
+     * is the start of the bar. A bar of the current window is sent again whenever it changes.
+     */
+    Frame bar(Bar bar) {
+        String channel = Channels.bars(bar.getSymbol(), BarTimeframe.fromEvent(bar.getTimeframe()));
+        ObjectNode data = json.createObjectNode();
+        data.put("t", bar.getStartTime().toEpochMilli());
+        data.put("o", plain(bar.getOpen()));
+        data.put("h", plain(bar.getHigh()));
+        data.put("l", plain(bar.getLow()));
+        data.put("c", plain(bar.getClose()));
+        data.put("v", plain(bar.getVolume()));
+        return new Frame(channel, message(channel, data), Frame.Kind.BARS, bar.getSymbol(), null);
+    }
+
+    /** {@code {"op":"pong"}}. */
+    Frame pong() {
+        ObjectNode node = json.createObjectNode();
+        node.put("op", "pong");
+        return Frame.control("pong", json.writeValueAsString(node));
+    }
+
+    /**
+     * {@code {"op":"error","code":"INVALID_CHANNEL","channels":[...]}}: the request was not (completely) carried out.
+     * Codes: {@code INVALID_MESSAGE}, {@code INVALID_CHANNEL}, {@code TOO_MANY_CHANNELS}.
+     */
+    Frame error(String code, Collection<String> channels) {
+        ObjectNode node = json.createObjectNode();
+        node.put("op", "error");
+        node.put("code", code);
+        if (!channels.isEmpty()) {
+            ArrayNode array = node.putArray("channels");
+            channels.forEach(array::add);
+        }
+        return Frame.control("error", json.writeValueAsString(node));
+    }
+
+    private String message(String channel, ObjectNode data) {
+        ObjectNode node = json.createObjectNode();
+        node.put("ch", channel);
+        node.set("data", data);
+        return json.writeValueAsString(node);
+    }
+
+    private ArrayNode levels(List<PriceLevel> levels) {
+        ArrayNode array = json.createArrayNode();
+        for (PriceLevel level : levels) {
+            array.addArray().add(plain(level.getPrice())).add(plain(level.getSize()));
+        }
+        return array;
+    }
+
+    private static String plain(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString();
+    }
+}
