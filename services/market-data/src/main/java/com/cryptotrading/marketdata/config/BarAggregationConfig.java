@@ -32,7 +32,7 @@ public class BarAggregationConfig {
         return BarAggregationTopology.build(
                 builder,
                 barSerde(environment),
-                properties.getBars().getAggregationGrace(),
+                BarAggregationTopology.graceFor(properties.getBars().getBackfillMax()),
                 clock.getIfAvailable(Clock::systemUTC));
     }
 

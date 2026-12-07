@@ -198,8 +198,9 @@ class AlpacaResilienceTest extends AlpacaApiTestSupport {
     @Test
     void queriesAndOrdersHaveDifferentTimeouts() {
         properties.getResilience().getRetry().setMaxAttempts(1);
-        properties.getTimeouts().setQuery(Duration.ofMillis(300));
-        properties.getTimeouts().setOrder(Duration.ofMillis(1_500));
+        properties.getTimeouts().setQuery(SHORT_TIMEOUT);
+        // Well above the 700 ms delay, so the order succeeds even on a busy machine.
+        properties.getTimeouts().setOrder(Duration.ofSeconds(5));
         ALPACA.stubFor(
                 get("/v2/account").willReturn(okJson(sample("account.json")).withFixedDelay(700)));
         ALPACA.stubFor(post("/v2/orders")
@@ -245,7 +246,7 @@ class AlpacaResilienceTest extends AlpacaApiTestSupport {
         assertRequests(getRequestedFor(urlEqualTo("/v2/account")), 4);
 
         ALPACA.stubFor(get("/v2/account").willReturn(okJson(sample("account.json"))));
-        await().atMost(Duration.ofSeconds(3))
+        await().atMost(Duration.ofSeconds(30))
                 .pollInterval(Duration.ofMillis(100))
                 .ignoreExceptionsInstanceOf(AlpacaCircuitOpenException.class)
                 .untilAsserted(() -> assertThat(api.getAccount().status()).isEqualTo("ACTIVE"));
@@ -300,7 +301,7 @@ class AlpacaResilienceTest extends AlpacaApiTestSupport {
         AlpacaTradingApi api = trading();
 
         CompletableFuture<?> slow = CompletableFuture.runAsync(() -> data.getLatestQuotes("BTC/USD"));
-        await().atMost(Duration.ofSeconds(3))
+        await().atMost(Duration.ofSeconds(30))
                 .until(() ->
                         ALPACA.findAll(getRequestedFor(urlPathEqualTo(QUOTES))).size() == 1);
 

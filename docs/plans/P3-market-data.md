@@ -220,7 +220,7 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/api/assets | jq
 - **用户决定（2026-12-07）：** design.md 6.1 写的 `bar_agg（连续聚合）` 与 5.2.1 / 本计划（Kafka Streams 聚合后落库）冲突，拆成两个对象：`bar_agg` 为普通超表，存 Kafka Streams 的 5m / 15m / 1h；另建连续聚合 `bar_1d`（由 `bar_1m` 生成 1d）。K 线表不带审计列，作为例外写进 design.md 6.1。
 - Flyway：`V3__bars.sql`（`bar_1m`、`bar_agg` 两个超表）、`V4__bar_1d.sql`（连续聚合 + 每 10 分钟刷新最近 3 天的策略，实时聚合打开）；连续聚合不能在事务里创建，用 `V4__bar_1d.sql.conf`（`executeInTransaction=false`）。TimescaleDB 的函数在 `public`，SQL 里写全名（`public.time_bucket` 等）。
 - 落库 `listener/BarListener`（消费组 `market-data-bar-store`）：`md.bars.1m` → `bar_1m`，`md.bars.agg` → `bar_agg`，都是 upsert（主键 symbol + 开始时间），重复和回填都安全。
-- 聚合 `aggregation/BarAggregationTopology`（Kafka Streams，application id `market-data-bars`，所有实例分担分区）：按 K 线开始时间作为事件时间开窗（对齐 UTC，和 `time_bucket` 一致），每个窗口按分钟保存（同一分钟再来一次是替换，不会重复计数），宽限 6 小时（回填进得来）；窗口每变化一次就发一次（当前 5m K 线每分钟更新）；窗口存储放内存（不用 RocksDB 的本地内存）、靠 changelog 恢复；状态用自定义二进制格式（不经注册中心）。
+- 聚合 `aggregation/BarAggregationTopology`（Kafka Streams，application id `market-data-bars`，所有实例分担分区）：按 K 线开始时间作为事件时间开窗（对齐 UTC，和 `time_bucket` 一致），每个窗口按分钟保存（同一分钟再来一次是替换，不会重复计数），宽限 6 小时（回填进得来；P3-T12 改为回填上限 + 1 小时，见那里的记录）；窗口每变化一次就发一次（当前 5m K 线每分钟更新）；窗口存储放内存（不用 RocksDB 的本地内存）、靠 changelog 恢复；状态用自定义二进制格式（不经注册中心）。
 - `GET /api/market/{symbol}/bars?tf&from&to&limit`（1m 读 `bar_1m`，5m / 15m / 1h 读 `bar_agg`，1d 读 `bar_1d`；默认最近 500 根，最多 1500）、`GET /api/market/{symbol}/snapshot`（Redis 的最新价、24 小时涨跌和订单簿）。错误码 `INVALID_SYMBOL`、`INVALID_TIMEFRAME`、`INVALID_TIME_RANGE`、`SYMBOL_NOT_FOUND`。
 - 24 小时涨跌：`md:last:{symbol}` 增加 `open24h`、`change24h`、`changePercent24h`；参考价是 24 小时前那一分钟的收盘价，历史不足时取最早一根的开盘价，每个交易对每分钟查一次库。
 - 缺口回填 `stream/BarBackfill`：当选时**先**读 `md:bars:last-ts:{symbol}`（在行情流启动之前，否则新 K 线会把它推到当前时间），再启动行情流，后台用 REST 补拉 `last-ts + 1 分钟` 到上一完整分钟，最多 24 小时，带 `x-backfill=true` 发出。`last-ts` 用 Lua 脚本只前进不后退（回填和实时 K 线同时在写）。
@@ -372,15 +372,89 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/api/assets | jq
 **验证：** 浏览器中行情与 Alpaca 网页显示的价格一致；运行 30 分钟无异常断线（或断线后自动恢复）；记录 Q6 额度相关的观察到 `alpaca-findings.md`。
 
 **Checklist：**
-- [ ] 真实行情显示正确
-- [ ] 30 分钟稳定性观察已记录
+- [x] 真实行情显示正确
+- [x] 30 分钟稳定性观察已记录
+
+**完成记录（2026-12-07）：**
+- **切换步骤**：
+  - 先优雅停止 market-data，再停掉 alpaca-mock 容器（`docker stop crypto-trading-alpaca-mock-1`）。确认没有其他进程连接模拟盘，EC2 环境还不存在。
+  - 然后用 `ALPACA_TARGET=paper ./gradlew :services:market-data:bootRun` 启动。Key 来自 Vault（AppRole `market-data`）。
+  - 启动后 profile 为 `paper`，当选 Leader（epoch 18），行情流订阅 5 个交易对。
+- **用户决定（2026-12-07）：mock 的行情数据清掉，再回填 24 小时真实数据。**
+  - 删除 `market.bar_1m`（1,120 行）和 `bar_agg`（360 行），刷新 `bar_1d`。
+  - 删除 Redis 的 `md:last:*` 和 `md:book:*`，把 `md:bars:last-ts:*` 设为 24 小时前。`asset_meta` 保留。
+  - 新 Leader 回填了每个交易对 1,439 根真实分钟 K 线（每个交易对一次 REST 请求）。
+  - 观察结束时每个交易对 1,471 根、没有缺口。
+- **发现：回填超过宽限期（6 小时）时，共用分区的交易对聚合不全。**
+  - ETH/USD 和 DOGE/USD 都在 `md.bars.1m` 的分区 5。
+  - 回填按交易对依次进行：ETH 先发到当前，这个分区的流时间就到了现在。DOGE 早于 6 小时的分钟随后被 Kafka Streams 当作过期窗口丢弃（日志约 12,800 条 `Skipping record for expired window/segment`）。
+  - 结果：DOGE 的 5m/15m/1h 只从 6 小时前开始；`bar_1m` 和日线不受影响。
+  - 其他交易对拿到了完整的 24 小时，只是因为回填在第一根实时 K 线到达之前就结束了。实时 K 线一旦先到，任何交易对超过 6 小时的回填都会被丢弃。
+  - 回填不超过 6 小时（设计中的正常情况）时没有影响。
+  - **已修复（2026-12-07，用户同意）：**
+    - 宽限不再单独配置（删除 `market-data.bars.aggregation-grace`），改为 `BarAggregationTopology.graceFor(backfill-max)`，即回填上限加最大窗口 1 小时，默认 25 小时。回填能发出的每一分钟都会被聚合，与交易对的回填顺序、实时 K 线是否先到无关。
+    - 内存代价很小：每个交易对每个周期的窗口保留约 25 小时的分钟数据，5 个交易对、3 个周期合计约 2.2 万条。
+    - 新增测试 `BarAggregationTopologyTest`：
+      - 先来一根"现在"的实时 K 线，再回填 24 小时前起 90 分钟的另一个交易对，断言它的 1h、5m K 线都在。用原来的 6 小时宽限时这个测试失败。
+      - 另有一个测试断言 `graceFor(24h) = 25h`。
+    - 修复 DOGE：
+      - 把 `md:bars:last-ts:DOGE/USD` 改回 2026-12-06T03:11:00Z，并临时用 `--market-data.bars.backfill-max=26h` 启动一次。
+      - DOGE 重新回填 1,486 根，日志中没有任何过期警告（修复前约 12,800 条）。
+      - 现在 5 个交易对的 5m/15m/1h 都从 2026-12-06 03:00 开始。
+      - DOGE 的 24 个完整小时 K 线与用 SQL 从 `bar_1m` 独立计算的开高低收量全部一致。
+- **价格一致性**：
+  - 浏览器 `/trade/BTC-USD` 的订单簿前 3 档和 `alpaca-probe --target=paper book BTC/USD`（REST）在 1 秒内逐档一致，价格和数量都相同。
+  - 最新价 46,902.54 和 24 小时涨跌 +6.58% 与 Redis `md:last` 一致（24 小时前开盘 44,003.45）。
+  - K 线显示回填的真实历史，没有缺口。
+  - 没有登录 Alpaca 网页控制台对比：需要用户本人的账号，REST 是同一个数据源。
+- **30 分钟稳定性**（03:13:30–03:43:37 UTC，每 30 秒采样）：
+  - 没有断线或重连，日志中没有 ERROR，一直是 Leader。
+  - K 线 150 根，一根不少。
+  - 一次订单簿校验请求连接失败，0.1 秒后自动重试成功。
+  - 详细数据写入 `alpaca-findings.md` 的 "Q6 补充"。
 
 ---
 
 ## P3 阶段验收
 
-- [ ] 浏览器行情列表与交易页行情区实时更新
-- [ ] K 线历史与实时衔接、无缺口
-- [ ] Leader 故障切换自动恢复（自动化测试 + 手动演练）
-- [ ] Kafka UI 与 Grafana 行情大盘有数据
-- [ ] `./gradlew build integrationTest` 通过
+- [x] 浏览器行情列表与交易页行情区实时更新
+- [x] K 线历史与实时衔接、无缺口
+- [x] Leader 故障切换自动恢复（自动化测试 + 手动演练）
+- [x] Kafka UI 与 Grafana 行情大盘有数据
+- [x] `./gradlew build integrationTest` 通过（starter 测试的偶发超时已修复，见下）
+
+**阶段验收说明（2026-12-07，真实模拟盘行情，market-data 单实例）：**
+- **浏览器**（admin 登录，页面可见）：
+  - 交易页 `/trade/BTC-USD`：10 秒内订单簿变化 4 次；最新成交列表是真实成交，最新一笔与页头价格一致（47,111.21）。
+  - 行情列表：20 秒内 BTC 从 47,111.21 变为 47,120.90，ETH 的 24 小时涨跌也更新了。
+  - LTC、DOGE 显示"—"：最新价只来自成交，重启以来模拟盘上这两个交易对一笔成交都没有（P3-T12 的 30 分钟观察中也是 0 笔）。这是现有设计的行为，不是故障。
+- **K 线**：P3-T10 验证了历史与实时的衔接；P3-T12 回填后 5 个交易对的分钟 K 线连续 24.5 小时没有缺口，修复后 5m/15m/1h 也都完整。
+- **故障切换**：见 P3-T11（集成测试两次通过，接管约 10 秒；手动演练两次，浏览器 1.4 秒重连）。
+- **Kafka UI**（`localhost:8089`，经它的 API 检查）：
+  - `md.*` 五个 Topic 都有数据（`md.quotes` 约 50 万条、`md.orderbook` 4.1 万、`md.bars.agg` 2.7 万、`md.bars.1m` 1 万、`md.trades` 713），所有 `.DLT` 为空。
+  - 消费组 `market-data-bars`、`market-data-bar-store`、推送组都是 STABLE，积压 5～48 条。
+  - 消息按 Apicurio 的 Schema 解码为 Avro（`md.trades-value`，id 6）。最新一条是真实成交 BTC/USD 47,201.821，带 `x-leader-epoch: 20`。
+- **Grafana 行情大盘**：P3-T11 截图确认面板有数据。这次在 Prometheus 中执行与面板相同的查询：
+  - 消息速率 BTC 6.9 条/秒，其余 0.5～1.3 条/秒。
+  - Leader 为 mini:8082，浏览器连接 2 个。
+  - 真实行情的端到端延迟：ticker P50 0.32 秒、P99 0.43 秒；订单簿 P50 0.47 秒、P99 0.89 秒，低于 design.md 9.4 的 2 秒告警线。
+  - 浏览器面板这次打不开 Grafana 页面（导航被拒绝），所以没有截图。
+- **构建与测试**：
+  - `./gradlew build integrationTest`（使用缓存）通过：集成测试 8 个模块 77 个，0 失败。
+  - 用 `--rerun-tasks` 不用缓存重跑：集成测试 77 个和前端 90 个全部通过，单元测试 483 个中有 2 个失败，都在 `libs/alpaca-spring-boot-starter`。`AlpacaMarketDataApiTest` 的两个测试：一个 `HttpTimeoutException`，一个读取响应体失败。
+  - 单独重跑这个模块 3 次：前两次通过，第三次换成 `TradeUpdatesStreamTest`（awaitility 等待 5 秒超时）失败。
+  - 这是 P2 代码中依赖时间的测试不稳定，与 P3 的改动无关，但会让 CI 偶发失败。
+- **修复 starter 测试的偶发失败（2026-12-07，用户同意）：**
+  - **原因一（REST）：** `AlpacaApiTestSupport` 把所有测试的请求超时都设成 500 ms（原本只是为了让"慢响应算不可用"的测试跑得快）。机器繁忙时，冷启动的 JVM 和 WireMock 处理第一个请求就可能超过 500 ms，正常响应也会超时（`HttpTimeoutException: Request cancelled`）；如果超时发生在读响应体时，就是 "Error while extracting response"。
+    - 修复：默认超时改为 5 秒。只有两个超时测试（`readTimeoutIsUnavailable`、`slowMarketDataIsUnavailable`，响应延迟 2 秒）用 `SHORT_TIMEOUT`（300 ms）自建客户端。
+    - `AlpacaResilienceTest.queriesAndOrdersHaveDifferentTimeouts` 中要求成功的下单，订单超时从 1.5 秒改为 5 秒（响应延迟 700 ms）。
+  - **原因二（WebSocket）：**
+    - 第一次全量重跑时 swap 用了 6.7 GB：Compose、market-data、Vite、浏览器，加上 Gradle 并行的测试 JVM 和 Testcontainers，线程可能被卡住几秒，于是 5 秒的 `await` 偶尔超时。
+    - 只用 CPU 压满全部 12 核时，连续 10 轮都无法复现，所以 CPU 负载本身不是原因。
+    - 修复：
+      - 流测试的等待上限统一为 `StreamTestSupport.AWAIT`（30 秒），`StreamHealthTest` 和 `AlpacaResilienceTest` 也改为 30 秒。条件满足时等待立即结束，所以正常运行不变慢。
+      - `MarketDataStreamTest.reconnectsWithBackoffAndSubscribesAgain` 原来用"重连延迟不超过 1 秒"间接检查失败计数被重置。现在改为直接断言 `consecutiveFailures()` 为 0，上限放宽到 5 秒，下限 150 ms 不变（仍然检查退避）。
+  - **验证：**
+    - starter 单独重跑 5 次全部通过。
+    - 在和失败时相同的环境里（Compose、market-data 在运行，swap 7.9 GB）用 `./gradlew build integrationTest --rerun-tasks` 全量重跑：单元测试 483 个、集成测试 77 个、前端 90 个，全部通过，用时 4 分 54 秒。
+

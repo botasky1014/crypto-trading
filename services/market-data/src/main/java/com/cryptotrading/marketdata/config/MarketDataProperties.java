@@ -63,12 +63,10 @@ public class MarketDataProperties {
     public static class Bars {
 
         /**
-         * How long after its end an aggregated bar window still accepts minute bars (backfill after an outage).
-         * Longer gaps are filled in bar_1m but not in the 5m / 15m / 1h bars.
+         * The new Leader backfills at most this far back (design.md 5.2.2). Also sets how long the 5m / 15m / 1h
+         * aggregation accepts late minutes ({@code BarAggregationTopology.graceFor}), so every backfilled minute is
+         * aggregated.
          */
-        private Duration aggregationGrace = Duration.ofHours(6);
-
-        /** The new Leader backfills at most this far back (design.md 5.2.2). */
         private Duration backfillMax = Duration.ofHours(24);
     }
 

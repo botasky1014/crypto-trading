@@ -37,7 +37,7 @@ import org.jspecify.annotations.Nullable;
  *   <li>Event time is the bar's start, so windows are aligned to UTC (like {@code time_bucket}) and backfilled
  *       minutes land in their window.
  *   <li>Every change of a window is sent (the current 5m bar is updated each minute); windows accept minutes up
- *       to {@code grace} after they end (backfill after an outage).
+ *       to {@code grace} after they end (backfill after an outage, see {@link #graceFor(Duration)}).
  *   <li>Minute bars of a former leader (older {@code x-leader-epoch}) are dropped.
  *   <li>Window stores are in memory (no RocksDB native memory) with changelog topics for restore.
  *   <li>The aggregated bars carry no {@code x-leader-epoch} / {@code x-backfill} headers: Kafka Streams would copy
@@ -53,6 +53,21 @@ public final class BarAggregationTopology {
     static final List<BarTimeframe> TIMEFRAMES = List.of(BarTimeframe.M5, BarTimeframe.M15, BarTimeframe.H1);
 
     private BarAggregationTopology() {}
+
+    /**
+     * Grace period for a backfill limit: every minute the backfill may send (up to {@code backfillMax} old) is still
+     * aggregated, whatever arrived before it. Kafka Streams drops a minute once its window ended {@code grace} before
+     * the partition's stream time, and that time is moved by every record of the partition: a live bar, or the
+     * backfill of another symbol on the same partition (symbols are backfilled one after the other). So the grace
+     * covers the backfill limit plus the largest window.
+     */
+    public static Duration graceFor(Duration backfillMax) {
+        Duration largest = TIMEFRAMES.stream()
+                .map(BarTimeframe::length)
+                .max(Duration::compareTo)
+                .orElseThrow();
+        return backfillMax.plus(largest);
+    }
 
     /** Name of the window store (and of its changelog topic suffix) of a timeframe. */
     static String storeName(BarTimeframe timeframe) {

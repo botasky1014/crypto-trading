@@ -47,7 +47,7 @@ class TradeUpdatesStreamTest extends StreamTestSupport {
     }
 
     private void awaitConnected() {
-        await().atMost(Duration.ofSeconds(5)).until(() -> stream.state() == StreamState.CONNECTED);
+        await().atMost(AWAIT).until(() -> stream.state() == StreamState.CONNECTED);
     }
 
     @Test
@@ -67,7 +67,7 @@ class TradeUpdatesStreamTest extends StreamTestSupport {
                 + "\"execution_id\":\"ex-1\",\"timestamp\":\"2026-12-02T09:30:02.123456Z\",\"price\":\"97000.5\","
                 + "\"qty\":\"0.002\",\"position_qty\":\"0.0519\",\"order\":" + ORDER.formatted("filled", "0.002")
                 + "}}");
-        await().atMost(Duration.ofSeconds(5)).until(() -> updates.size() == 2);
+        await().atMost(AWAIT).until(() -> updates.size() == 2);
 
         assertThat(updates.getFirst().event()).isEqualTo(TradeUpdateEvent.NEW);
         TradeUpdate fill = updates.get(1);
@@ -123,7 +123,7 @@ class TradeUpdatesStreamTest extends StreamTestSupport {
         server.pushTradeUpdate(unknown);
         server.pushTradeUpdate("{\"stream\":\"trade_updates\",\"data\":{\"event\":\"canceled\",\"order\":"
                 + ORDER.formatted("canceled", "0") + "}}");
-        await().atMost(Duration.ofSeconds(5)).until(() -> updates.size() == 2);
+        await().atMost(AWAIT).until(() -> updates.size() == 2);
 
         TradeUpdate bust = updates.getFirst();
         assertThat(bust.event()).isEqualTo(TradeUpdateEvent.UNRECOGNIZED);
@@ -144,7 +144,7 @@ class TradeUpdatesStreamTest extends StreamTestSupport {
 
         server.pushTradeUpdate(
                 "{\"stream\":\"trade_updates\",\"data\":{\"event\":\"fill\",\"order\":{\"id\":\"not-a-uuid\"}}}");
-        await().atMost(Duration.ofSeconds(5)).until(() -> updates.size() == 1);
+        await().atMost(AWAIT).until(() -> updates.size() == 1);
 
         assertThat(updates.getFirst().order()).isNull();
         assertThat(updates.getFirst().raw()).contains("not-a-uuid");
@@ -156,7 +156,7 @@ class TradeUpdatesStreamTest extends StreamTestSupport {
         awaitConnected();
 
         server.closeAll();
-        await().atMost(Duration.ofSeconds(5)).until(() -> server.tradeUpdateConnections.get() == 2);
+        await().atMost(AWAIT).until(() -> server.tradeUpdateConnections.get() == 2);
         awaitConnected();
 
         assertThat(server.receivedTradeUpdates).hasSize(4);
@@ -172,7 +172,7 @@ class TradeUpdatesStreamTest extends StreamTestSupport {
         properties.setKeyId("PKWRONG");
         start();
 
-        await().atMost(Duration.ofSeconds(5)).until(() -> reconnects(TradeUpdatesStream.NAME, "auth_failed") >= 2);
+        await().atMost(AWAIT).until(() -> reconnects(TradeUpdatesStream.NAME, "auth_failed") >= 2);
         assertThat(stream.state()).isNotEqualTo(StreamState.CONNECTED);
         assertThat(stream.lastError()).contains("unauthorized");
     }
@@ -197,7 +197,7 @@ class TradeUpdatesStreamTest extends StreamTestSupport {
 
         server.pushTradeUpdate("{\"action\":\"error\",\"data\":{\"error_message\":\"internal server error\"}}");
 
-        await().atMost(Duration.ofSeconds(5))
+        await().atMost(AWAIT)
                 .until(() -> output.toString().contains("Alpaca trade updates stream error: internal server error"));
     }
 }

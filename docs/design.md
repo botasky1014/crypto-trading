@@ -1353,7 +1353,7 @@ web/src/
 | Q3 | REST 限流的准确数值（A3）；所有用户共享后实际可支撑的下单频率 | 中 | P2 实测，参数放 Nacos。**已实测（P2-T09）：** 每个 Key 每分钟 200 次，交易 API 和行情 API 各自计数；全局桶 180 次 / 分钟不变。见 `docs/verification/alpaca-findings.md` |
 | Q4 | 模拟账户初始权益和能否调整（A5），决定可开户人数 | 中 | P2 确认；资金池余额在 Grafana 可见并有告警。**已实测（P2-T09）：** 初始现金 100,000 USD（加密货币购买力看 `non_marginable_buying_power`）；能否重置待用户在控制台确认 |
 | Q5 | 模拟盘是否收取加密货币手续费 | 低 | 已用"先估后调"规避。**已实测（P2-T09）：** 收取，吃单 0.25%，成交时从收到的资产里扣；另外买单成本低于 10 USD 会被拒。见 `docs/verification/alpaca-findings.md` |
-| Q6 | 免费加密货币行情额度的具体限制 | 中 | P2 确认，默认 5 个交易对。**已实测（P2-T09）：** 5 个交易对 × 4 个频道连续 10 分钟没有限制 |
+| Q6 | 免费加密货币行情额度的具体限制 | 中 | P2 确认，默认 5 个交易对。**已实测（P2-T09）：** 5 个交易对 × 4 个频道连续 10 分钟没有限制；P3-T12 中 market-data 连续运行 30 分钟同样没有限制、没有断线 |
 | Q7 | MyBatis-Plus 在 Boot 4 下的测试切片注解名称 | 低 | P1 确认。**已确认（P1-T02）：** `@MybatisPlusTest`（`mybatis-plus-spring-boot4-starter-test`），配合 Testcontainers PostgreSQL，见 `docs/verification/compatibility.md` |
 | Q8 | 成交回报事件类型完整列表与字段 | 中 | P2 以官方文档为准补全映射表。**已完成（P2-T06 / T09）：** 文档列出的 17 种全部映射；实测受理时先 `pending_new` 再 `new` |
 | Q9 | Keycloak 无 LTS，需跟随升级 | 低 | realm 配置代码化，升级走 Renovate |

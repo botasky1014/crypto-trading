@@ -23,6 +23,9 @@ abstract class AlpacaApiTestSupport {
     static final String KEY_ID = "PKWIREMOCKKEYID000001";
     static final String SECRET_KEY = "wiremock-secret-must-never-leak";
 
+    /** Timeout for tests that expect a slow response to time out (their responses are delayed by seconds). */
+    static final Duration SHORT_TIMEOUT = Duration.ofMillis(300);
+
     @RegisterExtension
     static final WireMockExtension ALPACA = WireMockExtension.newInstance()
             .options(wireMockConfig().dynamicPort())
@@ -42,8 +45,10 @@ abstract class AlpacaApiTestSupport {
         properties.setDataUrl(base);
         properties.setTradeUpdatesStreamUrl(URI.create("ws://localhost:" + base.getPort() + "/stream"));
         properties.setMarketDataStreamUrl(URI.create("ws://localhost:" + base.getPort() + "/v1beta3/crypto/us"));
-        properties.getTimeouts().setOrder(Duration.ofMillis(500));
-        properties.getTimeouts().setQuery(Duration.ofMillis(500));
+        // Generous: a busy build machine (cold JVM and WireMock) must not turn a normal response into a timeout.
+        // Tests of the timeouts themselves set SHORT_TIMEOUT and create their own client.
+        properties.getTimeouts().setOrder(Duration.ofSeconds(5));
+        properties.getTimeouts().setQuery(Duration.ofSeconds(5));
         // One attempt: these tests check single responses; retries are covered by AlpacaResilienceTest.
         properties.getResilience().getRetry().setMaxAttempts(1);
     }

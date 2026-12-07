@@ -415,6 +415,8 @@ class AlpacaTradingApiTest extends AlpacaApiTestSupport {
     void readTimeoutIsUnavailable() {
         ALPACA.stubFor(
                 get("/v2/account").willReturn(okJson(sample("account.json")).withFixedDelay(2_000)));
+        properties.getTimeouts().setQuery(SHORT_TIMEOUT);
+        AlpacaTradingApi api = AlpacaClientFactory.trading(properties, observations);
 
         assertThatThrownBy(() -> api.getAccount())
                 .isInstanceOf(AlpacaUnavailableException.class)

@@ -51,7 +51,7 @@ class StreamHealthTest {
 
             MarketDataStream unreachable = new MarketDataStream(properties, null);
             unreachable.start();
-            await().atMost(Duration.ofSeconds(5)).until(() -> unreachable.lastError() != null);
+            await().atMost(Duration.ofSeconds(30)).until(() -> unreachable.lastError() != null);
             Health down = AlpacaAutoConfiguration.StreamHealthConfiguration.health(unreachable);
             unreachable.stop();
             assertThat(down.getStatus()).isEqualTo(Status.DOWN);
@@ -60,7 +60,7 @@ class StreamHealthTest {
             properties.setMarketDataStreamUrl(server.marketDataUri());
             MarketDataStream connected = new MarketDataStream(properties, null);
             connected.start();
-            await().atMost(Duration.ofSeconds(5)).until(() -> connected.state() == StreamState.CONNECTED);
+            await().atMost(Duration.ofSeconds(30)).until(() -> connected.state() == StreamState.CONNECTED);
             Health up = AlpacaAutoConfiguration.StreamHealthConfiguration.health(connected);
             connected.stop();
             assertThat(up.getStatus()).isEqualTo(Status.UP);

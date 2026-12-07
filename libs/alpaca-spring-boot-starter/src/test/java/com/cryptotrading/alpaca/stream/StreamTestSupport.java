@@ -11,6 +11,12 @@ import org.junit.jupiter.api.BeforeEach;
 /** A fake Alpaca stream server per test; short timings so reconnects happen within a second. */
 abstract class StreamTestSupport {
 
+    /**
+     * Upper limit of every wait: only reached when something is wrong, since a wait ends as soon as its condition
+     * holds. Generous because a busy build machine (swapping, many test JVMs) can stall a thread for seconds.
+     */
+    static final Duration AWAIT = Duration.ofSeconds(30);
+
     FakeAlpacaStreamServer server;
     final AlpacaProperties properties = new AlpacaProperties();
     final SimpleMeterRegistry meters = new SimpleMeterRegistry();

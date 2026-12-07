@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
 class BarAggregationTopologyTest {
 
     static final Instant START = Instant.parse("2026-12-07T10:00:00Z");
+    static final Duration BACKFILL_MAX = Duration.ofHours(24);
     final AvroBarSerde serde = new AvroBarSerde();
     TopologyTestDriver driver;
     TestInputTopic<String, Bar> minutes;
@@ -50,7 +51,7 @@ class BarAggregationTopologyTest {
         BarAggregationTopology.build(
                 builder,
                 serde,
-                Duration.ofHours(6),
+                BarAggregationTopology.graceFor(BACKFILL_MAX),
                 Clock.fixed(Instant.parse("2026-12-07T13:00:00Z"), ZoneOffset.UTC));
         Properties config = new Properties();
         config.put(StreamsConfig.APPLICATION_ID_CONFIG, "bars-test");
@@ -242,5 +243,32 @@ class BarAggregationTopologyTest {
             }
         }
         return result;
+    }
+
+    /**
+     * P3-T12: after a long outage the new leader's live bars (or the backfill of another symbol on the same
+     * partition) move the stream time to "now" before the oldest backfilled minutes arrive. With a grace shorter than
+     * the backfill limit those minutes were dropped as expired; now every minute within the limit is aggregated.
+     */
+    @Test
+    void aBackfillAsOldAsTheLimitIsAggregatedAfterNewerBars() {
+        Instant now = START.plus(BACKFILL_MAX).plus(Duration.ofMinutes(37));
+        Random random = new Random(11);
+        send(minute("ETH/USD", now, random), 1);
+        Instant oldest = now.minus(BACKFILL_MAX);
+        for (int i = 0; i < 90; i++) {
+            send(minute("DOGE/USD", oldest.plus(Duration.ofMinutes(i)), random), 1);
+        }
+
+        Map<String, Bar> bars = finalBars();
+        // The hour of the oldest minute (10:00-11:00 on the previous day), and its first 5m bar (10:35).
+        assertThat(bars).containsKey("DOGE/USD H1 " + START);
+        assertThat(bars).containsKey("DOGE/USD M5 " + START.plus(Duration.ofMinutes(35)));
+        assertThat(bars).containsKey("DOGE/USD H1 " + START.plus(Duration.ofHours(1)));
+    }
+
+    @Test
+    void graceCoversTheBackfillLimitAndTheLargestWindow() {
+        assertThat(BarAggregationTopology.graceFor(Duration.ofHours(24))).isEqualTo(Duration.ofHours(25));
     }
 }

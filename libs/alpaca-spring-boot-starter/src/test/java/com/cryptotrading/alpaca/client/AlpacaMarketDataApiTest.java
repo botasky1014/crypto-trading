@@ -144,6 +144,8 @@ class AlpacaMarketDataApiTest extends AlpacaApiTestSupport {
     void slowMarketDataIsUnavailable() {
         ALPACA.stubFor(get(urlPathEqualTo(QUOTES))
                 .willReturn(okJson(sample("quotes.json")).withFixedDelay(2_000)));
+        properties.getTimeouts().setQuery(SHORT_TIMEOUT);
+        AlpacaMarketDataApi api = AlpacaClientFactory.marketData(properties, observations);
 
         assertThatThrownBy(() -> api.getLatestQuotes("BTC/USD")).isInstanceOf(AlpacaUnavailableException.class);
     }

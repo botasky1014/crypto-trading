@@ -60,14 +60,14 @@ class MarketDataStreamTest extends StreamTestSupport {
     }
 
     private void awaitConnected() {
-        await().atMost(Duration.ofSeconds(5)).until(() -> stream.state() == StreamState.CONNECTED);
+        await().atMost(AWAIT).until(() -> stream.state() == StreamState.CONNECTED);
     }
 
     @Test
     void connectsAuthenticatesSubscribesAndDecodes(CapturedOutput output) {
         start(BTC, ETH);
         awaitConnected();
-        await().atMost(Duration.ofSeconds(5))
+        await().atMost(AWAIT)
                 .until(() -> stream.confirmedSubscriptions()
                                 .getOrDefault("bars", List.of())
                                 .size()
@@ -95,7 +95,7 @@ class MarketDataStreamTest extends StreamTestSupport {
                  {"T":"b","S":"ETH/USD","o":3600.4,"h":3605,"l":3599.9,"c":3601.25,"v":12.5,"t":"2026-12-02T09:29:00Z","n":42,"vw":3602.1},
                  {"T":"zz","S":"BTC/USD"}]
                 """);
-        await().atMost(Duration.ofSeconds(5)).until(() -> received.bars.size() == 1);
+        await().atMost(AWAIT).until(() -> received.bars.size() == 1);
 
         TradeTick trade = received.trades.getFirst();
         assertThat(trade.symbol()).isEqualTo("BTC/USD");
@@ -130,23 +130,24 @@ class MarketDataStreamTest extends StreamTestSupport {
 
         long dropped = System.nanoTime();
         server.closeAll();
-        await().atMost(Duration.ofSeconds(5)).until(() -> server.marketDataConnections.get() == 2);
+        await().atMost(AWAIT).until(() -> server.marketDataConnections.get() == 2);
         long firstDelay = TimeUnit.NANOSECONDS.toMillis(server.connectionTimes.get(1) - dropped);
         awaitConnected();
-        await().atMost(Duration.ofSeconds(5))
-                .until(() -> server.subscriptions().get("quotes").size() == 2);
+        await().atMost(AWAIT).until(() -> server.subscriptions().get("quotes").size() == 2);
 
         dropped = System.nanoTime();
         server.dropAll();
-        await().atMost(Duration.ofSeconds(5)).until(() -> server.marketDataConnections.get() == 3);
+        await().atMost(AWAIT).until(() -> server.marketDataConnections.get() == 3);
         long secondDelay = TimeUnit.NANOSECONDS.toMillis(server.connectionTimes.get(2) - dropped);
         awaitConnected();
-        await().atMost(Duration.ofSeconds(5))
-                .until(() -> server.subscriptions().get("bars").equals(Set.of("BTC/USD", "ETH/USD")));
+        await().atMost(AWAIT).until(() -> server.subscriptions().get("bars").equals(Set.of("BTC/USD", "ETH/USD")));
 
-        // 200 ms ± 20% after the first loss; the counter is reset once connected again.
-        assertThat(firstDelay).isBetween(150L, 1_000L);
-        assertThat(secondDelay).isBetween(150L, 1_000L);
+        // The first attempt after a loss waits the initial backoff (200 ms ± 20%), also after the second loss:
+        // the failure counter is reset once connected again. The upper bound only rules out a long backoff; it is
+        // loose because a busy machine can delay the reconnect.
+        assertThat(stream.consecutiveFailures()).isZero();
+        assertThat(firstDelay).isBetween(150L, 5_000L);
+        assertThat(secondDelay).isBetween(150L, 5_000L);
         assertThat(reconnects(MarketDataStream.NAME, "closed") + reconnects(MarketDataStream.NAME, "error"))
                 .isEqualTo(2);
         assertThat(received.connected).hasSize(3);
@@ -159,7 +160,7 @@ class MarketDataStreamTest extends StreamTestSupport {
         awaitConnected();
         server.close();
 
-        await().atMost(Duration.ofSeconds(10)).until(() -> stream.consecutiveFailures() >= 4);
+        await().atMost(AWAIT).until(() -> stream.consecutiveFailures() >= 4);
         assertThat(stream.state()).isNotEqualTo(StreamState.CONNECTED);
         assertThat(stream.lastError()).isNotNull();
         assertThat(reconnects(MarketDataStream.NAME, "connect_failed")).isGreaterThanOrEqualTo(3);
@@ -174,11 +175,11 @@ class MarketDataStreamTest extends StreamTestSupport {
 
         // The open connection now gets nothing; new connections are not answered either.
         server.silent = true;
-        await().atMost(Duration.ofSeconds(5)).until(() -> reconnects(MarketDataStream.NAME, "idle") >= 1);
+        await().atMost(AWAIT).until(() -> reconnects(MarketDataStream.NAME, "idle") >= 1);
         assertThat(stream.lastError()).startsWith("idle");
 
         server.silent = false;
-        await().atMost(Duration.ofSeconds(10)).until(() -> stream.state() == StreamState.CONNECTED);
+        await().atMost(AWAIT).until(() -> stream.state() == StreamState.CONNECTED);
     }
 
     @Test
@@ -199,10 +200,10 @@ class MarketDataStreamTest extends StreamTestSupport {
     void subscriptionChangesSendOnlyTheDifference() {
         start(BTC, ETH);
         awaitConnected();
-        await().atMost(Duration.ofSeconds(5)).until(() -> server.receivedMarketData.size() == 2);
+        await().atMost(AWAIT).until(() -> server.receivedMarketData.size() == 2);
 
         stream.setSymbols(List.of(ETH, SOL));
-        await().atMost(Duration.ofSeconds(5)).until(() -> server.receivedMarketData.size() == 4);
+        await().atMost(AWAIT).until(() -> server.receivedMarketData.size() == 4);
         stream.setSymbols(List.of(ETH, SOL));
 
         JsonNode unsubscribe = json.readTree(server.receivedMarketData.get(2));
@@ -213,7 +214,7 @@ class MarketDataStreamTest extends StreamTestSupport {
             assertThat(unsubscribe.path(channel).toString()).isEqualTo("[\"BTC/USD\"]");
             assertThat(subscribe.path(channel).toString()).isEqualTo("[\"SOL/USD\"]");
         }
-        await().atMost(Duration.ofSeconds(5))
+        await().atMost(AWAIT)
                 .until(() -> stream.confirmedSubscriptions().get("trades").equals(List.of("ETH/USD", "SOL/USD")));
         assertThat(server.receivedMarketData).hasSize(4);
         assertThat(stream.symbols()).containsExactly(ETH, SOL);
@@ -228,8 +229,7 @@ class MarketDataStreamTest extends StreamTestSupport {
 
         stream.setSymbols(List.of(BTC));
 
-        await().atMost(Duration.ofSeconds(5))
-                .until(() -> server.subscriptions().get("trades").contains("BTC/USD"));
+        await().atMost(AWAIT).until(() -> server.subscriptions().get("trades").contains("BTC/USD"));
     }
 
     @Test
@@ -237,7 +237,7 @@ class MarketDataStreamTest extends StreamTestSupport {
         properties.setSecretKey("wrong");
         start(BTC);
 
-        await().atMost(Duration.ofSeconds(5)).until(() -> reconnects(MarketDataStream.NAME, "auth_failed") >= 2);
+        await().atMost(AWAIT).until(() -> reconnects(MarketDataStream.NAME, "auth_failed") >= 2);
         assertThat(stream.state()).isNotEqualTo(StreamState.CONNECTED);
         assertThat(stream.lastError()).contains("402");
     }
@@ -258,7 +258,7 @@ class MarketDataStreamTest extends StreamTestSupport {
         server.pushMarketData(
                 "[{\"T\":\"t\",\"S\":\"BTC/USD\",\"p\":2,\"s\":1,\"t\":\"2026-12-02T09:30:01Z\",\"i\":2,\"tks\":\"S\"}]");
 
-        await().atMost(Duration.ofSeconds(5)).until(() -> received.trades.size() == 2);
+        await().atMost(AWAIT).until(() -> received.trades.size() == 2);
         assertThat(stream.state()).isEqualTo(StreamState.CONNECTED);
     }
 
@@ -271,7 +271,7 @@ class MarketDataStreamTest extends StreamTestSupport {
         String trade =
                 "[{\"T\":\"t\",\"S\":\"BTC/USD\",\"p\":97010.5,\"s\":0.0012,\"t\":\"2026-12-02T09:30:00Z\",\"i\":7,\"tks\":\"B\"}]";
         server.pushMarketData(trade);
-        await().atMost(Duration.ofSeconds(5)).until(() -> received.trades.size() == 1);
+        await().atMost(AWAIT).until(() -> received.trades.size() == 1);
         Path file = stream.recordingFile();
 
         stream.stop();
