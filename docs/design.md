@@ -188,7 +188,8 @@ flowchart LR
 3. ledger 在一个事务中：创建用户各资产余额行，从 `PLATFORM` 划拨 1,000 USD（金额配置在 Nacos `ledger.yaml`）。
 4. `PLATFORM` 的 USD 不足时：用户档案照常创建、余额为 0，返回英文状态码 `fundingStatus = INSUFFICIENT_PLATFORM_FUNDS`（前端按状态码显示"平台资金不足，请联系管理员"或对应英文，见 12.4），并触发告警。管理员可在后台补发（`POST /api/admin/users/{id}/funds`）。
 5. 全过程记审计：`ACCOUNT_PROVISION`（成功或失败）。
-6. **实现（P4-T05，用户决定 2026-12-07）：** `user_profile.funding_status` 记录开户结果：`PENDING`（还没调用或调用 ledger 失败）、`FUNDED`、`INSUFFICIENT_PLATFORM_FUNDS`。档案先在自己的事务里创建并提交，再在事务外调用 ledger（`libs/ledger-api` 的 `LedgerInternalApi`，`svc-account` 的令牌）；ledger 不可用时档案照常返回、状态保持 `PENDING`，下次 `GET /api/me` 再试；得到 `FUNDED` 或 `INSUFFICIENT_PLATFORM_FUNDS` 后不再调用（资金不足由管理员补发解决，P4-T06 把状态改为 `FUNDED`）。`GET /api/me` 返回 `fundingStatus`，前端在资金不足时显示中英文提示。ledger 对同一用户只划拨一次，并发和重试都安全。指标 `account_provision_total{result}`（`funded` / `insufficient_platform_funds` / `error`）。
+6. **实现（P4-T05，用户决定 2026-12-07）：** `user_profile.funding_status` 记录开户结果：`PENDING`（还没调用或调用 ledger 失败）、`FUNDED`、`INSUFFICIENT_PLATFORM_FUNDS`。档案先在自己的事务里创建并提交，再在事务外调用 ledger（`libs/ledger-api` 的 `LedgerInternalApi`，`svc-account` 的令牌）；ledger 不可用时档案照常返回、状态保持 `PENDING`，下次 `GET /api/me` 再试；得到 `FUNDED` 或 `INSUFFICIENT_PLATFORM_FUNDS` 后不再调用（资金不足由管理员补发解决，见第 7 步）。`GET /api/me` 返回 `fundingStatus`，前端在资金不足时显示中英文提示。ledger 对同一用户只划拨一次，并发和重试都安全。指标 `account_provision_total{result}`（`funded` / `insufficient_platform_funds` / `error`）。
+7. **管理员补发（P4-T06，用户决定 2026-12-07）：** `POST /api/admin/users/{id}/funds`（`admin` 角色，`amount` 正数、`reason` 必填，否则 400 `VALIDATION_FAILED`）由 ledger 从 PLATFORM 划拨 USD（`ALLOCATE`，`ref_type = ADMIN`、`ref_id` = 管理员 sub）；PLATFORM 不足返回 409 `INSUFFICIENT_PLATFORM_FUNDS`；ledger 里没有该用户余额（从未开户，例如输错 ID）返回 404 `ACCOUNT_NOT_FOUND`，不会凭空建账户。原因在 P6 前只写日志，之后进审计。account 消费 `ledger.events`（消费组 `account`，`ConsumedEvents` 去重）：用户收到 USD 的 `ALLOCATE`（`availableDelta > 0`）且状态为 `INSUFFICIENT_PLATFORM_FUNDS` 时改为 `FUNDED`；`PENDING` 的用户不变（下次访问照常领取开户资金）。
 
 #### 5.1.2 自助重置
 
@@ -702,7 +703,7 @@ sequenceDiagram
 | `md.bars.1m` | symbol | 6 | 7 天 | market-data | Kafka Streams、strategy、落库 |
 | `md.bars.agg` | symbol | 6 | 7 天 | Kafka Streams | market-data 推送、落库 |
 | `order.events` | userId | 6 | 7 天 | order | ledger、market-data 推送、strategy |
-| `ledger.events` | userId | 6 | 7 天 | ledger | ledger 读模型、market-data 推送 |
+| `ledger.events` | userId | 6 | 7 天 | ledger | ledger 读模型、market-data 推送、account（补发后更新开户状态） |
 | `strategy.signals` | strategyInstanceId | 6 | 3 天 | strategy | strategy 下单执行器 |
 | `audit.events` | resourceType:resourceId | 6 | 30 天 | 全部服务 | audit-service |
 | `*.DLT` | 同源 | 同源 | 14 天 | 重试失败 | 人工处理 |

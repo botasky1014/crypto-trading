@@ -8,10 +8,12 @@ spring:
     virtual:
       enabled: true
   config:
-    # Required imports: startup fails if Nacos, the config or the Vault secret is missing.
+    # Required imports: startup fails if Nacos, a config or the Vault secret is missing.
+    # common.yaml: middleware addresses (Kafka, Apicurio for ledger.events); account.yaml: business settings.
     # The Vault secret is the client secret of Keycloak client svc-account (field
     # crypto-trading.internal-client.client-secret, scripts/vault-init.sh), for calls to ledger's internal API.
     import:
+      - nacos:common.yaml
       - nacos:account.yaml
       - vault://secret/crypto-trading/keycloak/svc-account
   cloud:

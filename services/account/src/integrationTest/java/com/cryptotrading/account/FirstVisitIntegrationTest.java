@@ -4,13 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 
+import com.cryptotrading.account.listener.LedgerEventsListener;
+import com.cryptotrading.events.ledger.BalanceChanged;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -69,6 +73,9 @@ class FirstVisitIntegrationTest {
 
     @Autowired
     MeterRegistry meters;
+
+    @Autowired
+    LedgerEventsListener ledgerEvents;
 
     @MockitoBean
     JwtDecoder jwtDecoder;
@@ -255,6 +262,64 @@ class FirstVisitIntegrationTest {
         assertThat(count("user_profile", userId)).isEqualTo(1);
         assertThat(provisions("error") - errors).isEqualTo(1);
 
+        assertThat(me(userId).getBody()).containsEntry("fundingStatus", "FUNDED");
+        assertThat(LedgerStub.provisionCalls(userId)).isEqualTo(2);
+    }
+
+    /** The ALLOCATE event ledger writes for the user's side of a posting. */
+    private static BalanceChanged allocated(UUID eventId, String userId, String asset, String delta) {
+        return BalanceChanged.newBuilder()
+                .setEventId(eventId)
+                .setOccurredAt(Instant.now())
+                .setProducer("ledger")
+                .setUserId(userId)
+                .setAsset(asset)
+                .setAvailable(new BigDecimal(delta))
+                .setFrozen(BigDecimal.ZERO)
+                .setAvailableDelta(new BigDecimal(delta))
+                .setFrozenDelta(BigDecimal.ZERO)
+                .setBalanceVersion(2)
+                .setTxId(UUID.randomUUID())
+                .setEntryType("ALLOCATE")
+                .setRefType("ADMIN")
+                .setRefId("admin")
+                .build();
+    }
+
+    @Test
+    void adminTopUpFundsTheWaitingUserOnce() {
+        String userId = "3b4c5d6e-0000-4000-8000-00000000f005";
+        LedgerStub.insufficient(userId);
+        assertThat(me(userId).getBody()).containsEntry("fundingStatus", "INSUFFICIENT_PLATFORM_FUNDS");
+
+        // Other changes of the user do nothing.
+        ledgerEvents.onBalanceChanged(allocated(UUID.randomUUID(), userId, "BTC", "1"));
+        assertThat(fundingStatus(userId)).isEqualTo("INSUFFICIENT_PLATFORM_FUNDS");
+
+        UUID eventId = UUID.randomUUID();
+        ledgerEvents.onBalanceChanged(allocated(eventId, userId, "USD", "1000"));
+
+        assertThat(me(userId).getBody()).containsEntry("fundingStatus", "FUNDED");
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM consumed_event WHERE consumer = 'account-funding' AND event_id = ?",
+                        Long.class,
+                        eventId))
+                .isEqualTo(1);
+        // Redelivered: skipped. ledger is not asked again: the admin's allocation was the funding.
+        ledgerEvents.onBalanceChanged(allocated(eventId, userId, "USD", "1000"));
+        assertThat(fundingStatus(userId)).isEqualTo("FUNDED");
+        assertThat(LedgerStub.provisionCalls(userId)).isEqualTo(1);
+    }
+
+    @Test
+    void allocationToAPendingUserLeavesTheOpeningToTheNextVisit() {
+        String userId = "3b4c5d6e-0000-4000-8000-00000000f006";
+        LedgerStub.failNext(userId, 1);
+        assertThat(me(userId).getBody()).containsEntry("fundingStatus", "PENDING");
+
+        ledgerEvents.onBalanceChanged(allocated(UUID.randomUUID(), userId, "USD", "50"));
+
+        assertThat(fundingStatus(userId)).isEqualTo("PENDING");
         assertThat(me(userId).getBody()).containsEntry("fundingStatus", "FUNDED");
         assertThat(LedgerStub.provisionCalls(userId)).isEqualTo(2);
     }

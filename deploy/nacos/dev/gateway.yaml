@@ -46,6 +46,19 @@ spring:
               uri: lb://market-data
               predicates:
                 - Path=/ws
+            # ledger (P4-T06): admin top-up; P4-T07 adds the other ledger paths.
+            - id: ledger
+              uri: lb://ledger
+              predicates:
+                - Path=/api/admin/users/**
+              filters:
+                - RequestRateLimiter
+            - id: ledger-api-docs
+              uri: lb://ledger
+              predicates:
+                - Path=/api-docs/ledger
+              filters:
+                - SetPath=/v3/api-docs
             - id: market-data-api-docs
               uri: lb://market-data
               predicates:
@@ -60,6 +73,8 @@ springdoc:
         url: /api-docs/account
       - name: market-data
         url: /api-docs/market-data
+      - name: ledger
+        url: /api-docs/ledger
 
 gateway:
   # Per user (JWT sub), across all routes: design.md 6.3 gw:rl:{userId}.

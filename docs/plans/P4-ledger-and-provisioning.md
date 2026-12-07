@@ -178,8 +178,16 @@
 - 集成测试：把 PLATFORM USD 调到 1,500 → 第一个用户开户成功、第二个用户余额为 0 且状态为资金不足 → 管理员补发失败（409）→ 通过 mock 增加账户现金并执行对账调整后补发成功。
 
 **Checklist：**
-- [ ] 场景 6 的开户部分自动化测试通过
-- [ ] `reason` 缺失返回 400
+- [x] 场景 6 的开户部分自动化测试通过
+- [x] `reason` 缺失返回 400
+
+**完成说明（2026-12-07）：**
+- ledger：`AdminFundsController` → `AdminFundsService`（`// AUDIT: FUNDS_ALLOCATE`），`ALLOCATE` 分录 `ref_type = ADMIN`、`ref_id` = 管理员 sub。新错误码 `ACCOUNT_NOT_FOUND`（404，用户在 ledger 中没有余额行，用户决定）；PLATFORM 自己的 ID 返回 400 `INVALID_ACCOUNT`。`reason` 在 P6 前只写日志。
+- 开户状态（用户决定）：account 依赖 `common-kafka`，导入 `nacos:common.yaml`，`listener/LedgerEventsListener` 消费 `ledger.events`（消费组 `account`），只把用户收到 USD 的 `ALLOCATE` 交给 `FundingService.onUsdAllocated`（`ConsumedEvents` 去重，消费者名 `account-funding`），`INSUFFICIENT_PLATFORM_FUNDS` → `FUNDED`；`PENDING` 不变。Flyway `V3__consumed_event.sql`。
+- 场景测试 `services/ledger/src/integrationTest/.../scenario/PlatformShortOfFundsScenarioTest`：Alpaca 客户端（Mockito）现金 1,500 → `PlatformInitJob` 初始化 → 第一个用户 `FUNDED`、第二个 `INSUFFICIENT_PLATFORM_FUNDS` 且余额 0 → 补发 409 → Alpaca 现金改为 2,500，按对账恒等式算出差额写 `reconcile_diff` 并 `reconcileAdjust` → 补发成功，USD 总额与 Alpaca 一致。另测权限（user / 服务令牌 403）、原因和金额校验（400）、未开户用户（404）。P4-T08 的对账任务会替代测试里手写的对账步骤。
+- account：`LedgerEventsListenerTest`（过滤规则），`FirstVisitIntegrationTest` 新增补发后变 `FUNDED`（重复事件跳过、不再调用 ledger）和 `PENDING` 用户不受影响。
+- gateway（用户决定提前到本任务，为了联调）：Nacos `gateway.yaml` 加路由 `ledger`（`/api/admin/users/**` → `lb://ledger`，带 `RequestRateLimiter`）、文档路由 `/api-docs/ledger` 和 Swagger UI 条目；P4-T07 只需给 `ledger` 路由补上其他路径。前端收到余额推送后刷新开户状态留给 P4-T09。
+- 联调（ledger 以 `--ledger.provision.amount=1000000` 启动，制造资金不足）：注册 `p4t06-carol` → `INSUFFICIENT_PLATFORM_FUNDS`、页面显示提示；admin 经 gateway 补发 1,000,000 → 409，缺 `reason` → 400，补发 1,000 → 200；分录 PLATFORM −1000 / carol +1000（`ref_type = ADMIN`），Outbox 全部 SENT，account 消费事件后 carol 变为 `FUNDED`。
 
 ---
 
@@ -191,7 +199,7 @@
 - `GET /api/balances`：各资产可用 / 冻结。
 - `GET /api/ledger/entries?asset&page`：本人流水，分页。
 - `GET /api/admin/platform`：PLATFORM 各资产余额、已分配给用户的总额、按当前开户金额可再开户人数、最近一次对账时间与结果。
-- gateway 路由 `/api/balances/**`、`/api/ledger/**`、`/api/portfolio/**`（P7）、`/api/admin/platform/**`、`/api/admin/users/**`、`/api/admin/reconcile-diffs/**` → ledger。
+- gateway 路由 `/api/balances/**`、`/api/ledger/**`、`/api/portfolio/**`（P7）、`/api/admin/platform/**`、`/api/admin/users/**`（P4-T06 已加）、`/api/admin/reconcile-diffs/**` → ledger（加到已有的 `ledger` 路由；文档路由已在 P4-T06 加好）。
 
 **验证：** `http/ledger.http` 中各请求返回正确；用户只能看到自己的流水。
 

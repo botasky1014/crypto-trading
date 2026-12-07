@@ -453,3 +453,10 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **MapStruct 把 record 上的 `withXxx(...)` 方法当成目标属性**（`Unmapped target property: "withFundingStatus"`，因为开了 `unmappedTargetPolicy=ERROR`）。映射目标 record 上不要加 `with*` 复制方法，在 service 里重新构造。
 - **Keycloak 的 `admin-cli` 用密码模式拿到的令牌没有 `sub`**（没有 `basic` scope），服务会返回 401 `Access token has no subject`。要用真实用户令牌就走前端（`web` client，授权码 + PKCE）；在浏览器页面里可以从 `sessionStorage` 的 `oidc.user:*` 取到令牌做调试。
 - **`ProfileServiceImpl.getOrCreate` 不能整体加 `@Transactional`**：开户要在档案提交之后、事务之外调用 ledger（否则 ledger 慢或挂了会占着数据库事务，失败还会回滚档案）。用 `TransactionTemplate` 包住建档案的部分。
+
+## P4-T06：管理员补发（2026-12-07）
+
+- 本地 Keycloak 的 `admin-cli` 用密码模式拿到的令牌既没有 `sub` 也没有 realm 角色（Keycloak 26 的精简令牌），不能用来调 `/api/admin/**`；联调时用浏览器以 `admin` 登录 web，再从页面 `sessionStorage`（`oidc.user:*`）取令牌。
+- account 新加的消费组 `account` 第一次启动时从 `ledger.events` 最早的消息读起（`auto-offset-reset=earliest`），历史上的开户 `ALLOCATE` 只会命中已是 `FUNDED` 的用户，条件更新不生效，只多写 `consumed_event` 行。
+- 不连 Kafka 的 account 集成测试设 `spring.kafka.listener.auto-startup=false`，直接调用监听器 bean 测完整流程。
+

@@ -47,4 +47,21 @@ public interface UserProfileMapper extends BaseMapper<UserProfile> {
             @Param("status") FundingStatus status,
             @Param("updatedAt") Instant updatedAt,
             @Param("updatedBy") String updatedBy);
+
+    /**
+     * Marks a user who was left without the opening USD as funded, after an allocation reached them (admin top-up,
+     * P4-T06). Only from INSUFFICIENT_PLATFORM_FUNDS: a PENDING user still gets the opening USD on the next visit.
+     * Hand-written update: sets the audit columns itself.
+     *
+     * @return 1 when this call changed it
+     */
+    @Update("""
+            UPDATE user_profile
+            SET funding_status = 'FUNDED', updated_at = #{updatedAt}, updated_by = #{updatedBy}, version = version + 1
+            WHERE user_id = #{userId} AND funding_status = 'INSUFFICIENT_PLATFORM_FUNDS'
+            """)
+    int markFunded(
+            @Param("userId") String userId,
+            @Param("updatedAt") Instant updatedAt,
+            @Param("updatedBy") String updatedBy);
 }
