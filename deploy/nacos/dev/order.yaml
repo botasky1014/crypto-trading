@@ -11,6 +11,14 @@ order:
   risk:
     # Deadline of the RiskService.Check call (propagated to risk).
     deadline: 2s
+  # Submission to Alpaca (P5-T04, design.md 5.3.2).
+  submit:
+    # Pause between polls of submit_outbox (read at startup).
+    poll-interval: 200ms
+    # Messages claimed per poll.
+    batch-size: 20
+    # A claimed message belongs to its instance this long (longer than the 5 s order timeout).
+    lease: 60s
 
 spring:
   grpc:

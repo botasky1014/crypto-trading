@@ -32,6 +32,7 @@ import com.cryptotrading.order.model.enums.OrderType;
 import com.cryptotrading.order.model.enums.TimeInForce;
 import com.cryptotrading.order.service.UserTradingGuard;
 import com.cryptotrading.order.statemachine.OrderStatus;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
@@ -54,7 +55,15 @@ class OrderServiceImplTest {
     final LedgerClient ledger = mock(LedgerClient.class);
     final MarketPrices prices = mock(MarketPrices.class);
     final OrderServiceImpl service = new OrderServiceImpl(
-            records, orders, idempotency, guard, risk, ledger, new FreezeCalculator(new OrderProperties()), prices);
+            records,
+            orders,
+            idempotency,
+            guard,
+            risk,
+            ledger,
+            new FreezeCalculator(new OrderProperties()),
+            prices,
+            new OrderMetrics(new SimpleMeterRegistry()));
 
     @BeforeEach
     void setUp() {

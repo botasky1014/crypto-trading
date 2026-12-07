@@ -1,0 +1,51 @@
+package com.cryptotrading.order.service.impl;
+
+import com.cryptotrading.order.model.entity.Order;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import java.time.Duration;
+import java.util.Objects;
+import org.springframework.stereotype.Component;
+
+/** Trading metrics of design.md 9.3. */
+@Component
+class OrderMetrics {
+
+    private final MeterRegistry registry;
+
+    OrderMetrics(MeterRegistry registry) {
+        this.registry = registry;
+    }
+
+    /** {@code trade_orders_total}: an order was received (created), whatever happens to it next. */
+    void orderPlaced(Order order) {
+        Counter.builder("trade.orders")
+                .description("Orders received")
+                .tag("symbol", Objects.requireNonNull(order.getSymbol()))
+                .tag("side", Objects.requireNonNull(order.getSide()).name())
+                .tag("type", Objects.requireNonNull(order.getType()).name())
+                .tag("source", Objects.requireNonNull(order.getSource()).name())
+                .register(registry)
+                .increment();
+    }
+
+    /** {@code trade_order_rejected_total}: rejected locally (REJECTED_LOCAL) or by Alpaca (REJECTED). */
+    void orderRejected(String reason) {
+        Counter.builder("trade.order.rejected")
+                .description("Rejected orders, by reason code")
+                .tag("reason", reason)
+                .register(registry)
+                .increment();
+    }
+
+    /** {@code order_submit_latency_seconds}: from SUBMITTING until Alpaca accepted the order. */
+    void submitted(Order order, Duration latency) {
+        Timer.builder("order.submit.latency")
+                .description("Time from SUBMITTING to ACCEPTED (the Alpaca call)")
+                .tag("type", Objects.requireNonNull(order.getType()).name())
+                .publishPercentileHistogram()
+                .register(registry)
+                .record(latency);
+    }
+}

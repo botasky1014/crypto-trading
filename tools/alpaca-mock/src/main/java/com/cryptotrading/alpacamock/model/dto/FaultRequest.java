@@ -11,7 +11,8 @@ public record FaultRequest(
         @Nullable Long delayMs,
         @Nullable Double dropRate,
         @Nullable Double duplicateRate,
-        @Nullable Double reorderRate) {
+        @Nullable Double reorderRate,
+        @Nullable Double rejectRate) {
 
     public FaultSettings toSettings() {
         return new FaultSettings(
@@ -19,6 +20,7 @@ public record FaultRequest(
                 delayMs == null ? 0 : delayMs,
                 dropRate == null ? 0 : dropRate,
                 duplicateRate == null ? 0 : duplicateRate,
-                reorderRate == null ? 0 : reorderRate);
+                reorderRate == null ? 0 : reorderRate,
+                rejectRate == null ? 0 : rejectRate);
     }
 }

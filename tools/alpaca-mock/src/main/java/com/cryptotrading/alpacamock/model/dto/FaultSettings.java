@@ -11,9 +11,11 @@ import tools.jackson.databind.annotation.JsonNaming;
  * @param dropRate share of trade updates that are never sent
  * @param duplicateRate share of trade updates that are sent twice
  * @param reorderRate share of trade updates that are held back and sent after the next one
+ * @param rejectRate share of new orders ({@code POST /v2/orders}) rejected with 403 instead of being accepted
  */
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-public record FaultSettings(double rate429, long delayMs, double dropRate, double duplicateRate, double reorderRate) {
+public record FaultSettings(
+        double rate429, long delayMs, double dropRate, double duplicateRate, double reorderRate, double rejectRate) {
 
-    public static final FaultSettings NONE = new FaultSettings(0, 0, 0, 0, 0);
+    public static final FaultSettings NONE = new FaultSettings(0, 0, 0, 0, 0, 0);
 }

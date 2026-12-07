@@ -1,6 +1,6 @@
 // order service (design.md 3.3, 5.3): order intake, the local order state machine, the submit Saga, Alpaca trade
-// updates (Leader) and order queries. P5-T02: skeleton, tables and the state machine; the Saga, Alpaca, risk,
-// ledger and Kafka follow in P5-T03 onwards.
+// updates (Leader) and order queries. P5-T02: skeleton, tables and the state machine; P5-T03: placement (risk,
+// ledger freeze); P5-T04: submission to Alpaca and order.events.
 plugins {
     id 'crypto-trading.spring-service'
 }
@@ -14,6 +14,11 @@ dependencies {
     // service discovery, the client secret from Vault).
     implementation project(':libs:risk-proto')
     implementation project(':libs:ledger-api')
+    // Submitting to Alpaca (P5-T04): the platform key from Vault, the shared rate limiter (Redis), and the
+    // order.events messages through the outbox (Kafka, Avro).
+    implementation project(':libs:alpaca-spring-boot-starter')
+    implementation project(':libs:common-kafka')
+    implementation project(':libs:events-schema')
     implementation 'org.springframework.boot:spring-boot-starter-grpc-client'
     implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
     implementation 'org.springframework.cloud:spring-cloud-starter-loadbalancer'
@@ -38,6 +43,9 @@ dependencies {
     integrationTestImplementation project(':libs:common-mybatis')
     integrationTestImplementation project(':libs:common-web')
     integrationTestImplementation project(':libs:risk-proto')
+    integrationTestImplementation project(':libs:events-schema')
+    integrationTestImplementation project(':libs:alpaca-spring-boot-starter')
+    integrationTestImplementation 'org.awaitility:awaitility'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-redis'
@@ -49,4 +57,34 @@ dependencies {
     integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
     integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     integrationTestImplementation 'org.testcontainers:testcontainers-postgresql'
+}
+
+// Submission tests (P5-T04, OrderSubmitIntegrationTest) run alpaca-mock's executable jar as a separate process, as
+// market-data's failover test does; the jar's path is passed as system property alpaca-mock.jar.
+configurations {
+    alpacaMockJar {
+        canBeConsumed = false
+        canBeResolved = true
+    }
+}
+
+dependencies {
+    alpacaMockJar project(path: ':tools:alpaca-mock', configuration: 'bootJarElements')
+}
+
+tasks.named('integrationTest', Test).configure {
+    def mockJar = configurations.alpacaMockJar
+    inputs.files(mockJar).withPropertyName('alpacaMockJar').withNormalizer(ClasspathNormalizer)
+    jvmArgumentProviders.add(new AlpacaMockJarArgument(mockJar: mockJar))
+}
+
+class AlpacaMockJarArgument implements CommandLineArgumentProvider {
+
+    @Internal
+    FileCollection mockJar
+
+    @Override
+    Iterable<String> asArguments() {
+        ["-Dalpaca-mock.jar=${mockJar.singleFile.absolutePath}".toString()]
+    }
 }

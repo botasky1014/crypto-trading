@@ -21,5 +21,8 @@ public final class Topics {
     /** {@code BalanceChanged}, key = userId (design.md 6.2), published through the outbox (P4-T03). */
     public static final String LEDGER_EVENTS = "ledger.events";
 
+    /** {@code OrderEvent}, key = userId (design.md 6.2), published through the outbox (P5-T04). */
+    public static final String ORDER_EVENTS = "order.events";
+
     private Topics() {}
 }

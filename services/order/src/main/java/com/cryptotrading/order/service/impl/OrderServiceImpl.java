@@ -56,6 +56,7 @@ class OrderServiceImpl implements OrderService {
     private final LedgerClient ledger;
     private final FreezeCalculator freezeCalculator;
     private final MarketPrices prices;
+    private final OrderMetrics metrics;
 
     OrderServiceImpl(
             OrderRecords records,
@@ -65,7 +66,8 @@ class OrderServiceImpl implements OrderService {
             RiskClient risk,
             LedgerClient ledger,
             FreezeCalculator freezeCalculator,
-            MarketPrices prices) {
+            MarketPrices prices,
+            OrderMetrics metrics) {
         this.records = records;
         this.orders = orders;
         this.idempotency = idempotency;
@@ -74,6 +76,7 @@ class OrderServiceImpl implements OrderService {
         this.ledger = ledger;
         this.freezeCalculator = freezeCalculator;
         this.prices = prices;
+        this.metrics = metrics;
     }
 
     @Override
@@ -88,6 +91,7 @@ class OrderServiceImpl implements OrderService {
             // A concurrent request with the same key was first.
             return current(Objects.requireNonNull(idempotency.findOrderId(userId, idempotencyKey)));
         }
+        metrics.orderPlaced(order);
         process(order);
         return OrderConverter.toResponse(order);
     }
@@ -151,7 +155,9 @@ class OrderServiceImpl implements OrderService {
     }
 
     private void reject(Order order, String reason) {
-        if (!records.rejectLocally(order, reason)) {
+        if (records.rejectLocally(order, reason)) {
+            metrics.orderRejected(reason);
+        } else {
             log.warn("Order {} was no longer NEW when rejecting it with {}", order.getId(), reason);
         }
     }

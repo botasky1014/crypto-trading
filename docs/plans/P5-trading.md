@@ -127,9 +127,19 @@ grpcurl -plaintext -d '{"user_id":"1","symbol":"BTC/USD","side":"BUY","type":"LI
 **验证：** 连 mock：订单变为 `ACCEPTED`；Kafka UI 中看到 `OrderAccepted`；mock 设为 100% 拒单时订单变为 `REJECTED`。
 
 **Checklist：**
-- [ ] 令牌不足时延迟而不丢失
-- [ ] 三种结果状态正确
-- [ ] 事件经 Outbox 发送
+- [x] 令牌不足时延迟而不丢失
+- [x] 三种结果状态正确
+- [x] 事件经 Outbox 发送
+
+**完成说明（2026-12-07）：**
+- 用户决定（2026-12-07）：`order.events` 只有一个 Avro 记录 `OrderEvent`（`libs/events-schema/src/main/avro/order/OrderEvent.avsc`），用 `eventType` 区分五种事件，沿用"一个 Topic 一个 Schema"；alpaca-mock 增加故障 `reject_rate`。design.md 5.3.2、6.2、9.3 已同步。
+- 提交（design.md 5.3.2）：`job/SubmitDispatchJob`（每个实例，`order.submit.poll-interval` 默认 200 ms）→ `SubmitServiceImpl`（流程）→ `SubmitRecords`（每个状态变化与事件、消息状态同一事务）。`submit_outbox` 用 `FOR UPDATE SKIP LOCKED` 认领并顺延 60 秒租约（`SubmitOutboxMapper.claimDue`），所以多实例可以同时投递，不需要 Leader 或 ShedLock。令牌不足时按 `retryAfter` 推迟、不丢弃；认领到仍是 `SUBMITTING` 的订单（上次处理时实例死掉）置 `UNKNOWN`，不会再发一次 POST。Alpaca 拒单 `reject_reason = ALPACA_<状态码>`。超时、5xx、重试后仍 429、熔断打开都置 `UNKNOWN`（429 和熔断其实没有发出，也一样交给 P5-T07 查询，404 后用同一 ID 重提）。`order.submit.enabled`（默认 true）只给只测下单的测试关闭提交。
+- order 接入 Alpaca starter（profile `mock` / `paper`，默认 mock，Vault `secret/crypto-trading/alpaca`）、common-kafka（Outbox 投递）、`@EnableScheduling`；Nacos `order.yaml` 增加 `order.submit.*`；`scripts/schema-register.sh` 增加 `order.events`。
+- 指标：`trade_orders_total`（订单创建时）、`trade_order_rejected_total{reason}`（本地拒绝和 Alpaca 拒单）、`order_submit_latency_seconds{type}`（被受理的下单调用耗时，直方图）。
+- alpaca-mock：`reject_rate`（`POST /v2/orders` 按比例返回 403、不创建订单）；有 `delay_ms` 时先读完请求体再等待，所以客户端在等待中超时后 mock 仍然收下订单（P5-T07 场景 1 需要；原来客户端等 `100 Continue` 时请求体永远不会到达，订单丢失）。
+- 测试：单元 `SubmitServiceImplTest`（12 个：受理、无令牌推迟与最短等待、重置订单只扣全局桶、拒单、超时 / 429 / 熔断都变 UNKNOWN 且只 POST 一次、重新认领到 SUBMITTING、非冻结订单不提交、调用期间被改成 UNKNOWN 后仍受理、市价按数量 / 金额、一条失败不影响同批）；集成 `OrderSubmitIntegrationTest`（6 个，alpaca-mock 作为独立进程：受理并发出 `OrderAccepted`、`reject_rate` 拒单并发出 `OrderRejected`、超时后 `UNKNOWN` 且 mock 中只有一笔、用户桶 2 个令牌时第三笔等待后提交且其他用户不受影响、`SUBMITTING` 被认领变 `UNKNOWN`、非冻结订单只结束消息）；`OrderMapperTest` 增加认领 / 租约 / 推迟；mock 的端到端测试增加 `reject_rate`；`events-schema` 的 `SchemaFilesTest` 覆盖 `OrderEvent.avsc`。
+- 联调（alpaca-mock，Kafka + Apicurio，gateway → order）：order 启动后，P5-T03 留在 `FUNDS_FROZEN` 的两笔订单和新下的限价买都变为 `ACCEPTED`，mock 中各有一笔（`client_order_id` 一致）；Kafka UI 中 `order.events` 有 3 条 `OrderAccepted`（key 为用户 ID，同一分区）。mock 设 `reject_rate: 1.0` 后下单：订单 `REJECTED`、`reject_reason = ALPACA_403`，Kafka 中出现 `OrderRejected`。三个指标都能在 `/actuator/prometheus` 中看到。
+- 注意：被 Alpaca 拒绝的订单的冻结要等 P5-T05 的 ledger 消费 `OrderRejected` 才释放（联调中订单 7 的 USD 冻结还在）。
 
 ---
 

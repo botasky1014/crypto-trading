@@ -1,0 +1,227 @@
+{
+  "type": "record",
+  "name": "OrderEvent",
+  "namespace": "com.cryptotrading.events.order",
+  "doc": "A change of an order that Alpaca reported or decided (topic order.events, key = userId). eventType tells the kind; local rejections (REJECTED_LOCAL) and UNKNOWN produce no event.",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": {
+        "type": "string",
+        "logicalType": "uuid"
+      },
+      "doc": "Unique id of this event (UUID); consumers deduplicate on it."
+    },
+    {
+      "name": "eventType",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Event type: OrderAccepted, OrderRejected, OrderFilled (partial or full fill), OrderCanceled or OrderExpired."
+    },
+    {
+      "name": "occurredAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-micros"
+      },
+      "doc": "When the producer created the event (UTC)."
+    },
+    {
+      "name": "producer",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Application that produced the event, e.g. order."
+    },
+    {
+      "name": "orderId",
+      "type": "long",
+      "doc": "Platform order id (orders.id)."
+    },
+    {
+      "name": "clientOrderId",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Id sent to Alpaca: \"ct-\" + orderId."
+    },
+    {
+      "name": "userId",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Order owner (Keycloak sub)."
+    },
+    {
+      "name": "symbol",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Pair in Alpaca format, e.g. BTC/USD."
+    },
+    {
+      "name": "side",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "BUY or SELL."
+    },
+    {
+      "name": "type",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "MARKET or LIMIT."
+    },
+    {
+      "name": "tif",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "GTC or IOC."
+    },
+    {
+      "name": "source",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Who placed the order: MANUAL, STRATEGY or RESET."
+    },
+    {
+      "name": "status",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Order status after the event: ACCEPTED, REJECTED, PARTIALLY_FILLED, FILLED, CANCELED, EXPIRED."
+    },
+    {
+      "name": "qty",
+      "type": [
+        "null",
+        {
+          "type": "bytes",
+          "logicalType": "decimal",
+          "precision": 38,
+          "scale": 18
+        }
+      ],
+      "doc": "Ordered quantity of the base asset; null for a market buy by notional.",
+      "default": null
+    },
+    {
+      "name": "notional",
+      "type": [
+        "null",
+        {
+          "type": "bytes",
+          "logicalType": "decimal",
+          "precision": 38,
+          "scale": 18
+        }
+      ],
+      "doc": "Ordered USD amount of a market buy by notional; null otherwise.",
+      "default": null
+    },
+    {
+      "name": "limitPrice",
+      "type": [
+        "null",
+        {
+          "type": "bytes",
+          "logicalType": "decimal",
+          "precision": 38,
+          "scale": 18
+        }
+      ],
+      "doc": "Limit price; null for market orders.",
+      "default": null
+    },
+    {
+      "name": "alpacaOrderId",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "avro.java.string": "String"
+        }
+      ],
+      "doc": "Alpaca's order id; null when Alpaca has not accepted the order.",
+      "default": null
+    },
+    {
+      "name": "filledQty",
+      "type": {
+        "type": "bytes",
+        "logicalType": "decimal",
+        "precision": 38,
+        "scale": 18
+      },
+      "doc": "Cumulative filled quantity after the event."
+    },
+    {
+      "name": "avgFillPrice",
+      "type": [
+        "null",
+        {
+          "type": "bytes",
+          "logicalType": "decimal",
+          "precision": 38,
+          "scale": 18
+        }
+      ],
+      "doc": "Average fill price after the event; null before the first fill.",
+      "default": null
+    },
+    {
+      "name": "fillQty",
+      "type": [
+        "null",
+        {
+          "type": "bytes",
+          "logicalType": "decimal",
+          "precision": 38,
+          "scale": 18
+        }
+      ],
+      "doc": "OrderFilled: quantity of this fill; null for other events.",
+      "default": null
+    },
+    {
+      "name": "fillPrice",
+      "type": [
+        "null",
+        {
+          "type": "bytes",
+          "logicalType": "decimal",
+          "precision": 38,
+          "scale": 18
+        }
+      ],
+      "doc": "OrderFilled: price of this fill; null for other events.",
+      "default": null
+    },
+    {
+      "name": "rejectReason",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "avro.java.string": "String"
+        }
+      ],
+      "doc": "OrderRejected: reason code, e.g. ALPACA_403; null for other events.",
+      "default": null
+    }
+  ]
+}

@@ -53,6 +53,9 @@ class OrderMapperTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    @Autowired
+    SubmitOutboxMapper submitOutbox;
+
     Order insert(OrderStatus status) {
         Order order = new Order();
         long id = mapper.nextId();
@@ -248,5 +251,35 @@ class OrderMapperTest {
                         "consumed_event",
                         "shedlock",
                         "flyway_schema_history");
+    }
+
+    @Test
+    void submitMessagesAreClaimedOncePerLeaseAndPostponedOrDoneOnRequest() {
+        // One transaction: now() is the same for every statement, so "due" means next_attempt_at <= that time.
+        long first = Objects.requireNonNull(insert(OrderStatus.FUNDS_FROZEN).getId());
+        long second = Objects.requireNonNull(insert(OrderStatus.FUNDS_FROZEN).getId());
+        long third = Objects.requireNonNull(insert(OrderStatus.FUNDS_FROZEN).getId());
+        for (long id : List.of(first, second, third)) {
+            submitOutbox.insert(id);
+        }
+
+        assertThat(submitOutbox.claimDue(2, 60_000)).containsExactlyInAnyOrder(first, second);
+        // Claimed ones belong to the claimer until the lease ends.
+        assertThat(submitOutbox.claimDue(10, 60_000)).containsExactly(third);
+        assertThat(submitOutbox.claimDue(10, 60_000)).isEmpty();
+
+        // Postponed by 0 ms: due again; done: never again.
+        submitOutbox.postpone(first, 0, "no Alpaca token (USER)");
+        submitOutbox.markSent(second, null);
+        submitOutbox.postpone(second, 0, "too late");
+        assertThat(submitOutbox.claimDue(10, 60_000)).containsExactly(first);
+        assertThat(jdbc.queryForObject("SELECT last_error FROM submit_outbox WHERE order_id = ?", String.class, first))
+                .isEqualTo("no Alpaca token (USER)");
+        assertThat(jdbc.queryForObject("SELECT status FROM submit_outbox WHERE order_id = ?", String.class, second))
+                .isEqualTo("SENT");
+
+        submitOutbox.countAttempt(first);
+        assertThat(jdbc.queryForObject("SELECT attempts FROM submit_outbox WHERE order_id = ?", Integer.class, first))
+                .isEqualTo(1);
     }
 }

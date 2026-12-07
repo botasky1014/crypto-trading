@@ -197,6 +197,26 @@ class AlpacaMockEndToEndTest {
     }
 
     @Test
+    void rejectFaultRefusesNewOrdersWithoutCreatingThem() {
+        clients.post("/admin/faults", "{\"reject_rate\":1.0}");
+
+        assertThatThrownBy(() -> clients.trading.placeOrder(PlaceOrderRequest.limit(
+                        BTC,
+                        OrderSide.BUY,
+                        new BigDecimal("0.1"),
+                        new BigDecimal("96990"),
+                        TimeInForce.GTC,
+                        "e2e-rej")))
+                .isInstanceOfSatisfying(
+                        AlpacaRejectedException.class,
+                        e -> assertThat(e.httpStatus()).isEqualTo(403));
+        assertThatThrownBy(() -> clients.trading.getOrderByClientOrderId("e2e-rej"))
+                .isInstanceOf(AlpacaNotFoundException.class);
+        // Other calls are not affected.
+        assertThat(clients.trading.getAccount().cash()).isEqualByComparingTo("100000");
+    }
+
+    @Test
     void delayFaultSlowsDownEveryRequest() {
         clients.post("/admin/faults", "{\"delay_ms\":400}");
         long start = System.nanoTime();

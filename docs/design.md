@@ -352,6 +352,12 @@ sequenceDiagram
   - **POST 一律返回 202 和订单当前状态**（`orderId`、`clientOrderId`、`status`、`rejectReason` 等，金额按存储精度 18 位小数）：进入提交队列的是 `FUNDS_FROZEN`；被拒绝的是 `REJECTED_LOCAL`，`rejectReason` 为风控规则编码（如 `R04`）、ledger 的错误码（如 `INSUFFICIENT_BALANCE`）或 order 自己的原因（`R08`、`TRADING_BLOCKED`、`RISK_UNAVAILABLE`、`NO_REFERENCE_PRICE`、`LEDGER_UNAVAILABLE`）。重复的 Key 返回首次请求的订单的当前状态。
   - risk 不可用（超时、连接失败）时拒单（`RISK_UNAVAILABLE`），不放行。
   - ledger 冻结结果未知（超时、5xx）时先调用释放（幂等，404 视为没有冻结）：释放成功则 `REJECTED_LOCAL`（`LEDGER_UNAVAILABLE`）；释放也失败则订单留在 `NEW`，由 P5-T07 的恢复任务释放并拒绝。冻结成功但本地置 `FUNDS_FROZEN` 失败时同样释放冻结。
+- **提交（P5-T04）：** `submit_outbox` 由每个实例的提交任务轮询（默认每 200 ms，`order.submit.*`）：`FOR UPDATE SKIP LOCKED` 认领到期消息并顺延 60 秒作为租约（同一时间只有一个实例处理一条消息，实例死掉后租约到期再被认领）。处理一条消息：
+  1. 订单不是 `FUNDS_FROZEN`：若是 `SUBMITTING`（上次处理到一半实例死掉），置 `UNKNOWN`、不再发 POST；其他状态直接结束消息。
+  2. 申请令牌：用户订单 `tryAcquireUserOrder(userId)`（先用户桶后全局桶），重置订单 `tryAcquire(ORDER)`；没有令牌时按 `retryAfter`（至少 100 ms）推迟这条消息，订单状态不变，`last_error` 记录被哪个桶拒绝。
+  3. 置 `SUBMITTING`（尝试次数加 1），用订单的 `client_order_id` 调用 `POST /v2/orders`。
+  4. 返回订单 → `ACCEPTED`（记 `alpaca_order_id`）+ `OrderAccepted`；4xx → `REJECTED`（`reject_reason = ALPACA_<HTTP 状态码>`，Alpaca 的说明写进消息的 `last_error`）+ `OrderRejected`；超时、5xx、重试后仍 429、熔断打开 → `UNKNOWN`，不发事件、不再提交，交给 5.3.4 的补偿任务。状态变化、事件（Outbox）和消息结束在同一个事务里。
+  - 调用期间订单被别处改成 `UNKNOWN` 后才收到 Alpaca 的受理，按 `UNKNOWN → ACCEPTED` 继续推进。
 
 #### 5.3.3 幂等
 
@@ -753,6 +759,14 @@ sequenceDiagram
 | --- | --- | --- |
 | `BalanceChanged` | `ledger.events`（key = userId） | `userId`（PLATFORM 为 `"0"`）、`asset`、`available` / `frozen`（过账后的余额）、`availableDelta` / `frozenDelta`（本次变化，可为负）、`balanceVersion`（余额行的版本，每次变化加 1）、`txId`（同一笔过账的事件相同）、`entryType`（分录类型名）、`refType` / `refId`（可空） |
 
+订单事件（P5-T04，用户决定 2026-12-07：一个 Topic 一个 Schema，用 `eventType` 区分）：
+
+| 事件 | Topic | 字段 |
+| --- | --- | --- |
+| `OrderEvent` | `order.events`（key = userId） | `eventType`：`OrderAccepted` / `OrderRejected` / `OrderFilled`（部分或全部成交）/ `OrderCanceled` / `OrderExpired`；`orderId`、`clientOrderId`、`userId`、`symbol`、`side`、`type`、`tif`、`source`、`status`（事件后的订单状态）、`qty` / `notional` / `limitPrice`（可空）、`alpacaOrderId`（可空）、`filledQty`（事件后的累计成交量）、`avgFillPrice`（可空）、`fillQty` / `fillPrice`（只有 `OrderFilled` 有，本次成交）、`rejectReason`（只有 `OrderRejected` 有） |
+
+- 只有 Alpaca 报告或决定的变化发事件：`REJECTED_LOCAL`（冻结已在本地释放或从未发生）和 `UNKNOWN` 不发。事件经 Outbox 写入，与状态变化同一事务。
+
 ### 6.3 Redis Key
 
 | Key | 类型 | 用途 | TTL |
@@ -950,11 +964,11 @@ flowchart LR
 | --- | --- | --- | --- |
 | `http_server_requests_seconds` | Histogram | application, uri, method, status | 请求量与延迟 |
 | `grpc_server_processing_duration_seconds` | Histogram | method, status | gRPC 请求量与延迟（Spring Boot 4.1 的 gRPC 观测实际导出 `grpc_server_seconds`，标签 `rpc_service`、`rpc_method`、`grpc_status_code`，P5-T01） |
-| `trade_orders_total` | Counter | symbol, side, type, source | 下单数 |
+| `trade_orders_total` | Counter | symbol, side, type, source | 下单数（订单创建时计数，之后被拒的也算） |
 | `trade_fills_total` | Counter | symbol, side | 成交笔数 |
 | `trade_volume_usd_total` | Counter | symbol, side | 成交额（折算 USD） |
-| `trade_order_rejected_total` | Counter | reason | 拒单数 |
-| `order_submit_latency_seconds` | Histogram | type | SUBMITTING → ACCEPTED |
+| `trade_order_rejected_total` | Counter | reason | 拒单数（本地拒绝的 `rejectReason` 与 Alpaca 拒单 `ALPACA_<状态码>`） |
+| `order_submit_latency_seconds` | Histogram | type | SUBMITTING → ACCEPTED（下单调用耗时，只统计被受理的） |
 | `order_unknown_current` | Gauge | — | 当前 UNKNOWN 订单数 |
 | `alpaca_ratelimit_rejected_total` | Counter | bucket, priority | 令牌桶拒绝次数 |
 | `alpaca_http_requests_seconds` | Histogram | endpoint, status | Alpaca 调用耗时 |

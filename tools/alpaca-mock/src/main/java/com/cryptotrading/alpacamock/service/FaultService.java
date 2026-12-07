@@ -12,6 +12,9 @@ public interface FaultService {
 
     void clear();
 
+    /** Draws whether this new order is rejected ({@code reject_rate}). */
+    boolean nextOrderRejected();
+
     /** Draws whether this REST request gets a 429. */
     boolean nextRequestRateLimited();
 

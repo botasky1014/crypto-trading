@@ -79,10 +79,11 @@ REST 部分没有用 WireMock（P2-T07 评估，用户选定 Spring MVC）：Wir
 | 字段 | 作用 |
 | --- | --- |
 | `rate429` | REST 请求（`/v2`、`/v1beta3`）按比例返回 429 |
-| `delay_ms` | 每个 REST 请求先等待这么多毫秒 |
+| `delay_ms` | 每个 REST 请求先等待这么多毫秒（先读完请求体再等待：客户端在等待中超时，下单请求照样执行，用来制造"超时但已受理"，P5-T04） |
 | `drop_rate` | 成交回报按比例丢弃（订单状态照常变化，只是不推送） |
 | `duplicate_rate` | 成交回报按比例重复发送一次 |
 | `reorder_rate` | 成交回报按比例扣住，等下一条发出后再发（下一条迟迟不来时，最多扣 `mock.streams.reorder-max-hold`，默认 1 秒） |
+| `reject_rate` | 新订单（`POST /v2/orders`）按比例直接拒绝：403、`code` 40310000，不创建订单（P5-T04，模拟 Alpaca 拒单） |
 
 ```bash
 curl -X POST localhost:8099/admin/faults -d '{"rate429":1.0}'   # 之后 REST 请求全部 429

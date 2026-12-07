@@ -1,0 +1,169 @@
+package com.cryptotrading.order.service.impl;
+
+import com.cryptotrading.alpaca.client.AlpacaTradingApi;
+import com.cryptotrading.alpaca.error.AlpacaException;
+import com.cryptotrading.alpaca.error.AlpacaRejectedException;
+import com.cryptotrading.alpaca.model.Symbol;
+import com.cryptotrading.alpaca.model.trading.PlaceOrderRequest;
+import com.cryptotrading.alpaca.ratelimit.AlpacaRateLimiter;
+import com.cryptotrading.alpaca.ratelimit.RateLimitDecision;
+import com.cryptotrading.alpaca.ratelimit.RateLimitPriority;
+import com.cryptotrading.order.config.OrderProperties;
+import com.cryptotrading.order.mapper.OrderMapper;
+import com.cryptotrading.order.model.entity.Order;
+import com.cryptotrading.order.model.enums.OrderSide;
+import com.cryptotrading.order.model.enums.OrderSource;
+import com.cryptotrading.order.model.enums.OrderType;
+import com.cryptotrading.order.model.enums.TimeInForce;
+import com.cryptotrading.order.service.SubmitService;
+import com.cryptotrading.order.statemachine.OrderStatus;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.List;
+import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+/**
+ * The submit half of the order Saga (design.md 5.3.2): token (user bucket, then global bucket, design.md 5.6), then
+ * SUBMITTING, then {@code POST /v2/orders} with the order's client_order_id. Accepted → ACCEPTED, refused (4xx) →
+ * REJECTED, anything else → UNKNOWN, which only the recovery job resolves (never a second POST from here, design.md
+ * 5.3.4). Without a token the message waits and is not dropped.
+ */
+@Service
+class SubmitServiceImpl implements SubmitService {
+
+    private static final Logger log = LoggerFactory.getLogger(SubmitServiceImpl.class);
+
+    private final SubmitRecords records;
+    private final OrderMapper orders;
+    private final AlpacaTradingApi alpaca;
+    private final AlpacaRateLimiter rateLimiter;
+    private final OrderProperties properties;
+    private final OrderMetrics metrics;
+
+    SubmitServiceImpl(
+            SubmitRecords records,
+            OrderMapper orders,
+            AlpacaTradingApi alpaca,
+            AlpacaRateLimiter rateLimiter,
+            OrderProperties properties,
+            OrderMetrics metrics) {
+        this.records = records;
+        this.orders = orders;
+        this.alpaca = alpaca;
+        this.rateLimiter = rateLimiter;
+        this.properties = properties;
+        this.metrics = metrics;
+    }
+
+    @Override
+    public int dispatchDue() {
+        OrderProperties.Submit settings = properties.getSubmit();
+        List<Long> due =
+                records.claimDue(settings.getBatchSize(), settings.getLease().toMillis());
+        for (long orderId : due) {
+            try {
+                submit(orderId);
+            } catch (RuntimeException e) {
+                // Stays claimed until the lease ends, then it is tried again.
+                log.error("Submitting order {} failed", orderId, e);
+            }
+        }
+        return due.size();
+    }
+
+    private void submit(long orderId) {
+        Order order = orders.selectById(orderId);
+        if (order == null) {
+            records.finish(orderId, "order not found");
+            return;
+        }
+        OrderStatus status = Objects.requireNonNull(order.getStatus());
+        if (status == OrderStatus.SUBMITTING) {
+            // An earlier attempt went SUBMITTING and its instance died (or lost the lease) before the outcome was
+            // written: Alpaca may have the order, so the recovery job decides, not a second POST.
+            records.uncertain(order, "SUBMITTING when the message was claimed again");
+            return;
+        }
+        if (status != OrderStatus.FUNDS_FROZEN) {
+            records.finish(orderId, "order is " + status);
+            return;
+        }
+        RateLimitDecision token = order.getSource() == OrderSource.RESET
+                ? rateLimiter.tryAcquire(RateLimitPriority.ORDER)
+                : rateLimiter.tryAcquireUserOrder(Objects.requireNonNull(order.getUserId()));
+        if (!token.allowed()) {
+            Duration wait = token.retryAfter().compareTo(properties.getSubmit().getMinRetryDelay()) < 0
+                    ? properties.getSubmit().getMinRetryDelay()
+                    : token.retryAfter();
+            records.postpone(orderId, wait.toMillis(), "no Alpaca token (" + token.rejectedBy() + ")");
+            return;
+        }
+        if (!records.markSubmitting(order)) {
+            log.info("Order {} changed before it was submitted, skipping", orderId);
+            return;
+        }
+        PlaceOrderRequest request = request(order);
+        long started = System.nanoTime();
+        com.cryptotrading.alpaca.model.trading.Order placed;
+        try {
+            placed = alpaca.placeOrder(request);
+        } catch (AlpacaRejectedException e) {
+            String reason = "ALPACA_" + e.httpStatus();
+            log.warn("Alpaca rejected order {}: {} {}", orderId, e.httpStatus(), e.alpacaMessage());
+            if (records.reject(order, reason, e.alpacaMessage())) {
+                metrics.orderRejected(reason);
+            }
+            return;
+        } catch (AlpacaException e) {
+            log.warn("Outcome of order {} unknown: {}", orderId, e.toString());
+            records.uncertain(order, e.getClass().getSimpleName() + ": " + e.getMessage());
+            return;
+        }
+        Duration latency = Duration.ofNanos(System.nanoTime() - started);
+        String alpacaOrderId = placed.id().toString();
+        if (records.accept(order, alpacaOrderId)) {
+            metrics.submitted(order, latency);
+            return;
+        }
+        // Changed while the call ran, e.g. taken for UNKNOWN by another instance: accept it from there.
+        Order current = orders.selectById(orderId);
+        if (current != null && current.getStatus() == OrderStatus.UNKNOWN && records.accept(current, alpacaOrderId)) {
+            metrics.submitted(current, latency);
+        }
+    }
+
+    static PlaceOrderRequest request(Order order) {
+        Symbol symbol = Symbol.parse(Objects.requireNonNull(order.getSymbol()));
+        com.cryptotrading.alpaca.model.trading.OrderSide side = order.getSide() == OrderSide.BUY
+                ? com.cryptotrading.alpaca.model.trading.OrderSide.BUY
+                : com.cryptotrading.alpaca.model.trading.OrderSide.SELL;
+        com.cryptotrading.alpaca.model.trading.TimeInForce tif = order.getTif() == TimeInForce.IOC
+                ? com.cryptotrading.alpaca.model.trading.TimeInForce.IOC
+                : com.cryptotrading.alpaca.model.trading.TimeInForce.GTC;
+        String clientOrderId = Objects.requireNonNull(order.getClientOrderId());
+        BigDecimal qty = order.getQty();
+        if (order.getType() == OrderType.LIMIT) {
+            return PlaceOrderRequest.limit(
+                    symbol,
+                    side,
+                    plain(Objects.requireNonNull(qty)),
+                    plain(Objects.requireNonNull(order.getLimitPrice())),
+                    tif,
+                    clientOrderId);
+        }
+        if (qty != null) {
+            return PlaceOrderRequest.marketQty(symbol, side, plain(qty), tif, clientOrderId);
+        }
+        return PlaceOrderRequest.marketNotional(
+                symbol, side, plain(Objects.requireNonNull(order.getNotional())), tif, clientOrderId);
+    }
+
+    /** Stored amounts have scale 18; Alpaca gets them without trailing zeros. */
+    private static BigDecimal plain(BigDecimal value) {
+        BigDecimal stripped = value.stripTrailingZeros();
+        return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
+    }
+}

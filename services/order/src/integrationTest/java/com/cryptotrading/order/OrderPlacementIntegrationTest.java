@@ -58,7 +58,21 @@ import org.testcontainers.utility.DockerImageName;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
-@TestPropertySource(locations = "classpath:no-nacos.properties", properties = "spring.flyway.create-schemas=true")
+@TestPropertySource(
+        locations = "classpath:no-nacos.properties",
+        properties = {
+            "spring.flyway.create-schemas=true",
+            // Placement only: orders stay FUNDS_FROZEN (submission is OrderSubmitIntegrationTest), nothing may
+            // reach Alpaca or Kafka.
+            "order.submit.enabled=false",
+            "alpaca.key-id=test-key",
+            "alpaca.secret-key=test-secret",
+            "alpaca.trading-url=http://localhost:1",
+            "alpaca.data-url=http://localhost:1",
+            "crypto-trading.outbox.enabled=false",
+            "spring.kafka.bootstrap-servers=localhost:1",
+            "apicurio.registry.url=http://localhost:1/apis/registry/v3"
+        })
 class OrderPlacementIntegrationTest {
 
     static final int CONCURRENT_REQUESTS = 16;

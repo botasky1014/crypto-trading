@@ -27,6 +27,7 @@ public class FaultServiceImpl implements FaultService {
         checkRate("drop_rate", requested.dropRate());
         checkRate("duplicate_rate", requested.duplicateRate());
         checkRate("reorder_rate", requested.reorderRate());
+        checkRate("reject_rate", requested.rejectRate());
         if (requested.delayMs() < 0 || requested.delayMs() > 60_000) {
             throw MockApiException.badRequest("delay_ms must be between 0 and 60000");
         }
@@ -43,6 +44,12 @@ public class FaultServiceImpl implements FaultService {
     @Override
     public boolean nextRequestRateLimited() {
         double rate = settings.rate429();
+        return rate > 0 && draw() < rate;
+    }
+
+    @Override
+    public boolean nextOrderRejected() {
+        double rate = settings.rejectRate();
         return rate > 0 && draw() < rate;
     }
 

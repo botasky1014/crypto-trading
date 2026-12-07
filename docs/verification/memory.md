@@ -232,3 +232,13 @@ hello 的 JVM：堆已用 81 MiB、已提交 249 MiB（SerialGC 的初始堆按�
 | order（宿主机进程，下单链路） | RSS 313 MiB | 每个服务约 0.4 GB | 约 −22% |
 
 - 比骨架（175 MiB）多约 140 MiB，主要是 gRPC（Netty）、OAuth2 客户端、Redis 和 Vault 客户端。P5-T04 接入 Alpaca starter 和 Kafka 后复测。
+
+## P5-T04：order 提交 Alpaca（2026-12-07）
+
+同 P5-T03 的环境，order 另外接入 Alpaca starter（限流、Resilience4j）、common-kafka（Outbox 投递）和定时任务后，经 gateway 下单、提交到 alpaca-mock 并发出 4 条事件后读取。
+
+| 组件 | 读数 | design.md 10.1 估算 | 差异 |
+| --- | --- | --- | --- |
+| order（宿主机进程，下单 + 提交） | RSS 170 MiB | 每个服务约 0.4 GB | 约 −58% |
+
+- 比 P5-T03 的读数（313 MiB）低：那次是刚启动、连续下了 6 笔单后立即读取，这次是启动约 1 分钟、处理完请求后读取（堆回收后 RSS 下降）。RSS 波动较大，P5 结束时在稳定负载下再测一次。

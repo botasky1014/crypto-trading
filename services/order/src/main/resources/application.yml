@@ -7,16 +7,23 @@ spring:
   threads:
     virtual:
       enabled: true
+  # Which Alpaca the service talks to: `mock` (default, alpaca-mock of `scripts/dev.sh up mock`) or
+  # `paper` (the real paper account; only when a task says so, and only one environment at a time).
+  # Start with ALPACA_TARGET=paper to switch (application-<target>.yml).
+  profiles:
+    active: ${ALPACA_TARGET:mock}
   config:
     # Required imports: startup fails if Nacos, a config or the Vault secret is missing.
     # common.yaml: middleware addresses; order.yaml: business settings (design.md 5.10).
     # The Vault secret is the client secret of Keycloak client svc-order (field
     # crypto-trading.internal-client.client-secret, scripts/vault-init.sh), for calls to ledger's internal API.
-    # The Alpaca key is added with the submit dispatcher (P5-T04).
+    # The Alpaca key (P5-T04): no "?prefix=" (broken in Spring Cloud Vault 5.0.4), the starter maps the fields
+    # key-id / secret-key to alpaca.key-id / alpaca.secret-key.
     import:
       - nacos:common.yaml
       - nacos:order.yaml
       - vault://secret/crypto-trading/keycloak/svc-order
+      - vault://secret/crypto-trading/alpaca
   cloud:
     nacos:
       # Namespace `dev`, account svc-dev (read config, register); see services/account.
@@ -32,7 +39,7 @@ spring:
         username: ${NACOS_USERNAME:svc-dev}
         password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
     vault:
-      # AppRole `order` (scripts/vault-init.sh): read-only access to its Keycloak client secret.
+      # AppRole `order` (scripts/vault-init.sh): read-only access to its Keycloak client secret and the Alpaca key.
       uri: ${VAULT_ADDR:http://127.0.0.1:8200}
       authentication: APPROLE
       app-role:
@@ -42,7 +49,7 @@ spring:
   data:
     redis:
       # Host and port come from common.yaml; the password is a secret (.env.local). Read for the best ask of a
-      # market buy by quantity (design.md 5.4.3).
+      # market buy by quantity (design.md 5.4.3); the Alpaca rate limiter's buckets (design.md 5.6).
       password: ${REDIS_PASSWORD:}
   # Own schema and login role `order` (design.md 6.1; created by deploy/compose/postgres/init). "order" is a
   # reserved word: the JDBC driver and Flyway quote the schema name themselves.

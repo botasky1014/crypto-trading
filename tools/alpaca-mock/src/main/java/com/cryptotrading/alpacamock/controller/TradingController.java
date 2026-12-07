@@ -7,6 +7,7 @@ import com.cryptotrading.alpacamock.model.dto.OrderDto;
 import com.cryptotrading.alpacamock.model.dto.PlaceOrderBody;
 import com.cryptotrading.alpacamock.model.dto.PositionDto;
 import com.cryptotrading.alpacamock.service.ExchangeService;
+import com.cryptotrading.alpacamock.service.FaultService;
 import com.cryptotrading.alpacamock.service.MockApiException;
 import java.time.Instant;
 import java.util.Arrays;
@@ -31,9 +32,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class TradingController {
 
     private final ExchangeService exchange;
+    private final FaultService faults;
 
-    public TradingController(ExchangeService exchange) {
+    public TradingController(ExchangeService exchange, FaultService faults) {
         this.exchange = exchange;
+        this.faults = faults;
     }
 
     @GetMapping("/account")
@@ -59,6 +62,10 @@ public class TradingController {
 
     @PostMapping("/orders")
     public OrderDto placeOrder(@RequestBody PlaceOrderBody body) {
+        if (faults.nextOrderRejected()) {
+            // Injected fault reject_rate: refused like Alpaca refuses an order, nothing is created.
+            throw MockApiException.forbidden("insufficient balance (injected fault reject_rate)");
+        }
         return exchange.placeOrder(body);
     }
 

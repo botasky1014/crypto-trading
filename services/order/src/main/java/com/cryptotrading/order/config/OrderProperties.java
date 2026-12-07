@@ -18,6 +18,8 @@ public class OrderProperties {
 
     private final Risk risk = new Risk();
 
+    private final Submit submit = new Submit();
+
     /** Freeze amounts (design.md 5.4.3). */
     @Getter
     @Setter
@@ -37,5 +39,29 @@ public class OrderProperties {
 
         /** Deadline of RiskService.Check; risk stops working on the call when it passes. */
         private Duration deadline = Duration.ofSeconds(2);
+    }
+
+    /** The submit dispatcher (P5-T04): FUNDS_FROZEN orders to Alpaca. */
+    @Getter
+    @Setter
+    public static class Submit {
+
+        /** Whether this instance submits orders (tests of the placement alone turn it off). */
+        private boolean enabled = true;
+
+        /** Pause between two polls of {@code submit_outbox} (read at startup). */
+        private Duration pollInterval = Duration.ofMillis(200);
+
+        /** Messages claimed per poll. */
+        private int batchSize = 20;
+
+        /**
+         * How long a claimed message belongs to the claiming instance; longer than the Alpaca call (order timeout
+         * 5 s) so a slow call is never taken over. A message of a crashed instance is due again after it.
+         */
+        private Duration lease = Duration.ofSeconds(60);
+
+        /** Shortest wait when no Alpaca token is available. */
+        private Duration minRetryDelay = Duration.ofMillis(100);
     }
 }
