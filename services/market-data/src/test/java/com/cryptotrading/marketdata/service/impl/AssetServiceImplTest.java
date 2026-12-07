@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import com.cryptotrading.alpaca.model.trading.Asset;
 import com.cryptotrading.marketdata.client.AlpacaAssetClient;
 import com.cryptotrading.marketdata.config.MarketDataProperties;
+import com.cryptotrading.marketdata.converter.AssetConverterImpl;
 import com.cryptotrading.marketdata.mapper.AssetMetaMapper;
 import com.cryptotrading.marketdata.model.dto.AssetResponse;
 import com.cryptotrading.marketdata.model.dto.AssetSyncResult;
@@ -27,6 +29,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.transaction.PlatformTransactionManager;
 
 class AssetServiceImplTest {
@@ -35,8 +38,8 @@ class AssetServiceImplTest {
     final AssetMetaMapper mapper = mock(AssetMetaMapper.class);
     final AssetCache cache = mock(AssetCache.class);
     final MarketDataProperties properties = new MarketDataProperties();
-    final AssetServiceImpl service =
-            new AssetServiceImpl(alpaca, mapper, cache, properties, mock(PlatformTransactionManager.class));
+    final AssetServiceImpl service = new AssetServiceImpl(
+            alpaca, mapper, cache, new AssetConverterImpl(), properties, mock(PlatformTransactionManager.class));
 
     final List<AssetMeta> stored = new ArrayList<>();
 
@@ -99,7 +102,10 @@ class AssetServiceImplTest {
         assertThat(btc.getMinOrderNotional()).isEqualByComparingTo("10");
         assertThat(result.received()).isEqualTo(2);
         assertThat(result.inserted()).isEqualTo(2);
-        verify(cache).invalidate(List.of("BTC/USD", "DOGE/USD"));
+        // The hash risk reads is rewritten before the changed pairs are invalidated.
+        InOrder order = inOrder(cache);
+        order.verify(cache).publishAll(any());
+        order.verify(cache).invalidate(List.of("BTC/USD", "DOGE/USD"));
     }
 
     @Test

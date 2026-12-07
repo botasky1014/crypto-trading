@@ -202,3 +202,13 @@ hello 的 JVM：堆已用 81 MiB、已提交 249 MiB（SerialGC 的初始堆按�
 
 - Kafka Streams 加了约 30 个线程（流线程、状态更新线程、内部生产者和消费者），非堆 +10 MiB。窗口存储放在内存里，没有 RocksDB 的本地内存。
 - RSS 比 P3-T06 的 310 MiB 低，是因为本次进程刚启动不久（那次运行了约 30 分钟、处理过一次重连）；堆和非堆的用量都略高于 P3-T06，和新增的组件相符。推送（P3-T08）加入后做一次长时间运行的复测。
+
+## P5-T01：risk（2026-12-07）
+
+`scripts/dev.sh up core mq mock obs`，risk 和 market-data 用 `bootRun` 在宿主机运行（`-Xmx256m -XX:+UseSerialGC`，虚拟线程）。risk 只连 Nacos 和 Redis，经 grpcurl 处理约 45 次检查（包括连续 31 次触发 R05）、一次 Nacos 配置修改后读取。
+
+| 组件 | 读数 | design.md 10.1 估算 | 差异 |
+| --- | --- | --- | --- |
+| risk（宿主机进程，gRPC Netty + Tomcat 只给 Actuator） | RSS 146～166 MiB（非堆 94 MiB，线程 129 个） | 每个服务约 0.4 GB | 约 −60% |
+
+- 目前最小的服务：没有数据库、Vault、Kafka。非堆比 market-data（131～159 MiB）少，多出来的只有 grpc-java / Netty 和 protobuf 的类。

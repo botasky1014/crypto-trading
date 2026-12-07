@@ -149,6 +149,7 @@ class AssetsIntegrationTest {
         releaseLock();
         jdbc.update("DELETE FROM asset_meta");
         redis.delete(redis.keys("md:asset:*"));
+        redis.delete("md:assets");
         cache.evictLocal(cache.localSymbols());
         given(alpaca.listCryptoAssets()).willReturn(alpacaAssets("0.000022899"));
         given(jwtDecoder.decode(anyString()))
@@ -258,6 +259,32 @@ class AssetsIntegrationTest {
         assertThat(redis.hasKey("md:asset:BTC/USD")).isFalse();
         assertThat(redis.hasKey("md:asset:ETH/USD")).isTrue();
         assertThat(service.find("BTC/USD").orElseThrow().minOrderSize()).isEqualByComparingTo("0.000021");
+    }
+
+    @Test
+    void syncPublishesEveryPairToTheHashThatRiskReads() {
+        job.syncOnce();
+
+        Map<Object, Object> hash = redis.opsForHash().entries("md:assets");
+        assertThat(hash).containsOnlyKeys("BTC/USD", "ETH/USD", "SOL/USD", "LTC/USD", "DOGE/USD", "AAVE/USD");
+        assertThat((String) hash.get("BTC/USD"))
+                .contains("\"status\":\"ACTIVE\"")
+                .contains("\"minOrderSize\":\"0.000022899000000000\"")
+                .contains("\"minOrderNotional\":\"10");
+        assertThat(redis.getExpire("md:assets")).isEqualTo(-1L);
+
+        // A changed rule is in the hash before the invalidation goes out.
+        given(alpaca.listCryptoAssets()).willReturn(alpacaAssets("0.000021"));
+        releaseLock();
+        job.syncOnce();
+        assertThat((String) redis.opsForHash().get("md:assets", "BTC/USD"))
+                .contains("\"minOrderSize\":\"0.000021000000000000\"");
+
+        // The periodic publish restores the hash (e.g. after a Redis restart) and drops unknown pairs.
+        redis.delete("md:assets");
+        redis.opsForHash().put("md:assets", "OLD/USD", "{}");
+        service.publishAll();
+        assertThat(redis.opsForHash().keys("md:assets")).hasSize(6).doesNotContain("OLD/USD");
     }
 
     @Test

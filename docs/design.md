@@ -506,11 +506,24 @@ message CheckResponse {
 | R05 | 单用户每分钟下单次数上限 | 30 次 |
 | R06 | 当日已实现亏损上限（占初始资金比例） | 50% |
 | R07 | 单币种持仓占总资产比例上限（买单） | 80% |
-| R08 | 限价单不得与平台内同一交易对的反向挂单价格交叉（买单限价 ≥ 最低卖挂单价、卖单限价 ≤ 最高买挂单价时拒绝）。平台共用一个 Alpaca 账户，交叉的订单会被 Alpaca 的自成交防护拒绝（Q11）；市价单不受限制。挂单价格的数据来源在 P5 确定 | — |
+| R08 | 限价单不得与平台内同一交易对的反向挂单价格交叉（买单限价 ≥ 最低卖挂单价、卖单限价 ≤ 最高买挂单价时拒绝）。平台共用一个 Alpaca 账户，交叉的订单会被 Alpaca 的自成交防护拒绝（Q11）；市价单不受限制。挂单价格的数据来源随下单 Saga（P5-T03）确定 | — |
 
 - `source = RESET` 的订单只执行 R01–R03。
 - 余额是否足够**不在 risk 校验**，由 ledger 冻结时原子判断，避免检查与扣减之间的竞态。
 - 规则参数变更只能通过管理接口修改（5.10），生效时 risk 记审计 `RISK_RULE_APPLIED`。
+- **实现（P5-T01）：**
+  - 契约在 `libs/risk-proto`（proto 包 `crypto.risk`，Java 包 `com.cryptotrading.api.risk`）。四个枚举的 0 值是 `*_UNSPECIFIED`，表示没填；`qty` 和 `notional` 必须正好填一个，限价单必须有 `limit_price`，市价单不能有。不合法的请求（缺字段、小数解析失败）返回 gRPC `INVALID_ARGUMENT`，不算规则拒绝。
+  - 规则按 R01 → R07 依次检查，第一个失败的规则决定结果；`message` 是英文说明，只用于日志。
+  - 交易对规则来自 market-data 写的 Redis `md:assets`（6.3），risk 在本地用 Caffeine 缓存（包括"不存在"），收到 `md:assets:invalidate` 时清除。不认识的交易对或状态不是 `ACTIVE` 由 R01 拒绝。
+  - R02：数量、限价是 `qtyIncrement` / `priceIncrement` 的整数倍且为正数；数量（按金额下单时用 金额 ÷ 参考价 估算）不低于 `minOrderSize`；买单金额不低于交易对的 `minOrderNotional`（没有时取 `risk.min-buy-notional`，默认 10 USD），卖单不受金额下限限制。
+  - 订单金额：限价单 = 数量 × 限价；市价单 = `notional`，或 数量 × 参考价。参考价依次取：`md:last:{symbol}` 的 `price`；没有成交价时取订单簿最优价（买单取卖一、卖单取买一）；两者都没有时没有参考价。
+  - 没有参考价时：限价单跳过 R04（金额按限价算）；市价单金额无法确定，R02 的金额下限和 R03 跳过，R04 拒绝（`message` 以 `NO_REFERENCE_PRICE` 开头）。RESET 订单不执行 R04，所以重置卖单不需要参考价。
+  - R03 上限 `risk.max-order-notional`（200,000 USD，不放进 `risk.yaml`）。R04 偏离 = |限价 − 参考价| ÷ 参考价，大于阈值拒绝。
+  - R05 用滑动窗口近似：每次检查对当前分钟的 `risk:cnt:{userId}:{分钟}` 执行 INCR（第一次设 2 分钟过期），并读取上一分钟的计数；窗口内次数 = 当前分钟计数 + 上一分钟计数 × 上一分钟仍在窗口里的比例，大于上限拒绝。只有走到 R05 的订单才计数（被 R01–R04 拒绝的不算），被 R05 拒绝的也计数。
+  - R06、R07 由 `risk.daily-loss-limit.enabled` / `risk.concentration-limit.enabled` 控制，默认关闭。持仓读模型（P7）之前没有数据，打开开关也会放行；P7-T02 接入读模型时再确认 R06 是否只限制买单（目前对所有订单生效）。R07 只检查买单：（该资产现值 + 本单金额）÷ 总资产 大于阈值拒绝。
+  - 截止时间：调用方的 deadline 随 gRPC 请求传入，每条规则开始前检查，过期或已取消就停止并返回 `DEADLINE_EXCEEDED` / `CANCELLED`。读 Redis 失败时返回 `UNAVAILABLE`，不放行。
+  - R08 不在 P5-T01 实现，挂单价格的数据来源和实现随下单 Saga（P5-T03）确定。
+  - `risk.yaml` 的参数绑定到可变的 `@ConfigurationProperties`，Nacos 修改后下一次检查就生效（实测约 1 秒），不需要重启。gRPC 端口 9095（Netty、明文、在平台内网）；注册到 Nacos 的端口是 HTTP 8084（只有 Actuator），gRPC 端口放在元数据 `grpc-port`。服务端开启了 gRPC 反射和健康检查（`grpc.health.v1.Health`）。
 
 ### 5.6 Alpaca 调用限流
 
@@ -739,6 +752,7 @@ sequenceDiagram
 | `md:book:{symbol}:bids` / `:asks` | ZSet | 订单簿前 N 档（默认 20）：score = 价格（只用于排序），member = `价格:数量`（精确小数）；两边在一个 MULTI 里整体替换 | 无 |
 | `md:bars:last-ts:{symbol}` | String | Leader 发出的最后一根分钟 K 线的开始时间（ISO-8601，只前进不后退），新 Leader 据此回填 | 无 |
 | `md:asset:{symbol}` | String（JSON） | 资产精度规则的共享缓存（本地 Caffeine 之下一级） | 1 小时 |
+| `md:assets` | Hash | 所有交易对的精度规则，field = 交易对，value = `AssetResponse` 的 JSON。market-data 每次资产同步后整体写入（在广播失效之前），并每 5 分钟（`market-data.assets.publish-interval`）由每个实例重写一次，删除已不存在的交易对；供 risk 等其他服务读取（P5-T01） | 无 |
 | `md:assets:invalidate` | Pub/Sub | 精度规则变更后广播交易对，各实例清除本地缓存 | — |
 | `gw:rl:{userId}` | 令牌桶（`:tokens`、`:timestamp` 两个 String） | 网关按用户限流，所有路由共用一个桶 | 自动 |
 | `alpaca:rl:global` | Hash | Alpaca 全局令牌桶 | 自动 |
@@ -926,7 +940,7 @@ flowchart LR
 | 指标 | 类型 | 标签 | 说明 |
 | --- | --- | --- | --- |
 | `http_server_requests_seconds` | Histogram | application, uri, method, status | 请求量与延迟 |
-| `grpc_server_processing_duration_seconds` | Histogram | method, status | gRPC 请求量与延迟 |
+| `grpc_server_processing_duration_seconds` | Histogram | method, status | gRPC 请求量与延迟（Spring Boot 4.1 的 gRPC 观测实际导出 `grpc_server_seconds`，标签 `rpc_service`、`rpc_method`、`grpc_status_code`，P5-T01） |
 | `trade_orders_total` | Counter | symbol, side, type, source | 下单数 |
 | `trade_fills_total` | Counter | symbol, side | 成交笔数 |
 | `trade_volume_usd_total` | Counter | symbol, side | 成交额（折算 USD） |

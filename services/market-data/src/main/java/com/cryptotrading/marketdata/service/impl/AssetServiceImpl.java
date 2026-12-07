@@ -5,6 +5,7 @@ import com.cryptotrading.alpaca.model.trading.Asset;
 import com.cryptotrading.common.core.money.Decimals;
 import com.cryptotrading.marketdata.client.AlpacaAssetClient;
 import com.cryptotrading.marketdata.config.MarketDataProperties;
+import com.cryptotrading.marketdata.converter.AssetConverter;
 import com.cryptotrading.marketdata.mapper.AssetMetaMapper;
 import com.cryptotrading.marketdata.model.dto.AssetResponse;
 import com.cryptotrading.marketdata.model.dto.AssetSyncResult;
@@ -39,6 +40,7 @@ public class AssetServiceImpl implements AssetService {
     private final AlpacaAssetClient alpaca;
     private final AssetMetaMapper mapper;
     private final AssetCache cache;
+    private final AssetConverter converter;
     private final MarketDataProperties properties;
     private final TransactionTemplate transaction;
 
@@ -46,11 +48,13 @@ public class AssetServiceImpl implements AssetService {
             AlpacaAssetClient alpaca,
             AssetMetaMapper mapper,
             AssetCache cache,
+            AssetConverter converter,
             MarketDataProperties properties,
             PlatformTransactionManager transactionManager) {
         this.alpaca = alpaca;
         this.mapper = mapper;
         this.cache = cache;
+        this.converter = converter;
         this.properties = properties;
         this.transaction = new TransactionTemplate(transactionManager);
     }
@@ -73,7 +77,9 @@ public class AssetServiceImpl implements AssetService {
         // The Alpaca call stays outside the database transaction.
         Map<String, AssetMeta> wanted = toRows(alpaca.listActiveCrypto());
         AssetSyncResult result = Objects.requireNonNull(transaction.execute(status -> apply(wanted)));
-        // After the commit, so that no instance reloads the old rows.
+        // After the commit, so that no instance reloads the old rows. The hash first: an instance or service
+        // that drops a pair on the invalidation then reads the new rules.
+        publishAll();
         cache.invalidate(result.changedSymbols());
         log.info(
                 "Asset sync: {} USD pairs from Alpaca, {} inserted, {} updated, {} deactivated",
@@ -82,6 +88,12 @@ public class AssetServiceImpl implements AssetService {
                 result.updated(),
                 result.deactivated());
         return result;
+    }
+
+    @Override
+    public void publishAll() {
+        cache.publishAll(
+                mapper.selectList(null).stream().map(converter::toResponse).toList());
     }
 
     @Override

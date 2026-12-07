@@ -7,6 +7,13 @@ public final class RedisKeys {
     public static final String ASSET_PREFIX = "md:asset:";
 
     /**
+     * {@code md:assets} (Hash, no TTL): every pair's rules, field = symbol, value = JSON of AssetResponse. Written in
+     * full after each sync and refreshed periodically by every instance (P5-T01), so readers outside market-data
+     * (risk) always find the rules without a lazy cache fill.
+     */
+    public static final String ASSETS = "md:assets";
+
+    /**
      * Pub/Sub channel: comma-separated symbols whose precision rules changed. Every instance evicts them
      * from its local cache.
      */

@@ -465,3 +465,12 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - ShedLock 的 `JdbcTemplateLockProvider` + `usingDbTime()` 用 `timezone('utc', CURRENT_TIMESTAMP)` 写和比较锁时间，存进 `TIMESTAMPTZ` 时按会话时区解释，和 SQL 里的 `now()` 不是同一个时间基准（JVM 时区不是 UTC 时相差若干小时）。测试里要模拟"别的实例持有锁"，用 `LockProvider.lock(...)` 拿锁、`SimpleLock.unlock()` 释放，不要手写 `INSERT ... lock_until = now() + ...`（锁会实际多占几个小时，后面的测试都拿不到锁）。释放锁仍可用 `UPDATE shedlock SET lock_until = locked_at`。
 - `./gradlew bootRun --args='--x=a b'` 会按空格拆参数，cron 这类带空格的值用环境变量传（如 `LEDGER_RECONCILE_CRON='0 * * * * *'`）。
 - Nacos 里的 `ledger.yaml` 是 P4-T02 时发布的版本（`dev.sh` 不覆盖已有配置），缺少 P4-T04 加的 `provision`；本任务联调前按仓库文件重新发布（值与代码默认值相同）。
+
+## P5-T01：Spring Boot 4.1 gRPC、protobuf Gradle 插件 0.10.1（2026-12-07）
+
+- **gRPC 已并入 Spring Boot 4.1**：starter 是 `spring-boot-starter-grpc-server`（`spring-boot-grpc-server` + spring-grpc-core 1.1.2 + grpc-java 1.84.1，由 Boot 的 BOM 管理），测试 starter 是 `spring-boot-starter-grpc-server-test`（**不是** `spring-boot-starter-grpc-test`，后者不存在）。配置前缀仍是 `spring.grpc.server.*`：`port`（默认 9090）、`reflection.enabled`（默认开）、`health.*`；`servlet.enabled` 默认关闭，所以和 Spring MVC 同时存在时 gRPC 仍跑在独立的 Netty 端口上。
+- 实现 `XxxImplBase` 的类加 `org.springframework.grpc.server.service.@GrpcService` 即注册。异常映射用 `GrpcExceptionHandler` bean（`handleException` 返回 `StatusException`，不处理时返回 `null`）。
+- 测试：`@SpringBootTest(properties = "spring.grpc.server.port=0")` + `@LocalGrpcServerPort`（`org.springframework.boot.grpc.test.autoconfigure`），用 `ManagedChannelBuilder.forAddress("localhost", port).usePlaintext()` 连真实端口。
+- 指标：观测导出的是 `grpc_server_seconds`（标签 `rpc_service`、`rpc_method`、`grpc_status_code`）和 `grpc_server_active_seconds`，不是 design.md 9.3 写的 `grpc_server_processing_duration_seconds`。
+- **protobuf 插件**：`com.google.protobuf:protobuf-gradle-plugin:0.10.1` 放进 build-logic，约定插件 `crypto-trading.grpc-proto` 应用。protoc 和 `protoc-gen-grpc-java` 是按平台下载的二进制（osx-aarch_64、linux-aarch_64、linux-x86_64 都有），版本写在版本目录里，必须与 Boot 管理的运行时（protobuf-java 4.36.2、grpc 1.84.1）一致。生成代码在 `build/generated/sources/proto`，不经过 Error Prone / NullAway（java-conventions 已排除 `build/generated`）。grpc 生成器加 `option '@generated=omit'`，避免 `javax.annotation.Generated`。
+- grpcurl（`brew install grpcurl`，1.9.4）按 proto JSON 映射解析请求：`string` 字段不能传数字（`"user_id":1` 报 `expecting string`）。

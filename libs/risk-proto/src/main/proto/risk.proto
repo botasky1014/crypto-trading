@@ -1,0 +1,63 @@
+// Pre-trade risk check (design.md 5.5). order calls Check before freezing funds; a failed check is final
+// (REJECTED_LOCAL) and `rule` is the code the frontend translates (risk.R01 ...).
+syntax = "proto3";
+
+package crypto.risk;
+
+option java_multiple_files = true;
+option java_package = "com.cryptotrading.api.risk";
+option java_outer_classname = "RiskProto";
+
+service RiskService {
+  rpc Check(CheckRequest) returns (CheckResponse);
+}
+
+enum Side {
+  SIDE_UNSPECIFIED = 0;
+  BUY = 1;
+  SELL = 2;
+}
+
+enum OrderType {
+  ORDER_TYPE_UNSPECIFIED = 0;
+  MARKET = 1;
+  LIMIT = 2;
+}
+
+enum TimeInForce {
+  TIME_IN_FORCE_UNSPECIFIED = 0;
+  GTC = 1;
+  IOC = 2;
+}
+
+enum OrderSource {
+  ORDER_SOURCE_UNSPECIFIED = 0;
+  MANUAL = 1;
+  STRATEGY = 2;
+  // Orders of the reset flow (design.md 5.8): only R01-R03 apply.
+  RESET = 3;
+}
+
+message CheckRequest {
+  // Keycloak sub of the user placing the order.
+  string user_id = 1;
+  // Alpaca format, e.g. BTC/USD.
+  string symbol = 2;
+  Side side = 3;
+  OrderType type = 4;
+  // Decimal strings; exactly one of qty and notional (USD amount) is set.
+  string qty = 5;
+  string notional = 6;
+  // Required for LIMIT, empty for MARKET.
+  string limit_price = 7;
+  TimeInForce tif = 8;
+  OrderSource source = 9;
+}
+
+message CheckResponse {
+  bool passed = 1;
+  // R01-R07 when the check failed, empty when it passed.
+  string rule = 2;
+  // English detail for logs and troubleshooting only; never shown to users.
+  string message = 3;
+}

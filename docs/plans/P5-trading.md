@@ -29,14 +29,25 @@
 **验证：**
 ```bash
 ./gradlew :services:risk:test
-grpcurl -plaintext -d '{"user_id":1,"symbol":"BTC/USD","side":"BUY","type":"LIMIT","qty":"0.00001","limit_price":"1","tif":"GTC","source":"MANUAL"}' localhost:9095 crypto.risk.RiskService/Check
+grpcurl -plaintext -d '{"user_id":"1","symbol":"BTC/USD","side":"BUY","type":"LIMIT","qty":"0.00001","limit_price":"1","tif":"GTC","source":"MANUAL"}' localhost:9095 crypto.risk.RiskService/Check
 ```
 预期：数量低于最小下单量 → R02 拒绝；价格偏离超过 10% → R04 拒绝。
 
 **Checklist：**
-- [ ] 每条规则有通过与拒绝两个测试
-- [ ] 规则参数修改后无需重启即生效
-- [ ] R06 / R07 开关默认关闭
+- [x] 每条规则有通过与拒绝两个测试
+- [x] 规则参数修改后无需重启即生效
+- [x] R06 / R07 开关默认关闭
+
+**完成说明（2026-12-07）：**
+- 用户决定：
+  1. 交易对规则由 market-data 写一份完整的 Redis Hash `md:assets`（同步后写入、每 5 分钟重写），risk 读它（Caffeine 缓存，`md:assets:invalidate` 时清除），不新增 Keycloak client。
+  2. 没有最新成交价时用订单簿（买单取卖一、卖单取买一）作参考价；连订单簿也没有时，限价单跳过 R04，市价单被 R04 以 `NO_REFERENCE_PRICE` 拒绝。
+  3. R08 不在本任务实现，随 P5-T03 的下单 Saga 确定挂单价格来源后实现（见 P5-T03 的补充）。
+- 构建：新增约定插件 `crypto-trading.grpc-proto`（`com.google.protobuf` 0.10.1；protoc 4.36.2、`protoc-gen-grpc-java` 1.84.1，与 Spring Boot 4.1.3 管理的运行时版本一致，生成代码不经过 Error Prone / NullAway）。`libs/risk-proto` 的 Java 包是 `com.cryptotrading.api.risk`（与 `libs/ledger-api` 的约定一致，也避免落在 risk 服务的 ArchUnit 范围里）。
+- 服务：`services/risk`（`spring-boot-starter-grpc-server`，gRPC 9095，HTTP 8084 只有 Actuator）。`controller/RiskGrpcController` → `service/RiskCheckService`；规则说明见 design.md 5.5 的"实现（P5-T01）"。非法请求返回 `INVALID_ARGUMENT`，Redis 出错返回 `UNAVAILABLE`，deadline 在每条规则前检查。R06 / R07 的数据接口 `PortfolioService` 暂时是空实现，P7-T02 替换。
+- 计划中的 grpcurl 例子 `"user_id":1` 会被 grpcurl 拒绝（proto 里是 string，与 design.md 一致），已改成 `"1"`。
+- 测试：单元测试 39 个（每条规则的通过 / 拒绝、RESET 只查 R01–R03、deadline、请求解析、滑动窗口、ArchUnit）；集成测试 `RiskGrpcIntegrationTest` 10 个（Testcontainers Redis + 真实 gRPC 端口：计划中的两个例子、订单簿参考价、第 31 单被 R05 拒绝、失效广播、`EnvironmentChangeEvent` 后参数生效、`INVALID_ARGUMENT`、`UNAVAILABLE`）。market-data 的 `AssetsIntegrationTest` 加了 `md:assets` 的测试。
+- 联调（alpaca-mock 行情）：market-data 写入 36 个交易对；grpcurl 调用：计划例子 → R02（数量低于最小下单量 0.000022899）；限价比最新价低 20% → R04；正常限价单通过；DOGE 没有成交价，按金额市价买入用订单簿参考价通过；未知交易对 → R01；22.5 万 USD → R03；同一用户第 31 次 → R05；`qty: "x"` → `InvalidArgument`。在 Nacos 把 `max-price-deviation` 改成 0.25 后，同一笔 20% 偏离的订单约 1 秒内变为通过，改回后再次被 R04 拒绝，没有重启。Prometheus 目标 `host.docker.internal:8084` 为 up，gRPC 健康检查 `SERVING`。
 
 ---
 
@@ -80,6 +91,8 @@ grpcurl -plaintext -d '{"user_id":1,"symbol":"BTC/USD","side":"BUY","type":"LIMI
 - [ ] 幂等（含并发重复请求）
 - [ ] 风控拒绝与余额不足都进入 `REJECTED_LOCAL` 且无冻结残留
 - [ ] 冻结金额按规则计算（单元测试覆盖四种订单）
+
+**P5-T01 留下的事项：** 风控 R08（限价单不得与平台内同一交易对的反向挂单价格交叉，design.md 5.5）还没有实现。本任务要先确定挂单价格的数据来源（例如 order 维护的各交易对未完结限价单的最高买价 / 最低卖价），再决定由 risk 还是 order 检查，并补上通过与拒绝的测试。
 
 ---
 

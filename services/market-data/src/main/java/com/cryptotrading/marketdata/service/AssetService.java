@@ -22,6 +22,12 @@ public interface AssetService {
      */
     AssetSyncResult syncFromAlpaca();
 
+    /**
+     * Writes every pair's rules from the database to Redis {@code md:assets} (read by risk, P5-T01). Also done by
+     * {@link #syncFromAlpaca()} before it invalidates the changed pairs.
+     */
+    void publishAll();
+
     /** Drops pairs from this instance's local cache (another instance changed them). */
     void evictLocal(Collection<String> symbols);
 }

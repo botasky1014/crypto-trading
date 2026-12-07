@@ -26,9 +26,9 @@ rootProject.name = 'crypto-trading'
 include 'platform'
 include 'libs:common-core', 'libs:common-web', 'libs:common-mybatis', 'libs:common-observability',
         'libs:architecture-rules', 'libs:alpaca-spring-boot-starter', 'libs:events-schema', 'libs:common-kafka', 'libs:common-leader',
-        'libs:ledger-api'
+        'libs:ledger-api', 'libs:risk-proto'
 
-include 'services:account', 'services:gateway', 'services:market-data', 'services:ledger'
+include 'services:account', 'services:gateway', 'services:market-data', 'services:ledger', 'services:risk'
 
 // Alpaca stand-in for development, integration tests and CI (P2-T07), and the command line tool that
 // talks to Alpaca or the mock (P2-T08).

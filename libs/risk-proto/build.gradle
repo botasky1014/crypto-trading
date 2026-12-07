@@ -1,0 +1,5 @@
+// Contract of the risk service (design.md 5.5, P5-T01): RiskService.Check over gRPC, called by order before an
+// order is accepted. Messages and stubs are generated from src/main/proto (crypto-trading.grpc-proto).
+plugins {
+    id 'crypto-trading.grpc-proto'
+}

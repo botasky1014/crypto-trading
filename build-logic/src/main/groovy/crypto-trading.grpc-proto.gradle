@@ -1,0 +1,38 @@
+// gRPC contracts (design.md 5.5, P5-T01): .proto files in src/main/proto compiled to protobuf messages and
+// grpc-java stubs. protoc and the grpc-java generator are pinned in the version catalog to the runtime
+// versions Spring Boot manages. Generated sources go under build/generated/, which Error Prone and
+// NullAway skip (java-conventions).
+plugins {
+    id 'java-library'
+    id 'crypto-trading.java-conventions'
+    id 'com.google.protobuf'
+}
+
+def catalog = extensions.getByType(VersionCatalogsExtension).named('libs')
+
+dependencies {
+    api 'com.google.protobuf:protobuf-java'
+    api 'io.grpc:grpc-protobuf'
+    api 'io.grpc:grpc-stub'
+}
+
+protobuf {
+    protoc {
+        artifact = "com.google.protobuf:protoc:${catalog.findVersion('protoc').get().requiredVersion}"
+    }
+    plugins {
+        grpc {
+            artifact = "io.grpc:protoc-gen-grpc-java:${catalog.findVersion('protoc-gen-grpc-java').get().requiredVersion}"
+        }
+    }
+    generateProtoTasks {
+        all().configureEach {
+            plugins {
+                grpc {
+                    // No @javax.annotation.Generated: that annotation is not on the Java 25 class path.
+                    option '@generated=omit'
+                }
+            }
+        }
+    }
+}

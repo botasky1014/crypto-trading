@@ -9,7 +9,9 @@ import com.cryptotrading.marketdata.model.entity.AssetMeta;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -109,6 +111,30 @@ class AssetCache {
                             properties.getAssets().getRedisCacheTtl());
         } catch (DataAccessException e) {
             log.warn("Asset cache write of {} failed: {}", asset.symbol(), e.getMessage());
+        }
+    }
+
+    /**
+     * Writes the rules of every pair into {@code md:assets} and removes pairs that are no longer there. Readers
+     * outside market-data use this hash; it has no TTL, so it is rewritten after each sync and periodically.
+     */
+    void publishAll(List<AssetResponse> assets) {
+        try {
+            Map<String, String> values = new LinkedHashMap<>();
+            for (AssetResponse asset : assets) {
+                values.put(asset.symbol(), json.writeValueAsString(asset));
+            }
+            if (!values.isEmpty()) {
+                redis.opsForHash().putAll(RedisKeys.ASSETS, values);
+            }
+            Object[] gone = redis.<String, String>opsForHash().keys(RedisKeys.ASSETS).stream()
+                    .filter(symbol -> !values.containsKey(symbol))
+                    .toArray();
+            if (gone.length > 0) {
+                redis.opsForHash().delete(RedisKeys.ASSETS, gone);
+            }
+        } catch (DataAccessException e) {
+            log.warn("Publishing the asset rules to {} failed: {}", RedisKeys.ASSETS, e.getMessage());
         }
     }
 

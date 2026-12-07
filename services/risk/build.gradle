@@ -1,0 +1,35 @@
+// risk service (design.md 3.3, 5.5; P5-T01): the pre-trade check RiskService.Check over gRPC (port 9095), called
+// by order before funds are frozen. Stateless apart from the per-user order counters in Redis; the HTTP port
+// (8084) serves Actuator only.
+plugins {
+    id 'crypto-trading.spring-service'
+}
+
+dependencies {
+    implementation project(':libs:common-core')
+    implementation project(':libs:common-observability')
+    // RiskService messages and stubs (shared with order).
+    implementation project(':libs:risk-proto')
+    implementation 'org.springframework.boot:spring-boot-starter-grpc-server'
+    // Actuator over HTTP (health, Prometheus); there are no REST endpoints.
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    // Asset rules (md:assets), reference prices (md:last, md:book) and the order counters (risk:cnt).
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis'
+    implementation 'com.github.ben-manes.caffeine:caffeine'
+    implementation 'com.alibaba.cloud:spring-cloud-starter-alibaba-nacos-discovery'
+    // Rule parameters in Nacos risk.yaml, applied without a restart.
+    implementation 'com.alibaba.cloud:spring-cloud-starter-alibaba-nacos-config'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+
+    // The suite only sees the service's own classes; the libraries it compiles against are listed again.
+    integrationTestImplementation project(':libs:risk-proto')
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-grpc-server-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-redis'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    integrationTestImplementation 'com.redis:testcontainers-redis'
+    integrationTestImplementation 'org.springframework.cloud:spring-cloud-context'
+    integrationTestImplementation 'org.awaitility:awaitility'
+}

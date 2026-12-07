@@ -15,4 +15,6 @@ dependencies {
     // the runtime Avro version so generated classes match the library they run against.
     implementation libs.gradle.avro.plugin
     implementation libs.avro.compiler
+    // Protobuf / gRPC code generation (libs/risk-proto, P5-T01).
+    implementation libs.protobuf.gradle.plugin
 }

@@ -1,0 +1,16 @@
+# Initial config of the risk service (design.md 5.5). Published to namespace `dev`, group DEFAULT_GROUP by
+# `scripts/dev.sh up core` only when it does not exist yet; later edits are made in Nacos and are never
+# overwritten by this file. Changes apply to the next check without a restart.
+risk:
+  # R04: largest distance of a limit price from the reference price (last trade, else best ask / bid).
+  max-price-deviation: 0.10
+  # R05: orders per user in a sliding minute.
+  max-orders-per-minute: 30
+  # R06: realized loss of the day as a share of the initial funds. Needs the portfolio read model (P7-T02).
+  daily-loss-limit:
+    enabled: false
+    ratio: 0.5
+  # R07: share of one asset in the user's assets after a buy. Needs the portfolio read model (P7-T02).
+  concentration-limit:
+    enabled: false
+    ratio: 0.8

@@ -119,6 +119,12 @@ public class MarketDataProperties {
         /** How long other instances skip the sync after one ran (ShedLock lockAtLeastFor). */
         private Duration syncMinInterval = Duration.ofMinutes(1);
 
+        /**
+         * How often every instance rewrites Redis {@code md:assets} from the database (P5-T01). Restores the hash
+         * after a Redis restart and bounds how long a write racing with a sync can leave old rules there.
+         */
+        private Duration publishInterval = Duration.ofMinutes(5);
+
         /** Sync once when the service has started (tests switch it off and call the job themselves). */
         private boolean syncAtStartup = true;
 
