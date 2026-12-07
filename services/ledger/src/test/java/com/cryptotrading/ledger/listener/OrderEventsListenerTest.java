@@ -45,6 +45,7 @@ class OrderEventsListenerTest {
                         "BTC/USD",
                         TradeSide.SELL,
                         "PARTIALLY_FILLED",
+                        BigDecimal.ZERO,
                         new BigDecimal("0.001"),
                         new BigDecimal("50000")));
     }

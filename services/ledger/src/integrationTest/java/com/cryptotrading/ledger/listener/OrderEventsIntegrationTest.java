@@ -81,7 +81,7 @@ class OrderEventsIntegrationTest {
         // 0.01 BTC at about 50,000: 500 USD plus the freeze's buffer.
         ledger.freeze(1, ALICE, "USD", new BigDecimal("501.25"));
 
-        listener.onOrderEvent(OrderEvents.fill(1, ALICE, "BUY", "PARTIALLY_FILLED", "0.004", "50000"));
+        listener.onOrderEvent(OrderEvents.fill(1, ALICE, "BUY", "PARTIALLY_FILLED", "0.004", "50000", "0.004"));
 
         assertThat(available(ALICE, "USD")).isEqualByComparingTo("498.75");
         assertThat(frozen(ALICE, "USD")).isEqualByComparingTo("301.25");
@@ -90,7 +90,7 @@ class OrderEventsIntegrationTest {
         assertThat(platformFees("BTC")).isEqualByComparingTo("0.00001");
         assertThat(freeze(1)).containsEntry("status", "ACTIVE");
 
-        listener.onOrderEvent(OrderEvents.fill(1, ALICE, "BUY", "FILLED", "0.006", "50000"));
+        listener.onOrderEvent(OrderEvents.fill(1, ALICE, "BUY", "FILLED", "0.006", "50000", "0.01"));
 
         assertThat(available(ALICE, "USD")).isEqualByComparingTo("500");
         assertThat(frozen(ALICE, "USD")).isZero();
@@ -105,11 +105,48 @@ class OrderEventsIntegrationTest {
     }
 
     @Test
+    void fillBeforeItsPartialFillReleasesOnlyAfterBoth() {
+        // Key scenario 2 (design.md 13): Alpaca's fill (0.006) arrives before the partial_fill (0.004).
+        ledger.freeze(7, ALICE, "USD", new BigDecimal("501.25"));
+
+        listener.onOrderEvent(OrderEvents.fill(7, ALICE, "BUY", "FILLED", "0.006", "50000", "0.01"));
+
+        assertThat(frozen(ALICE, "USD")).as("0.004 not booked yet").isEqualByComparingTo("201.25");
+        assertThat(freeze(7)).containsEntry("status", "ACTIVE");
+
+        listener.onOrderEvent(OrderEvents.fill(7, ALICE, "BUY", "FILLED", "0.004", "50000", "0.01"));
+
+        // The same as in order (partialThenFullBuyFillReleasesTheRest).
+        assertThat(available(ALICE, "USD")).isEqualByComparingTo("500");
+        assertThat(frozen(ALICE, "USD")).isZero();
+        assertThat(available(ALICE, "BTC")).isEqualByComparingTo("0.009975");
+        assertThat(freeze(7)).containsEntry("status", "CLOSED");
+        assertThat((BigDecimal) freeze(7).get("released")).isEqualByComparingTo("1.25");
+        LedgerTestInfrastructure.assertConsistent(jdbc);
+    }
+
+    @Test
+    void cancelBeforeItsPartialFillReleasesAfterTheFill() {
+        ledger.freeze(8, ALICE, "USD", new BigDecimal("501.25"));
+
+        listener.onOrderEvent(OrderEvents.canceled(8, ALICE, "BUY", "0.004"));
+
+        assertThat(frozen(ALICE, "USD")).isEqualByComparingTo("501.25");
+
+        listener.onOrderEvent(OrderEvents.fill(8, ALICE, "BUY", "CANCELED", "0.004", "50000", "0.004"));
+
+        assertThat(available(ALICE, "USD")).isEqualByComparingTo("800");
+        assertThat(frozen(ALICE, "USD")).isZero();
+        assertThat(freeze(8)).containsEntry("status", "CLOSED");
+        LedgerTestInfrastructure.assertConsistent(jdbc);
+    }
+
+    @Test
     void canceledAfterAPartialFillReleasesTheRest() {
         ledger.freeze(2, ALICE, "USD", new BigDecimal("501.25"));
-        listener.onOrderEvent(OrderEvents.fill(2, ALICE, "BUY", "PARTIALLY_FILLED", "0.004", "50000"));
+        listener.onOrderEvent(OrderEvents.fill(2, ALICE, "BUY", "PARTIALLY_FILLED", "0.004", "50000", "0.004"));
 
-        listener.onOrderEvent(OrderEvents.canceled(2, ALICE, "BUY"));
+        listener.onOrderEvent(OrderEvents.canceled(2, ALICE, "BUY", "0.004"));
 
         assertThat(available(ALICE, "USD")).isEqualByComparingTo("800");
         assertThat(frozen(ALICE, "USD")).isZero();
@@ -122,10 +159,10 @@ class OrderEventsIntegrationTest {
     @Test
     void sellFillPaysTheFeeInTheQuoteAsset() {
         ledger.freeze(3, ALICE, "USD", new BigDecimal("501.25"));
-        listener.onOrderEvent(OrderEvents.fill(3, ALICE, "BUY", "FILLED", "0.01", "50000"));
+        listener.onOrderEvent(OrderEvents.fill(3, ALICE, "BUY", "FILLED", "0.01", "50000", "0.01"));
         ledger.freeze(4, ALICE, "BTC", new BigDecimal("0.009975"));
 
-        listener.onOrderEvent(OrderEvents.fill(4, ALICE, "SELL", "FILLED", "0.009975", "60000"));
+        listener.onOrderEvent(OrderEvents.fill(4, ALICE, "SELL", "FILLED", "0.009975", "60000", "0.009975"));
 
         // Proceeds 598.5 less 0.25% (1.49625).
         assertThat(available(ALICE, "USD")).isEqualByComparingTo("1097.00375");
@@ -139,7 +176,7 @@ class OrderEventsIntegrationTest {
     @Test
     void aRedeliveredFillIsBookedOnce() {
         ledger.freeze(5, ALICE, "USD", new BigDecimal("501.25"));
-        OrderEvent fill = OrderEvents.fill(5, ALICE, "BUY", "PARTIALLY_FILLED", "0.004", "50000");
+        OrderEvent fill = OrderEvents.fill(5, ALICE, "BUY", "PARTIALLY_FILLED", "0.004", "50000", "0.004");
 
         listener.onOrderEvent(fill);
         listener.onOrderEvent(fill);

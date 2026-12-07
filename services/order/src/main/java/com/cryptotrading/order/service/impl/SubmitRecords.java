@@ -1,20 +1,14 @@
 package com.cryptotrading.order.service.impl;
 
-import com.cryptotrading.common.kafka.outbox.EventOutbox;
-import com.cryptotrading.events.Topics;
-import com.cryptotrading.order.converter.OrderEventConverter;
 import com.cryptotrading.order.mapper.SubmitOutboxMapper;
 import com.cryptotrading.order.model.dto.StatusChange;
 import com.cryptotrading.order.model.entity.Order;
 import com.cryptotrading.order.model.enums.OrderEventType;
 import com.cryptotrading.order.service.OrderStatusService;
 import com.cryptotrading.order.statemachine.OrderEvent;
-import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,21 +21,12 @@ class SubmitRecords {
 
     private final SubmitOutboxMapper submitOutbox;
     private final OrderStatusService status;
-    private final EventOutbox events;
-    private final Clock clock;
-    private final String producer;
+    private final OrderEventPublisher events;
 
-    SubmitRecords(
-            SubmitOutboxMapper submitOutbox,
-            OrderStatusService status,
-            EventOutbox events,
-            Environment environment,
-            ObjectProvider<Clock> clock) {
+    SubmitRecords(SubmitOutboxMapper submitOutbox, OrderStatusService status, OrderEventPublisher events) {
         this.submitOutbox = submitOutbox;
         this.status = status;
         this.events = events;
-        this.clock = clock.getIfAvailable(Clock::systemUTC);
-        this.producer = environment.getProperty("spring.application.name", "order");
     }
 
     /** Claims due messages for this instance (see {@link SubmitOutboxMapper#claimDue}). */
@@ -65,7 +50,7 @@ class SubmitRecords {
     public boolean accept(Order order, String alpacaOrderId) {
         boolean moved = status.apply(order, OrderEvent.ACCEPT, StatusChange.accepted(alpacaOrderId));
         if (moved) {
-            publish(order, OrderEventType.ACCEPTED);
+            events.publish(order, OrderEventType.ACCEPTED);
         }
         submitOutbox.markSent(id(order), moved ? null : "accepted by Alpaca, order was changed meanwhile");
         return moved;
@@ -76,7 +61,7 @@ class SubmitRecords {
     public boolean reject(Order order, String reason, @Nullable String message) {
         boolean moved = status.apply(order, OrderEvent.REJECT, StatusChange.rejected(reason));
         if (moved) {
-            publish(order, OrderEventType.REJECTED);
+            events.publish(order, OrderEventType.REJECTED);
         }
         submitOutbox.markSent(id(order), message);
         return moved;
@@ -103,13 +88,6 @@ class SubmitRecords {
     @Transactional
     public void postpone(long orderId, long delayMillis, String reason) {
         submitOutbox.postpone(orderId, delayMillis, reason);
-    }
-
-    private void publish(Order order, OrderEventType type) {
-        events.publish(
-                Topics.ORDER_EVENTS,
-                Objects.requireNonNull(order.getUserId()),
-                OrderEventConverter.toEvent(order, type, producer, clock.instant()));
     }
 
     private static long id(Order order) {

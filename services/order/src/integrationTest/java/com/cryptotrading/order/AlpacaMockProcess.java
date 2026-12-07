@@ -19,8 +19,11 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 
 /**
  * alpaca-mock as its own process (the executable jar from Gradle, system property {@code alpaca-mock.jar}), one for
- * the test JVM, stopped at exit. Its REST API and admin endpoints (reset, faults) are on one free port; the
- * WebSocket streams are off. Output goes to {@code build/alpaca-mock-it.log}.
+ * the test JVM, stopped at exit. Its REST API and admin endpoints (reset, faults) are on one free port, the WebSocket
+ * streams on another; only tests that call {@link #registerTradeUpdates} connect to the trade updates stream. No
+ * market data replay: the order books are only what the tests set ({@code /admin/orderbooks}). A held-back trade
+ * update (fault {@code reorder_rate}) waits up to 30 s for the next one, so a test decides when it is released.
+ * Output goes to {@code build/alpaca-mock-it.log}.
  */
 final class AlpacaMockProcess {
 
@@ -30,6 +33,7 @@ final class AlpacaMockProcess {
     private static final Set<String> KEPT_ENVIRONMENT = Set.of("PATH", "HOME", "TMPDIR", "LANG", "USER");
 
     static final int PORT = freePort();
+    static final int STREAM_PORT = freePort();
     private static final Process PROCESS = start();
 
     private AlpacaMockProcess() {}
@@ -45,6 +49,12 @@ final class AlpacaMockProcess {
         registry.add("alpaca.data-url", () -> url(""));
         registry.add("alpaca.market-data-stream-url", () -> "ws://localhost:1/v1beta3/crypto/us");
         registry.add("alpaca.trade-updates-stream-url", () -> "ws://localhost:1/stream");
+    }
+
+    /** Also points the trade updates stream at the mock (the leader connects to it). */
+    static void registerTradeUpdates(DynamicPropertyRegistry registry) {
+        register(registry);
+        registry.add("alpaca.trade-updates-stream-url", () -> "ws://localhost:" + STREAM_PORT + "/stream");
     }
 
     static String url(String path) {
@@ -83,7 +93,12 @@ final class AlpacaMockProcess {
         List<String> command = new ArrayList<>();
         command.add(ProcessHandle.current().info().command().orElse("java"));
         command.addAll(List.of("-Xmx256m", "-XX:+UseSerialGC", "-Xss512k", "-jar", jar));
-        command.addAll(List.of("--server.port=" + PORT, "--mock.websocket-port=-1", "--spring.main.banner-mode=off"));
+        command.addAll(List.of(
+                "--server.port=" + PORT,
+                "--mock.websocket-port=" + STREAM_PORT,
+                "--mock.replay.enabled=false",
+                "--mock.streams.reorder-max-hold=30s",
+                "--spring.main.banner-mode=off"));
         try {
             Path log = Files.createDirectories(Path.of("build")).resolve("alpaca-mock-it.log");
             ProcessBuilder builder =

@@ -180,9 +180,52 @@ grpcurl -plaintext -d '{"user_id":"1","symbol":"BTC/USD","side":"BUY","type":"LI
 - 场景 2 集成测试：mock 注入"重复回报"和"乱序回报（fill 先于 partial_fill）"，最终状态、累计成交量、`order_fill` 条数、ledger 余额都正确。
 
 **Checklist：**
-- [ ] 重复回报无副作用
-- [ ] 乱序回报最终正确
-- [ ] 只有 Leader 持有连接
+- [x] 重复回报无副作用
+- [x] 乱序回报最终正确
+- [x] 只有 Leader 持有连接
+
+**完成说明（2026-12-08）：**
+- **用户决定（乱序与解冻）：** 问题是：`fill` 先于 `partial_fill` 到达时，order 会先置 `FILLED` 并发出终态的 `OrderFilled`；按 P5-T05 的做法，ledger 收到终态就立刻解冻剩余、关闭冻结单，之后迟到的成交入账时冻结单已关闭，报 `FREEZE_NOT_USABLE` 进 DLT。现在改为：ledger 收到终态时先比较已入账成交量与事件的 `filledQty`，相等才解冻，否则等迟到的成交入账后再解冻（design.md 5.4.4）。
+  - ledger 新增 `LedgerEntryMapper.settledQty` 和迁移 `V3__order_entries.sql`（部分索引）；`OrderUpdate` 增加 `filledQty`。
+- **order 端实现**（细节见 design.md 5.3.5）：
+  - 依赖 `common-leader`，`application.yml` 设 `crypto-trading.leader.role: order-trade-updates`。
+  - `listener/TradeUpdatesListener`：Leader 启停流，单个工作线程按到达顺序处理。
+  - `service/TradeUpdateService` + `impl/TradeUpdateServiceImpl`：找订单、映射事件、计数。
+  - `impl/TradeUpdateRecords`：锁订单行、推进状态、写 `order_fill`、发事件，同一事务。
+  - `model/entity/OrderFill` + `mapper/OrderFillMapper.insertIfAbsent`；`OrderMapper.selectForUpdate` / `raiseFilledQty`；`OrderStatusService.raiseFilledQty`。
+  - 写 Outbox 事件的代码提取为 `impl/OrderEventPublisher`，`SubmitRecords` 也改用它。
+  - 指标 `order_trade_updates_total{event,outcome}`。
+- **单元测试**：
+  - `TradeUpdateServiceImplTest`：事件映射、不处理的类型、非本平台前缀、无法解析的订单、异常计为 `failed`。
+  - `TradeUpdatesListenerTest`：只在 Granted 之后启动流、Revoked 时停止；在工作线程上按到达顺序处理。
+  - ledger `OrderSettlementServiceImplTest` 新增 3 个：终态领先于入账时等待、迟到成交入账后解冻、撤单先到时等待。
+- **集成测试**：
+  - 测试里的 alpaca-mock 现在打开流端口、关闭回放，`reorder-max-hold` 改为 30 秒；要连成交回报流的测试调用 `AlpacaMockProcess.registerTradeUpdates`。
+  - `TradeUpdatesIntegrationTest` 9 个。其中场景 2 打开 mock 的 `duplicate_rate` + `reorder_rate`：
+    - 操作：限价买 0.01，到达时成交 0.004（这条回报被扣住），挂单被价格穿越后成交 0.006。
+    - order 收到的回报依次是 `new`、`pending_new`、`new`、`fill`、`partial_fill`、`fill`。
+    - 结果：`FILLED`、累计 0.01、均价 50,000；`order_fill` 2 行（先 0.006 后 0.004）；事件为 `OrderAccepted` 和两条 `status = FILLED`、`filledQty = 0.01` 的 `OrderFilled`；重复的 `new`、`fill` 计为 `stale`。
+  - 其余 8 个直接调用 `TradeUpdateService`，覆盖：
+    - 下单响应之前到达的成交，先受理再成交；
+    - 重复成交只记一次；
+    - 较早的部分成交不会降低累计量；
+    - 撤单先于部分成交；
+    - 撤单请求之后的部分成交只提高累计量；
+    - 迟到的 `new` 不改任何数据；
+    - 流上的拒单；
+    - 非本平台、未知订单、`pending_new` 不改数据。
+  - ledger `OrderEventsIntegrationTest` 新增 2 个：同样的乱序事件序列（`fill` 0.006 在前、`partial_fill` 0.004 在后），最终余额与顺序到达时完全一致；撤单先到、成交后到时，成交入账后才解冻。
+  - order 集成测试 39 个、ledger 集成测试 54 个全部通过。
+- **联调**（alpaca-mock，运行 risk、market-data、ledger 和两个 order 实例 8083 / 8093）：
+  - **只有 Leader 持有连接：** 先启动的 8083 成为 `order-trade-updates` 的 Leader 并连上成交回报流，8093 只参加选举（`leader_active` 分别是 1 和 0）。
+  - **乱序与重复：** 打开 mock 的重复 + 乱序故障，用户 `p5t03-erin` 下限价买 0.01 BTC @ 45,000。订单到达时吃掉多档（来自回放的流动性），剩余挂单被价格穿越后全部成交。
+    - order：`FILLED`，累计 0.01，均价 44,990.41，`order_fill` 4 行。
+    - 指标：`fill` applied 1 / stale 1，`partial_fill` applied 3 / stale 1，`new` applied 1 / stale 1，`pending_new` ignored 1。
+    - ledger 日志 `Order 8 is FILLED with 0.01 filled but 0.006 booked; releasing after the missing fills`，证明 `fill` 确实先到。最后一笔成交入账后才解冻：冻结单 `CLOSED`，`consumed` 449.904 = 0.01 × 均价，`released` 1.2209。
+    - 余额：用户 USD 可用 888.0186 → 438.1145，BTC 0.009975（扣 0.25% 手续费），PLATFORM FEE 0.000025 BTC。
+    - `order.events.DLT` 为空，消费组没有积压。
+  - **Leader 切换：** 停掉 Leader（8083）后，8093 约 140 ms 内成为 Leader（epoch 2）并连上流；经 8093 下的单正常成交、入账、解冻。
+- **留给后续任务（P5-T07）：** 回报处理失败，或 Leader 切换期间漏掉的回报（包括某条成交彻底丢失、导致 ledger 一直不解冻），由未完结订单轮询补齐。轮询发现累计成交量大于已记录成交之和时，需要补记成交（`order_fill` 和 `OrderFilled`），否则 ledger 永远等不到这部分。
 
 ---
 

@@ -1,10 +1,12 @@
 package com.cryptotrading.order.service.impl;
 
 import com.cryptotrading.order.model.entity.Order;
+import com.cryptotrading.order.model.enums.TradeUpdateOutcome;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Objects;
 import org.springframework.stereotype.Component;
 
@@ -47,5 +49,15 @@ class OrderMetrics {
                 .publishPercentileHistogram()
                 .register(registry)
                 .record(latency);
+    }
+
+    /** {@code order_trade_updates_total}: trade updates by Alpaca event type and what they did locally. */
+    void tradeUpdate(String event, TradeUpdateOutcome outcome) {
+        Counter.builder("order.trade.updates")
+                .description("Trade updates received by the leader, by event and outcome")
+                .tag("event", event)
+                .tag("outcome", outcome.name().toLowerCase(Locale.ROOT))
+                .register(registry)
+                .increment();
     }
 }

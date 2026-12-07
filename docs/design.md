@@ -380,6 +380,15 @@ sequenceDiagram
 - Leader 收到回报后，按 `client_order_id`（前缀 `ct-`）找到本地订单；非本平台前缀的回报记录告警日志后丢弃。
 - Leader 切换期间可能漏掉的回报，由**未完结订单轮询任务**兜底：每 30 秒查询所有 `ACCEPTED` / `PARTIALLY_FILLED` / `CANCEL_REQUESTED` 订单在 Alpaca 的最新状态（受全局令牌桶约束，只取"最近 1 分钟内未收到回报"的订单）。
 - 非 Leader 实例照常处理 REST 下单、撤单和查询，所以 order 可以横向扩容。
+- **实现（P5-T06）：** order 依赖 `common-leader`，Leader 角色 `order-trade-updates`（`crypto-trading.leader.role`）。`listener/TradeUpdatesListener` 在 `LeaderGrantedEvent` 时调 `TradeUpdatesStream.start()`，在 `LeaderRevokedEvent` 时调 `stop()`。回报从流的线程交给一个工作线程，按到达顺序处理，每条一个事务；处理失败只记错误日志，由 P5-T07 的轮询兜底。
+  - `TradeUpdateServiceImpl` 按 `client_order_id`（`ct-<id>`）找订单。其他前缀（包括 `ct-` 后面不是数字的）记告警后丢弃。
+  - 事件映射：`new` → `ACCEPT`；`partial_fill` → `PARTIAL_FILL`；`fill` → `FILL`；`canceled` → `CANCEL`；`expired` → `EXPIRE`；`rejected` → `REJECT`（`reject_reason = ALPACA_REJECTED`）。`pending_new`、`accepted`、`pending_cancel` 等不处理。
+  - `TradeUpdateRecords` 在一个事务里先用 `SELECT ... FOR UPDATE` 锁住订单行，再按下面三条处理：
+    - 订单还在 `SUBMITTING` / `UNKNOWN`（下单响应还没处理，或 `new` 丢了）时，成交和撤单回报先按 `ACCEPT` 推进，并发 `OrderAccepted`。
+    - 成交：转换表里有对应转换就推进（`filled_qty` 取较大值）。没有对应转换时（如 `CANCEL_REQUESTED` 下的部分成交、`FILLED` 之后迟到的部分成交），只把 `filled_qty` 提高到回报的累计量（`OrderStatusService.raiseFilledQty`，不会变小）。`order_fill` 按 `execution_id` 写入（`ON CONFLICT DO NOTHING`），只有新插入的成交才发 `OrderFilled`：带本次成交量和成交价，状态和累计量取更新后的订单。
+    - 撤单 / 过期：转换成功才发事件，同时写入回报里的累计成交量（可能比已收到的成交多）。
+  - 同一订单的回报乱序时（`fill` 先于 `partial_fill`），order 先置 `FILLED`，发出 `status = FILLED`、`filledQty` 为全部数量的 `OrderFilled`；迟到的部分成交再发一条，状态同样是终态。ledger 怎么处理见 5.4.4。
+  - 指标 `order_trade_updates_total{event, outcome}`（`applied` / `stale` / `ignored` / `foreign` / `unknown_order` / `failed`）。
 
 #### 5.3.6 撤单
 
@@ -464,7 +473,7 @@ reconcile_diff(id, asset, local_total, remote_total, diff, detected_at,
 - **冻结幂等（用户决定）：** 同一订单再次冻结时，用户、资产、金额都相同则返回已有冻结单、不改余额；参数不同返回 `FREEZE_CONFLICT`。
 - **条件更新（用户决定）：** 一条语句加上差额并带条件 `available + Δ ≥ 0 AND frozen + Δ ≥ 0`（版本号照常加 1，但不比较），在行锁下串行执行，并发写不会丢失，只有余额真的不足才失败。一笔过账涉及的余额行按 `(user_id, asset)` 字节序（PostgreSQL `COLLATE "C"`）加锁，自己锁行的代码（如重置归还）必须按同一顺序，避免死锁。
 - 过账核心（`PostingService`）检查每种资产的分录之和为 0、金额非零且不超过 18 位小数；所有余额变化都经过它。
-- **实现（P5-T05）：** ledger 的 `listener/OrderEventsListener`（消费组 `ledger`）只处理 `OrderFilled` 和终态事件（`status` 为 `FILLED` / `CANCELED` / `EXPIRED` / `REJECTED`），`OrderAccepted` 直接跳过、不记消费。`OrderSettlementService.apply` 在一个事务里：`ConsumedEvents.markConsumed("ledger-order-events", eventId)` 去重 → 成交时 `settleTrade` + 估算手续费 `chargeFee` → 终态时 `unfreeze`（剩余为 0 不写分录）。同一事件既是最后一笔成交又是终态（`OrderFilled` + `FILLED`）时三步依次执行。订单没有冻结单（不该出现）时只记警告、不报错。处理失败（如成交超出冻结且可用不足）按 common-kafka 规则重试 3 次后进 `order.events.DLT`。
+- **实现（P5-T05）：** ledger 的 `listener/OrderEventsListener`（消费组 `ledger`）只处理 `OrderFilled` 和终态事件（`status` 为 `FILLED` / `CANCELED` / `EXPIRED` / `REJECTED`），`OrderAccepted` 直接跳过、不记消费。`OrderSettlementService.apply` 在一个事务里：`ConsumedEvents.markConsumed("ledger-order-events", eventId)` 去重 → 成交时 `settleTrade` + 估算手续费 `chargeFee` → 终态时 `unfreeze`（剩余为 0 不写分录）。同一事件既是最后一笔成交又是终态（`OrderFilled` + `FILLED`）时三步依次执行。**终态时等成交齐了再解冻（用户决定，2026-12-08，P5-T06）：** 回报可能乱序（`fill` 先于 `partial_fill`，或 `canceled` 先于最后一笔成交），这时终态事件里的累计成交量 `filledQty` 会大于 ledger 已入账的数量。已入账数量 = 该订单 `TRADE` 分录中基础货币 `EXTERNAL` 腿之和的绝对值（`LedgerEntryMapper.settledQty`，部分索引 `ledger_entry_order_idx`）。只有已入账数量达到 `filledQty` 才解冻；不够时只记日志，等迟到的 `OrderFilled` 入账后再解冻（它带的状态已经是终态）。如果某条成交回报彻底丢了，冻结会一直保留，由 P5-T07 的未完结订单轮询补齐。订单没有冻结单（不该出现）时只记警告、不报错。处理失败（如成交超出冻结且可用不足）按 common-kafka 规则重试 3 次后进 `order.events.DLT`。
 
 #### 5.4.5 手续费
 
@@ -973,6 +982,7 @@ flowchart LR
 | `trade_order_rejected_total` | Counter | reason | 拒单数（本地拒绝的 `rejectReason` 与 Alpaca 拒单 `ALPACA_<状态码>`） |
 | `order_submit_latency_seconds` | Histogram | type | SUBMITTING → ACCEPTED（下单调用耗时，只统计被受理的） |
 | `order_unknown_current` | Gauge | — | 当前 UNKNOWN 订单数 |
+| `order_trade_updates_total` | Counter | event, outcome | Leader 收到的成交回报，按 Alpaca 事件类型和处理结果（`applied` / `stale` / `ignored` / `foreign` / `unknown_order` / `failed`）计数（P5-T06） |
 | `alpaca_ratelimit_rejected_total` | Counter | bucket, priority | 令牌桶拒绝次数 |
 | `alpaca_http_requests_seconds` | Histogram | endpoint, status | Alpaca 调用耗时 |
 | `platform_funds_available` | Gauge | asset | PLATFORM 资金池余额 |

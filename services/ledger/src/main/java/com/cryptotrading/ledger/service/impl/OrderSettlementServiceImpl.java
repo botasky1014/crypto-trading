@@ -4,6 +4,7 @@ import com.cryptotrading.common.core.money.Decimals;
 import com.cryptotrading.common.kafka.idempotency.ConsumedEvents;
 import com.cryptotrading.ledger.config.LedgerProperties;
 import com.cryptotrading.ledger.mapper.BalanceFreezeMapper;
+import com.cryptotrading.ledger.mapper.LedgerEntryMapper;
 import com.cryptotrading.ledger.model.dto.OrderUpdate;
 import com.cryptotrading.ledger.model.dto.TradeSettlement;
 import com.cryptotrading.ledger.model.enums.TradeSide;
@@ -19,7 +20,12 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Fills and final states of orders (design.md 5.4.4, 5.4.5; P5-T05). Buy: the quote asset leaves the freeze, the base
  * asset arrives, the fee is taken from the base asset; sell: the other way round. Amounts are this fill's, not the
- * cumulative ones; the order's events arrive in order (key = userId).
+ * cumulative ones.
+ *
+ * <p>Trade updates can arrive out of order (a {@code fill} before the {@code partial_fill}), so a final event may
+ * report a cumulative fill the ledger has not booked yet: the rest of the freeze is released only once the booked
+ * quantity reaches the event's {@code filledQty} (decided 2026-12-08, P5-T06). The late fill's event carries the
+ * order's final status and releases it then.
  */
 @Service
 class OrderSettlementServiceImpl implements OrderSettlementService {
@@ -31,16 +37,19 @@ class OrderSettlementServiceImpl implements OrderSettlementService {
     private final ConsumedEvents consumedEvents;
     private final LedgerService ledger;
     private final BalanceFreezeMapper freezes;
+    private final LedgerEntryMapper entries;
     private final LedgerProperties properties;
 
     OrderSettlementServiceImpl(
             ConsumedEvents consumedEvents,
             LedgerService ledger,
             BalanceFreezeMapper freezes,
+            LedgerEntryMapper entries,
             LedgerProperties properties) {
         this.consumedEvents = consumedEvents;
         this.ledger = ledger;
         this.freezes = freezes;
+        this.entries = entries;
         this.properties = properties;
     }
 
@@ -62,12 +71,8 @@ class OrderSettlementServiceImpl implements OrderSettlementService {
     private void settle(OrderUpdate update) {
         BigDecimal qty = Objects.requireNonNull(update.fillQty(), "fillQty of an OrderFilled event");
         BigDecimal price = Objects.requireNonNull(update.fillPrice(), "fillPrice of an OrderFilled event");
-        int slash = update.symbol().indexOf('/');
-        if (slash <= 0) {
-            throw new IllegalArgumentException("Symbol without quote asset: " + update.symbol());
-        }
-        String base = update.symbol().substring(0, slash);
-        String quote = update.symbol().substring(slash + 1);
+        String base = baseAsset(update);
+        String quote = update.symbol().substring(base.length() + 1);
         ledger.settleTrade(
                 new TradeSettlement(update.orderId(), update.userId(), update.side(), base, quote, qty, price));
 
@@ -81,12 +86,34 @@ class OrderSettlementServiceImpl implements OrderSettlementService {
         }
     }
 
-    /** UNFREEZE of the remainder; an order without a freeze (never frozen) has nothing to release. */
+    /**
+     * UNFREEZE of the remainder once every fill is booked; an order without a freeze (never frozen) has nothing to
+     * release.
+     */
     private void release(OrderUpdate update) {
         if (freezes.selectByOrderIdForUpdate(update.orderId()) == null) {
             log.warn("Order {} is {} but has no freeze; nothing to release", update.orderId(), update.status());
             return;
         }
+        BigDecimal settled = entries.settledQty(Long.toString(update.orderId()), update.userId(), baseAsset(update));
+        if (settled.compareTo(update.filledQty()) < 0) {
+            log.info(
+                    "Order {} is {} with {} filled but {} booked; releasing after the missing fills",
+                    update.orderId(),
+                    update.status(),
+                    update.filledQty().stripTrailingZeros().toPlainString(),
+                    settled.stripTrailingZeros().toPlainString());
+            return;
+        }
         ledger.unfreeze(update.orderId());
+    }
+
+    /** BTC of BTC/USD. */
+    private static String baseAsset(OrderUpdate update) {
+        int slash = update.symbol().indexOf('/');
+        if (slash <= 0) {
+            throw new IllegalArgumentException("Symbol without quote asset: " + update.symbol());
+        }
+        return update.symbol().substring(0, slash);
     }
 }

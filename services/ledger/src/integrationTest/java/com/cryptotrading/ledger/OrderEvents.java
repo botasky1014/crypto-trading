@@ -11,21 +11,32 @@ public final class OrderEvents {
 
     private OrderEvents() {}
 
+    /**
+     * OrderFilled of one execution.
+     *
+     * @param filledQty the order's cumulative fill after the event (ahead of the fills when they came out of order)
+     */
     public static OrderEvent fill(
-            long orderId, String userId, String side, String status, String fillQty, String fillPrice) {
-        return event(orderId, userId, side, "OrderFilled", status, fillQty, fillPrice);
+            long orderId,
+            String userId,
+            String side,
+            String status,
+            String fillQty,
+            String fillPrice,
+            String filledQty) {
+        return event(orderId, userId, side, "OrderFilled", status, fillQty, fillPrice, filledQty);
     }
 
     public static OrderEvent rejected(long orderId, String userId, String side) {
-        return event(orderId, userId, side, "OrderRejected", "REJECTED", null, null);
+        return event(orderId, userId, side, "OrderRejected", "REJECTED", null, null, "0");
     }
 
-    public static OrderEvent canceled(long orderId, String userId, String side) {
-        return event(orderId, userId, side, "OrderCanceled", "CANCELED", null, null);
+    public static OrderEvent canceled(long orderId, String userId, String side, String filledQty) {
+        return event(orderId, userId, side, "OrderCanceled", "CANCELED", null, null, filledQty);
     }
 
     public static OrderEvent accepted(long orderId, String userId, String side) {
-        return event(orderId, userId, side, "OrderAccepted", "ACCEPTED", null, null);
+        return event(orderId, userId, side, "OrderAccepted", "ACCEPTED", null, null, "0");
     }
 
     private static OrderEvent event(
@@ -35,7 +46,8 @@ public final class OrderEvents {
             String eventType,
             String status,
             @Nullable String fillQty,
-            @Nullable String fillPrice) {
+            @Nullable String fillPrice,
+            String filledQty) {
         return OrderEvent.newBuilder()
                 .setEventId(UUID.randomUUID())
                 .setEventType(eventType)
@@ -57,7 +69,7 @@ public final class OrderEvents {
                         eventType.equals("OrderRejected")
                                 ? null
                                 : UUID.randomUUID().toString())
-                .setFilledQty(BigDecimal.ZERO)
+                .setFilledQty(new BigDecimal(filledQty).setScale(18))
                 .setAvgFillPrice(null)
                 .setFillQty(fillQty == null ? null : new BigDecimal(fillQty))
                 .setFillPrice(fillPrice == null ? null : new BigDecimal(fillPrice))

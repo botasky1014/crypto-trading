@@ -32,6 +32,7 @@ public class OrderEventsListener {
                 event.getSymbol(),
                 TradeSide.valueOf(event.getSide()),
                 event.getStatus(),
+                event.getFilledQty(),
                 event.getFillQty(),
                 event.getFillPrice());
         if (!OrderUpdate.FILLED_EVENT.equals(update.eventType()) && !update.isFinal()) {

@@ -19,6 +19,8 @@ dependencies {
     implementation project(':libs:alpaca-spring-boot-starter')
     implementation project(':libs:common-kafka')
     implementation project(':libs:events-schema')
+    // The trade updates connection is held by the leader of role order-trade-updates (P5-T06).
+    implementation project(':libs:common-leader')
     implementation 'org.springframework.boot:spring-boot-starter-grpc-client'
     implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
     implementation 'org.springframework.cloud:spring-cloud-starter-loadbalancer'
@@ -45,6 +47,8 @@ dependencies {
     integrationTestImplementation project(':libs:risk-proto')
     integrationTestImplementation project(':libs:events-schema')
     integrationTestImplementation project(':libs:alpaca-spring-boot-starter')
+    integrationTestImplementation project(':libs:common-leader')
+    integrationTestImplementation 'io.micrometer:micrometer-core'
     integrationTestImplementation 'org.awaitility:awaitility'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'

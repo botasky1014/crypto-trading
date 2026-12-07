@@ -79,4 +79,31 @@ public interface OrderMapper extends BaseMapper<Order> {
             @Param("rejectReason") @Nullable String rejectReason,
             @Param("updatedAt") Instant updatedAt,
             @Param("updatedBy") String updatedBy);
+
+    /** The order, locked until the end of the transaction (trade updates, P5-T06); null when unknown. */
+    @Select("SELECT * FROM orders WHERE id = #{id} FOR UPDATE")
+    @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
+    @Nullable
+    Order selectForUpdate(@Param("id") long id);
+
+    /**
+     * Raises the cumulative fill without a status change (a fill reported in a status whose transition table has no
+     * fill edge, e.g. CANCEL_REQUESTED, or a cancel reported before a fill): only when larger than the stored one.
+     *
+     * @return 1 when raised, 0 when the stored fill is not smaller
+     */
+    @Update("""
+            <script>
+            UPDATE orders
+            SET filled_qty = #{filledQty}, version = version + 1, updated_at = #{updatedAt}, updated_by = #{updatedBy}
+            <if test="avgFillPrice != null">, avg_fill_price = #{avgFillPrice}</if>
+            WHERE id = #{id} AND filled_qty &lt; #{filledQty}
+            </script>
+            """)
+    int raiseFilledQty(
+            @Param("id") long id,
+            @Param("filledQty") BigDecimal filledQty,
+            @Param("avgFillPrice") @Nullable BigDecimal avgFillPrice,
+            @Param("updatedAt") Instant updatedAt,
+            @Param("updatedBy") String updatedBy);
 }

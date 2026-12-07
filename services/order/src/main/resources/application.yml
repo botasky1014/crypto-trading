@@ -65,6 +65,11 @@ spring:
     default-schema: order
     create-schemas: false
 
+crypto-trading:
+  leader:
+    # Only the leader holds the trade updates connection (design.md 5.3.5, A2); lock INT_LOCK, epochs leader_epoch.
+    role: order-trade-updates
+
 springdoc:
   api-docs:
     # Aggregated by the gateway for Swagger UI; anonymous by design (design.md 8.2).

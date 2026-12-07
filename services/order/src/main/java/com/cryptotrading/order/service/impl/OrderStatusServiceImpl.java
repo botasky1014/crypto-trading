@@ -14,6 +14,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
@@ -76,6 +77,24 @@ class OrderStatusServiceImpl implements OrderStatusService {
         if (change.rejectReason() != null) {
             order.setRejectReason(change.rejectReason());
         }
+        return true;
+    }
+
+    @Override
+    public boolean raiseFilledQty(Order order, BigDecimal cumulativeQty, @Nullable BigDecimal avgFillPrice) {
+        long id = Objects.requireNonNull(order.getId(), "order id");
+        Instant now = clock.instant();
+        String updatedBy = actor.currentActor();
+        if (mapper.raiseFilledQty(id, cumulativeQty, avgFillPrice, now, updatedBy) == 0) {
+            return false;
+        }
+        order.setFilledQty(cumulativeQty);
+        if (avgFillPrice != null) {
+            order.setAvgFillPrice(avgFillPrice);
+        }
+        order.setVersion(Objects.requireNonNull(order.getVersion(), "order version") + 1);
+        order.setUpdatedAt(now);
+        order.setUpdatedBy(updatedBy);
         return true;
     }
 }
