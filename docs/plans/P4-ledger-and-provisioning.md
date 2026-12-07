@@ -124,10 +124,20 @@
 **验证：** 用 `svc-account` 的令牌调用 provision 成功；用用户令牌调用返回 403；经 gateway 访问 `/internal/...` 返回 404。
 
 **Checklist：**
-- [ ] scope 校验生效
-- [ ] 令牌自动获取与缓存
-- [ ] gateway 不暴露内部接口
-- [ ] realm 文件已更新，客户端密钥不在仓库中
+- [x] scope 校验生效
+- [x] 令牌自动获取与缓存
+- [x] gateway 不暴露内部接口
+- [x] realm 文件已更新，客户端密钥不在仓库中
+
+**完成记录（2026-12-07）：**
+- Keycloak：client scope `internal.ledger` / `internal.order` / `internal.strategy`；confidential client `svc-account`（三个 scope）、`svc-order`（`internal.ledger`）、`svc-strategy`（`internal.order`），只开 client_credentials，默认 scope 只有 `basic` 和授予的 internal scope（令牌里没有 realm 角色）。`scripts/keycloak-service-clients.sh` 在运行中的 Keycloak 里幂等地创建 / 更新它们（realm 文件只在 realm 不存在时导入），`scripts/dev.sh up core` 自动执行；之后用 `scripts/keycloak-export.sh` 导出回 `deploy/keycloak/realm-crypto-trading.json`（加了 client scope 后只能整体导出，文件变长）。用一个临时 Keycloak 导入该文件验证过：三个 client 都能拿到令牌、scope 正确、错误密钥被拒。
+- 密钥：`.env.local` 的 `KEYCLOAK_CLIENT_SECRET_SVC_ACCOUNT` / `_ORDER` / `_STRATEGY`（`dev.sh` 生成，Compose 传给 Keycloak 替换占位符）；`scripts/vault-init.sh` 写入 Vault `secret/crypto-trading/keycloak/<client>`（字段 `crypto-trading.internal-client.client-secret`），策略 `account` / `order` / `strategy` 各自只能读自己的。account 在 P4-T05 导入这条 Vault 路径。
+- common-web：`/internal/**` 要求 `SCOPE_internal.<spring.application.name>`（`crypto-trading.security.internal-scope` 可改；没有服务名时全部拒绝）。`InternalHttpClients.create(Api.class, "ledger")`：HTTP Interface 客户端，client_credentials 令牌由 Spring Security OAuth2 Client 获取并缓存（全服务共用一个令牌，过期前 60 秒或对方返回 401 / 403 后重新获取），经 LoadBalancer 按服务名访问（`crypto-trading.internal-client.urls.<服务>` 可指定固定地址）；需要调用内部接口的服务加 `spring-boot-starter-security-oauth2-client` 和 `spring-cloud-starter-loadbalancer`。
+- ledger：`POST /internal/accounts/{userId}/provision`（`ProvisionService`：先建 `ledger.provision.assets` 的余额行，按过账顺序锁 PLATFORM 和用户的行，已有 `ref_type = PROVISION` 的划拨则直接返回；PLATFORM USD 不足返回 `INSUFFICIENT_PLATFORM_FUNDS`、不划拨；金额 `ledger.provision.amount`，默认 1000，Nacos 可动态改）、`POST /internal/freezes`、`DELETE /internal/freezes/{orderId}`。新错误码 `INVALID_ACCOUNT`（PLATFORM 不能开户、不能冻结）。
+- gateway：`InternalPathWebFilter` 在安全检查和路由之前对 `/internal`、`/internal/**`（含多余斜杠）返回 404 Problem Details。
+- 验证：
+  - 自动化：common-web `InternalHttpClientsTest` 7 个（令牌只取一次并复用、多个客户端共用、快过期重新获取、401 后丢弃旧令牌、走负载均衡、没有地址时报错、自动配置）、`SecurityRulesTest` 16 个；ledger `InternalApiIntegrationTest` 7 个（只有 `internal.ledger` 能进、开户幂等、10 个并发开户只划拨一次、资金不足后补足再开户、PLATFORM 不能开户、冻结 201 / 200 / 409 / 204 / 404、参数校验）；gateway `GatewayIntegrationTest` 12 个（新增：即使配置了 `/internal/**` 路由，带令牌、不带令牌、POST 都是 404，后端收不到请求）。`./gradlew build` 通过。
+  - 实际环境（`up core mq mock`，ledger 与 gateway `bootRun`，真实 Keycloak 令牌）：`svc-account` 的令牌调用 provision 返回 200 `FUNDED`、用户 USD 1000、PLATFORM 减少 1000，再调返回 `newlyFunded: false`；alice、admin 的用户令牌和 `svc-strategy`（只有 `internal.order`）的令牌都是 403，无令牌 401；经 gateway（8080）访问 `/internal/...`，即使带 `svc-account` 令牌也是 404。
 
 ---
 

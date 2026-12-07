@@ -436,3 +436,14 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **加锁顺序与排序规则**：Java 的 `String.compareTo` 是 UTF-16 码元序，和 PostgreSQL 默认排序规则（glibc / ICU 的语言排序，会忽略 `-` 等符号）不一定一致。`SELECT ... FOR UPDATE` 要和 Java 里的加锁顺序一致，就写 `ORDER BY user_id COLLATE "C", asset COLLATE "C"`。
 - **测试之间的连带失败**：并发测试失败后线程池 `shutdownNow` 并不会中止正在执行的数据库事务，下一个测试 `TRUNCATE` 时可能和这些残留事务死锁。看到这种连带失败，先修第一个失败。
 - **Gradle 守护进程找不到 `pnpm`**（`A problem occurred starting process 'command 'pnpm''`）：Java 启动外部命令时按守护进程自己启动时的 PATH 查找，fnm 的 `fnm_multishells/<id>` 目录是每个 shell 临时的，旧 shell 结束后守护进程里的 PATH 就失效了。`./gradlew --stop` 后重新构建即可。
+
+## P4-T04：Keycloak 26.8 服务客户端、Spring Security 7.1 OAuth2 Client（2026-12-07）
+
+- **realm 文件里出现 `clientScopes`，Keycloak 导入时就不再创建默认的 client scope**（`profile`、`email`、`roles`、`basic` 等）。所以不能只在手写的 realm 文件里加三个 internal scope；要在运行中的 Keycloak 里创建，再用 `scripts/keycloak-export.sh` 整体导出（文件因此从约 300 行变成约 3000 行）。
+- 导出脚本只保留 `admin`、`alice` 两个用户，服务账号用户（`service-account-svc-*`）不在文件里；导入时 Keycloak 会为 `serviceAccountsEnabled` 的 client 自动创建服务账号用户。用临时容器导入验证过，client_credentials 正常。
+- client_credentials 令牌的 `sub` 来自 `basic` scope（Keycloak 25 起），去掉 `basic` 令牌就没有 `sub`。服务 client 只保留 `basic` 和 internal scope，令牌没有 `realm_access`，服务账号不会因为默认角色 `user` 拿到用户权限。
+- **Keycloak 镜像里没有 `awk`**；`kcadm.sh` 的 CSV 输出用 bash 的 `while IFS=, read` 处理。kcadm 的登录配置默认写在容器的 `~/.keycloak/kcadm.config`，脚本用 `--config <临时文件>` 并在结束时删除。
+- **macOS 自带 bash 3.2**（`/usr/bin/env bash` 找到的是它）：没有关联数组（`local -A`），脚本只用普通数组。
+- **Spring Security 7.1 的 `OAuth2ClientHttpRequestInterceptor`** 给 `RestClient` 加令牌：client_credentials 要用 `setPrincipalResolver` 固定一个主体（否则按当前登录用户分别缓存令牌），`setAuthorizationFailureHandler(authorizationFailureHandler(clientService))` 在对方返回 401 / 403 时删除缓存的令牌。默认时钟偏差 60 秒：`expires_in` 小于 60 的令牌每次都会重新获取。
+- **LoadBalancer**：不要定义 `@LoadBalanced RestClient.Builder` bean（会替换 Spring Boot 的 `RestClient.Builder`，Alpaca starter 等所有 RestClient 都会去做服务发现）；`InternalHttpClients` 只给自己的客户端加 Spring Cloud 的 `DeferringLoadBalancerInterceptor`。
+- 测试：`WebTestClient` 把 `//internal/...` 当成协议相对 URL（主机名 `internal`），多余斜杠的情况放在单元测试里测。用 `admin-cli` 的密码模式拿到的用户令牌没有 `realm_access`（作用域不同），只适合测"没有 internal scope"，不能代表前端用户令牌。

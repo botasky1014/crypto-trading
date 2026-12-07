@@ -25,13 +25,18 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
  * The default rules end to end: a real Bearer header goes through the filter chain and the
  * Keycloak converter. Only the signature check is replaced by a decoder that knows three tokens.
  */
-@SpringBootTest
+// The service's name decides the scope its /internal/** needs: internal.sample.
+@SpringBootTest(properties = "spring.application.name=sample")
 @AutoConfigureMockMvc
 class SecurityRulesTest {
 
     static final String USER_TOKEN = "user-token";
     static final String ADMIN_TOKEN = "admin-token";
     static final String NO_ROLE_TOKEN = "no-role-token";
+    /** Service client allowed to call this service: scope internal.sample. */
+    static final String SERVICE_TOKEN = "service-token";
+    /** Service client of another service's internal API only. */
+    static final String OTHER_SERVICE_TOKEN = "other-service-token";
 
     @TestConfiguration
     static class FakeKeycloak {
@@ -42,8 +47,23 @@ class SecurityRulesTest {
                 case USER_TOKEN -> jwt(token, "alice", List.of("user", "offline_access"));
                 case ADMIN_TOKEN -> jwt(token, "admin", List.of("user", "admin"));
                 case NO_ROLE_TOKEN -> jwt(token, "service", List.of());
+                case SERVICE_TOKEN -> serviceJwt(token, "internal.sample internal.order");
+                case OTHER_SERVICE_TOKEN -> serviceJwt(token, "internal.order");
                 default -> throw new BadJwtException("Invalid token");
             };
+        }
+
+        /** What Keycloak issues for a client_credentials grant of a svc-* client: scopes, no realm roles. */
+        private static Jwt serviceJwt(String token, String scope) {
+            return Jwt.withTokenValue(token)
+                    .header("alg", "RS256")
+                    .issuer(SecurityDefaults.ISSUER_URI)
+                    .subject("service-account-sub")
+                    .claim("azp", "svc-account")
+                    .claim("scope", scope)
+                    .issuedAt(Instant.now())
+                    .expiresAt(Instant.now().plusSeconds(300))
+                    .build();
         }
 
         private static Jwt jwt(String token, String username, List<String> roles) {
@@ -119,10 +139,22 @@ class SecurityRulesTest {
     }
 
     @Test
-    void internalApiIsClosedForEveryone() {
-        assertThat(get("/internal/ping", USER_TOKEN)).hasStatus(403);
+    void internalApiNeedsTheServiceScope() {
+        assertThat(get("/internal/ping", SERVICE_TOKEN)).hasStatusOk();
+
+        // Users (admins included) never carry internal scopes; another service's scope is not enough.
+        MvcTestResult asUser = get("/internal/ping", USER_TOKEN);
+        assertThat(asUser).hasStatus(403);
+        assertThat(asUser).bodyJson().extractingPath("$.code").isEqualTo("FORBIDDEN");
         assertThat(get("/internal/ping", ADMIN_TOKEN)).hasStatus(403);
+        assertThat(get("/internal/ping", OTHER_SERVICE_TOKEN)).hasStatus(403);
         assertThat(mvc.get().uri("/internal/ping").exchange()).hasStatus(401);
+    }
+
+    @Test
+    void serviceTokensHaveNoUserRole() {
+        // A service token passes "authenticated" rules but never the admin API.
+        assertThat(get("/api/admin/ping", SERVICE_TOKEN)).hasStatus(403);
     }
 
     /** Anonymous paths pass the filter chain; there is no Actuator or springdoc here, so they end in 404. */

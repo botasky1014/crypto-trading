@@ -6,3 +6,7 @@ ledger:
   platform-init:
     # Attempts at startup when Alpaca or the database is not reachable yet (2 s, doubled each time).
     startup-attempts: 6
+  # Opening a user's account (design.md 5.1.1, P4-T04): USD from PLATFORM, and the balance rows every user gets.
+  provision:
+    amount: 1000
+    assets: [USD, BTC, ETH, SOL, LTC, DOGE]

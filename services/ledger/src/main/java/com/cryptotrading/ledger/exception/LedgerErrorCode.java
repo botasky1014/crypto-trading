@@ -8,6 +8,8 @@ public enum LedgerErrorCode implements ErrorCode {
     INSUFFICIENT_BALANCE(409),
     /** PLATFORM has too little of the asset (allocation, reclaim of a negative reconcile diff, ...). */
     INSUFFICIENT_PLATFORM_FUNDS(409),
+    /** The account cannot be used here (e.g. PLATFORM where a user is expected). */
+    INVALID_ACCOUNT(400),
     /** Zero, negative where not allowed, or more than 18 decimal places. */
     INVALID_AMOUNT(400),
     /** The entries of a posting do not sum to 0 per asset (invariant 1); a programming error. */

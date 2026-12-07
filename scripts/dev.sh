@@ -13,7 +13,8 @@
 # every key of .env.example that is missing from .env.local (except the Alpaca key, which you
 # fill in yourself); existing values are never changed.
 # `up core` also creates the Nacos namespaces, publishes missing initial configs (deploy/nacos/),
-# sets up the Nacos service accounts (svc-dev, config-admin) and runs scripts/vault-init.sh.
+# sets up the Nacos service accounts (svc-dev, config-admin) and runs scripts/vault-init.sh and
+# scripts/keycloak-service-clients.sh.
 # `up mock` first builds the alpaca-mock image (./gradlew :tools:alpaca-mock:jibDockerBuild).
 set -euo pipefail
 
@@ -225,6 +226,9 @@ cmd_up() {
       init_nacos_admin; init_nacos_configs; init_nacos_accounts
       # Vault dev mode loses everything on restart: re-create the secrets, policies and AppRoles.
       "$ROOT_DIR/scripts/vault-init.sh" || echo "warning: scripts/vault-init.sh failed" >&2
+      # Service clients and their secrets also for a realm imported before P4-T04 (the file is not re-imported).
+      "$ROOT_DIR/scripts/keycloak-service-clients.sh" >/dev/null \
+        || echo "warning: scripts/keycloak-service-clients.sh failed" >&2
     fi
   done
   compose ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'

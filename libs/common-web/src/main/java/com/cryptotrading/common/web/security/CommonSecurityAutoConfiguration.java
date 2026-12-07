@@ -4,6 +4,9 @@ import com.cryptotrading.common.web.problem.ProblemDetailsSecurityHandler;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -13,6 +16,8 @@ import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
+import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -29,7 +34,8 @@ import tools.jackson.databind.json.JsonMapper;
  *   <caption>Rules, first match wins</caption>
  *   <tr><td>{@code /actuator/health/**}, {@code /actuator/info}, {@code /actuator/prometheus},
  *       {@code /v3/api-docs/**}, {@code /error}</td><td>anonymous</td></tr>
- *   <tr><td>{@code /internal/**}</td><td>denied (opened to service accounts in P4)</td></tr>
+ *   <tr><td>{@code /internal/**}</td><td>scope {@code internal.<spring.application.name>} (service clients,
+ *       P4-T04), overridable with {@value #INTERNAL_SCOPE}; user tokens never carry it</td></tr>
  *   <tr><td>{@code /api/admin/**}</td><td>role {@code admin}</td></tr>
  *   <tr><td>everything else</td><td>any authenticated user</td></tr>
  * </table>
@@ -52,11 +58,33 @@ import tools.jackson.databind.json.JsonMapper;
 @ConditionalOnClass({DispatcherServlet.class, SecurityFilterChain.class})
 public class CommonSecurityAutoConfiguration {
 
+    private static final Logger log = LoggerFactory.getLogger(CommonSecurityAutoConfiguration.class);
+
     static final String EXTRA_ANONYMOUS_PATHS = "crypto-trading.security.anonymous-paths";
+
+    /** Scope a token needs for this service's {@code /internal/**} (design.md 8.1, 7.2). */
+    static final String INTERNAL_SCOPE = "crypto-trading.security.internal-scope";
 
     static final String[] ANONYMOUS_PATHS = {
         "/actuator/health/**", "/actuator/info", "/actuator/prometheus", "/v3/api-docs/**", "/error"
     };
+
+    /**
+     * {@code internal.<application name>} unless {@value #INTERNAL_SCOPE} says otherwise; {@code null} (everything
+     * under {@code /internal} denied) when neither is set.
+     */
+    static @Nullable String internalScope(Environment environment) {
+        String configured = environment.getProperty(INTERNAL_SCOPE);
+        if (configured != null && !configured.isBlank()) {
+            return configured;
+        }
+        String application = environment.getProperty("spring.application.name");
+        if (application == null || application.isBlank()) {
+            log.warn("No spring.application.name and no {}: /internal/** is denied to everyone", INTERNAL_SCOPE);
+            return null;
+        }
+        return "internal." + application;
+    }
 
     @Bean
     @ConditionalOnMissingBean
@@ -82,12 +110,16 @@ public class CommonSecurityAutoConfiguration {
                 .orElse(List.of());
         String[] anonymousPaths =
                 Stream.concat(Arrays.stream(ANONYMOUS_PATHS), extra.stream()).toArray(String[]::new);
+        String internalScope = internalScope(environment);
         return http.authorizeHttpRequests(auth -> auth.requestMatchers(HttpMethod.OPTIONS, "/**")
                         .permitAll()
                         .requestMatchers(anonymousPaths)
                         .permitAll()
                         .requestMatchers("/internal/**")
-                        .denyAll()
+                        .access(
+                                internalScope == null
+                                        ? AuthorizationManagers.anyOf()
+                                        : AuthorityAuthorizationManager.hasAuthority("SCOPE_" + internalScope))
                         .requestMatchers("/api/admin/**")
                         .hasRole("ADMIN")
                         .anyRequest()

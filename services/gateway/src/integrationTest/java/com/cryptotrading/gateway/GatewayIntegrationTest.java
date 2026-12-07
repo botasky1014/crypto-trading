@@ -16,6 +16,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -61,7 +63,11 @@ import reactor.core.publisher.Mono;
             "spring.cloud.gateway.server.webflux.routes[1].id=backend-api-docs",
             "spring.cloud.gateway.server.webflux.routes[1].uri=${test.backend-url}",
             "spring.cloud.gateway.server.webflux.routes[1].predicates[0]=Path=/api-docs/backend",
-            "spring.cloud.gateway.server.webflux.routes[1].filters[0]=SetPath=/v3/api-docs"
+            "spring.cloud.gateway.server.webflux.routes[1].filters[0]=SetPath=/v3/api-docs",
+            // A route by mistake to a service's internal API: the gateway must still never forward /internal/**.
+            "spring.cloud.gateway.server.webflux.routes[2].id=misconfigured-internal",
+            "spring.cloud.gateway.server.webflux.routes[2].uri=${test.backend-url}",
+            "spring.cloud.gateway.server.webflux.routes[2].predicates[0]=Path=/internal/**"
         })
 class GatewayIntegrationTest {
 
@@ -295,5 +301,28 @@ class GatewayIntegrationTest {
                 .jsonPath("$.oauth2RedirectUrl")
                 .value(url -> assertThat((String) url).endsWith("/swagger-ui/oauth2-redirect.html"));
         client.get().uri("/actuator/health").exchange().expectStatus().isOk();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/internal/accounts/u1/provision", "/internal", "/internal/", "/internal//freezes/1"})
+    void internalApisAreNeverForwardedEvenWithARouteForThem(String path) {
+        // With a valid user token, without a token, by POST: always 404 Problem Details, and the backend sees nothing.
+        get(path, ALICE)
+                .expectStatus()
+                .isNotFound()
+                .expectHeader()
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .expectBody()
+                .jsonPath("$.code")
+                .isEqualTo("NOT_FOUND");
+        client.get().uri(path).exchange().expectStatus().isNotFound();
+        client.post()
+                .uri(path)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + ALICE)
+                .exchange()
+                .expectStatus()
+                .isNotFound();
+
+        assertThat(RECEIVED).isEmpty();
     }
 }

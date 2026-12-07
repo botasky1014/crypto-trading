@@ -42,6 +42,10 @@ dependencies {
     integrationTestImplementation 'com.redis:testcontainers-redis'
     integrationTestImplementation 'org.awaitility:awaitility'
     integrationTestImplementation 'net.jqwik:jqwik'
+    // Internal API through the real security filter chain (P4-T04).
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
     integrationTestImplementation project(':libs:common-kafka')
 }
 

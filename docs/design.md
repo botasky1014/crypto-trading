@@ -792,6 +792,10 @@ sequenceDiagram
 
 内部调用使用 Keycloak client_credentials 令牌 + mTLS，按 scope 授权。
 
+- **实现（P4-T04）：** 每个服务的 `/internal/**` 要求 scope `internal.<服务名>`（common-web 默认规则，`crypto-trading.security.internal-scope` 可改）。授予：`svc-account` → `internal.ledger`、`internal.order`、`internal.strategy`；`svc-order` → `internal.ledger`；`svc-strategy` → `internal.order`（P7 策略下单）。服务客户端的令牌只带 `basic` 和这些 scope，没有 realm 角色，所以也调不了 `/api/admin/**`；用户令牌没有 internal scope。调用方用 common-web 的 `InternalHttpClients`（HTTP Interface + LoadBalancer，client_credentials 令牌自动获取、全服务共用、过期前 60 秒或收到 401 / 403 后重新获取）。
+- gateway 在安全检查和路由之前对 `/internal` 及其下所有路径直接返回 404，即使 Nacos 里误加了路由也不会转发。
+- `POST /internal/accounts/{userId}/provision` 总是返回 200：`fundingStatus`（`FUNDED` / `INSUFFICIENT_PLATFORM_FUNDS`）、`newlyFunded`（只有真正划拨的那次为 true）、用户各资产余额。资金不足时只建余额行、不划拨，之后可以再调。`POST /internal/freezes` 新建返回 201、重复返回 200；`DELETE /internal/freezes/{orderId}` 幂等返回 204。
+
 ### 7.3 浏览器 WebSocket 协议（market-data）
 
 ```jsonc
@@ -833,7 +837,8 @@ sequenceDiagram
 | Client `svc-*` | 每个需要调用内部接口的服务一个 confidential client，client_credentials |
 | Client `grafana` | Grafana 单点登录，只允许 `admin` 角色 |
 | Realm 角色 | `user`（注册默认）、`admin` |
-| Client scope | `internal.ledger`、`internal.order`、`internal.strategy`，按需授予服务 client |
+| Client scope | `internal.ledger`、`internal.order`、`internal.strategy`，按需授予服务 client（授予关系见 7.2） |
+| 服务 client 密钥 | `.env.local` 的 `KEYCLOAK_CLIENT_SECRET_SVC_*`：导入 realm 时替换占位符，同时由 `scripts/vault-init.sh` 写入 Vault `secret/crypto-trading/keycloak/<client>`，服务只从 Vault 读取 |
 | 其他 | 访问令牌 5 分钟、刷新令牌 30 分钟；MFA（TOTP / Passkey）可选；登录失败锁定策略 |
 
 realm 配置导出为 `deploy/keycloak/realm-crypto-trading.json`，启动时自动导入。
@@ -844,7 +849,7 @@ realm 配置导出为 `deploy/keycloak/realm-crypto-trading.json`，启动时自
 2. gateway 校验 JWT，按用户限流，再把请求连同原 `Authorization` 头原样转发给后端服务。
 3. 各服务作为 Resource Server **再次校验** JWT，自定义 `JwtAuthenticationConverter` 映射 Keycloak 角色。
 4. 资源级授权：所有查询和操作以 JWT 的 `sub` 作为用户 ID，不接受请求参数中的 userId；`/api/admin/**` 要求 `admin` 角色。
-5. 匿名可访问的只有平台端点：`/actuator/health/**`、`/actuator/info`、`/actuator/prometheus`（Prometheus 不带令牌抓取；K8s 中由 NetworkPolicy 限制访问来源）和 `/v3/api-docs/**`；`/internal/**` 在 P4 之前全部拒绝，之后只对服务账号开放。
+5. 匿名可访问的只有平台端点：`/actuator/health/**`、`/actuator/info`、`/actuator/prometheus`（Prometheus 不带令牌抓取；K8s 中由 NetworkPolicy 限制访问来源）和 `/v3/api-docs/**`；`/internal/**` 在 P4 之前全部拒绝，P4-T04 起只对带 `internal.<服务名>` scope 的服务账号开放。
 
 ### 8.3 平台 Alpaca Key 保护
 

@@ -1,5 +1,6 @@
 package com.cryptotrading.gateway.config;
 
+import com.cryptotrading.gateway.filter.InternalPathWebFilter;
 import com.cryptotrading.gateway.problem.ProblemDetailsErrorWebExceptionHandler;
 import com.cryptotrading.gateway.problem.ProblemDetailsWebFilter;
 import com.cryptotrading.gateway.problem.ProblemDetailsWriter;
@@ -20,6 +21,12 @@ public class ProblemDetailsConfig {
     @Bean
     ProblemDetailsWebFilter problemDetailsWebFilter(ProblemDetailsWriter writer) {
         return new ProblemDetailsWebFilter(writer);
+    }
+
+    /** /internal/** is never routed (design.md 7.2): 404 before security and routing. */
+    @Bean
+    InternalPathWebFilter internalPathWebFilter(ProblemDetailsWriter writer) {
+        return new InternalPathWebFilter(writer);
     }
 
     /** Before Spring Boot's handler (order -1), which then backs off as it is a missing-bean default. */
