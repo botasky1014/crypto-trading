@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.cryptotrading.account.model.dto.MeResponse;
 import com.cryptotrading.account.model.dto.PreferencesResponse;
 import com.cryptotrading.account.model.dto.UpdatePreferencesRequest;
+import com.cryptotrading.account.model.enums.FundingStatus;
 import com.cryptotrading.account.model.enums.Language;
 import com.cryptotrading.account.model.enums.PriceColor;
 import com.cryptotrading.account.model.enums.Theme;
@@ -58,6 +59,7 @@ class MeControllerTest {
                         "alice",
                         "alice@example.com",
                         UserStatus.ACTIVE,
+                        FundingStatus.INSUFFICIENT_PLATFORM_FUNDS,
                         Instant.parse("2026-11-30T08:00:00Z"),
                         new PreferencesResponse(null, null, PriceColor.RED_UP)));
 
@@ -67,6 +69,7 @@ class MeControllerTest {
                 .andExpect(jsonPath("$.username").value("alice"))
                 .andExpect(jsonPath("$.email").value("alice@example.com"))
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.fundingStatus").value("INSUFFICIENT_PLATFORM_FUNDS"))
                 .andExpect(jsonPath("$.createdAt").value("2026-11-30T08:00:00Z"))
                 .andExpect(jsonPath("$.preferences.priceColor").value("RED_UP"))
                 .andExpect(jsonPath("$.preferences.language").isEmpty())

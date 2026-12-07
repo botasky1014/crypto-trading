@@ -447,3 +447,9 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **Spring Security 7.1 的 `OAuth2ClientHttpRequestInterceptor`** 给 `RestClient` 加令牌：client_credentials 要用 `setPrincipalResolver` 固定一个主体（否则按当前登录用户分别缓存令牌），`setAuthorizationFailureHandler(authorizationFailureHandler(clientService))` 在对方返回 401 / 403 时删除缓存的令牌。默认时钟偏差 60 秒：`expires_in` 小于 60 的令牌每次都会重新获取。
 - **LoadBalancer**：不要定义 `@LoadBalanced RestClient.Builder` bean（会替换 Spring Boot 的 `RestClient.Builder`，Alpaca starter 等所有 RestClient 都会去做服务发现）；`InternalHttpClients` 只给自己的客户端加 Spring Cloud 的 `DeferringLoadBalancerInterceptor`。
 - 测试：`WebTestClient` 把 `//internal/...` 当成协议相对 URL（主机名 `internal`），多余斜杠的情况放在单元测试里测。用 `admin-cli` 的密码模式拿到的用户令牌没有 `realm_access`（作用域不同），只适合测"没有 internal scope"，不能代表前端用户令牌。
+
+## P4-T05：开户流程（2026-12-07）
+
+- **MapStruct 把 record 上的 `withXxx(...)` 方法当成目标属性**（`Unmapped target property: "withFundingStatus"`，因为开了 `unmappedTargetPolicy=ERROR`）。映射目标 record 上不要加 `with*` 复制方法，在 service 里重新构造。
+- **Keycloak 的 `admin-cli` 用密码模式拿到的令牌没有 `sub`**（没有 `basic` scope），服务会返回 401 `Access token has no subject`。要用真实用户令牌就走前端（`web` client，授权码 + PKCE）；在浏览器页面里可以从 `sessionStorage` 的 `oidc.user:*` 取到令牌做调试。
+- **`ProfileServiceImpl.getOrCreate` 不能整体加 `@Transactional`**：开户要在档案提交之后、事务之外调用 ledger（否则 ledger 慢或挂了会占着数据库事务，失败还会回滚档案）。用 `TransactionTemplate` 包住建档案的部分。

@@ -7,7 +7,7 @@ import zhCN from '../src/locales/zh-CN.json' with { type: 'json' }
 
 /**
  * Smoke test of the main sign-in flow (P1-T07): register a new user in Keycloak, come back signed
- * in, see live market data on the home page (P3-T09) and the trade page (P3-T10), see the user's
+ * in with the opening USD (P4-T05), see live market data on the home page (P3-T09) and the trade page (P3-T10), see the user's
  * email in the settings, switch the language, sign out. Texts come from the
  * locale files, so the test follows copy changes and contains no Chinese itself.
  *
@@ -52,10 +52,16 @@ test('register, sign in, see the profile, switch language, sign out', async ({ p
     expect(new URL(page.url()).searchParams.get('ui_locales')).toBe('en')
     expect(new URL(page.url()).searchParams.get('code_challenge_method')).toBe('S256')
 
+    // The first GET /api/me also opens the account in ledger (P4-T05).
+    const me = page.waitForResponse(
+      (response) => response.url().endsWith('/api/me') && response.request().method() === 'GET',
+    )
     await registerInKeycloak(page, user)
 
     await expect(page).toHaveURL('/')
     await expect(page.getByTestId('username')).toHaveText(user.username)
+    expect(await (await me).json()).toMatchObject({ fundingStatus: 'FUNDED' })
+    await expect(page.getByText(enUS.funding.insufficientTitle)).toHaveCount(0)
   })
 
   await test.step('the home page lists the pairs with live prices', async () => {

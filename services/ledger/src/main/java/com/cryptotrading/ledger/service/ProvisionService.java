@@ -1,6 +1,6 @@
 package com.cryptotrading.ledger.service;
 
-import com.cryptotrading.ledger.model.dto.ProvisionResponse;
+import com.cryptotrading.api.ledger.ProvisionResponse;
 
 /** Opening user accounts (design.md 5.1.1). */
 public interface ProvisionService {

@@ -1,6 +1,9 @@
 package com.cryptotrading.ledger.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.cryptotrading.api.ledger.BalanceResponse;
+import com.cryptotrading.api.ledger.FundingStatus;
+import com.cryptotrading.api.ledger.ProvisionResponse;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.core.money.Decimals;
 import com.cryptotrading.ledger.config.LedgerProperties;
@@ -8,12 +11,9 @@ import com.cryptotrading.ledger.exception.LedgerErrorCode;
 import com.cryptotrading.ledger.mapper.AccountBalanceMapper;
 import com.cryptotrading.ledger.mapper.LedgerEntryMapper;
 import com.cryptotrading.ledger.model.Accounts;
-import com.cryptotrading.ledger.model.dto.BalanceResponse;
-import com.cryptotrading.ledger.model.dto.ProvisionResponse;
 import com.cryptotrading.ledger.model.entity.AccountBalance;
 import com.cryptotrading.ledger.model.entity.LedgerEntry;
 import com.cryptotrading.ledger.model.enums.EntryType;
-import com.cryptotrading.ledger.model.enums.FundingStatus;
 import com.cryptotrading.ledger.service.LedgerService;
 import com.cryptotrading.ledger.service.ProvisionService;
 import java.math.BigDecimal;

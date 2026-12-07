@@ -17,6 +17,8 @@ export type Language = NonNullable<Preferences['language']>
 export type Theme = NonNullable<Preferences['theme']>
 export type PriceColor = Preferences['priceColor']
 export type UserStatus = Me['status']
+/** Whether the account got its opening USD; INSUFFICIENT_PLATFORM_FUNDS shows a notice (design.md 5.1.1). */
+export type FundingStatus = Me['fundingStatus']
 
 export const ME_QUERY_KEY = ['me'] as const
 

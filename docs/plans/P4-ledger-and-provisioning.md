@@ -154,9 +154,18 @@
 **验证：** 浏览器注册新用户 → 登录 → `/api/me` 显示已开户；数据库中 PLATFORM USD 减少 1,000、用户 USD 增加 1,000、两条分录和为 0。
 
 **Checklist：**
-- [ ] 开户幂等（并发与重试都只划拨一次）
-- [ ] 资金不足时的状态与提示正确（前端按 `fundingStatus` 显示中英文提示）
-- [ ] 余额变化实时推送
+- [x] 开户幂等（并发与重试都只划拨一次）
+- [x] 资金不足时的状态与提示正确（前端按 `fundingStatus` 显示中英文提示）
+- [x] 余额变化实时推送
+
+**完成记录（2026-12-07）：**
+- 用户决定：新建 `libs/ledger-api`（`LedgerInternalApi` + `ProvisionResponse`、`BalanceResponse`、`FundingStatus`、`FreezeRequest`、`FreezeResponse`，ledger 的控制器直接返回这些 record）；account 在 `user_profile.funding_status` 记录开户状态，`PENDING` 时每次 `/api/me` 重试，`FUNDED` / `INSUFFICIENT_PLATFORM_FUNDS` 后不再调用。已写入 design.md 5.1.1、11、11.2。
+- account：Flyway V2 加 `funding_status`（已有档案为 `PENDING`，下次访问时开户）；`ProfileServiceImpl.getOrCreate` 先在事务中建档案，再在事务外调用 `FundingService`；`client/LedgerClient` 经 common-web `InternalHttpClients` 调 ledger；Vault 导入 `secret/crypto-trading/keycloak/svc-account`（AppRole `account`）；`// AUDIT: ACCOUNT_PROVISION` 在 `FundingServiceImpl`；指标 `account_provision_total{result}`；`GET /api/me` 返回 `fundingStatus`。
+- market-data：`push/BalancePushListener` 消费 `ledger.events`（消费组 `market-data-balance-push`），发布 `{"ch":"user:balances","data":{"asset","available","frozen","ts"}}` 到 Redis `push:user:{userId}`（design.md 7.3 的格式加了 `frozen`、`ts`）。
+- 前端：`shared/components/FundingNotice.vue`（登录后在页面顶部，`INSUFFICIENT_PLATFORM_FUNDS` 时显示），`funding.*` 中英文文案；`pnpm -C web gen:api` 重新生成了类型。
+- 验证：
+  - 自动化：account `FirstVisitIntegrationTest` 7 个（新增：首次访问用服务令牌开户一次、16 个并发首次访问只划拨一次、资金不足只问一次且计数、ledger 失败时档案仍在且下次重试成功；ledger 与 Keycloak 令牌端点用 JDK HTTP 服务器模拟）、单元测试 20 个；market-data `BalancePushListenerTest` 3 个；前端 95 个（`FundingNotice` 中英文与不显示的情况）；E2E 冒烟测试新增"注册后 `/api/me` 为 `FUNDED`、没有资金不足提示"并通过；`./gradlew build` 通过。
+  - 浏览器（`up core mq mock`，ledger、account、market-data、gateway `bootRun`，`pnpm -C web dev`）：注册新用户 `p4t05-bob` → 自动登录 → `/api/me` 返回 `FUNDED`；数据库中 PLATFORM USD 从 99000 变为 98000、用户 USD 1000，这笔 `ALLOCATE` 的两条分录和为 0，事件已投递（outbox `SENT`），`account_provision_total{result="funded"}` 为 1。用该用户的令牌经 gateway 打开 WebSocket，以 `svc-order` 冻结 100 USD 再释放，依次收到 `user:balances` `available 900 / frozen 100` 和 `1000 / 0`。临时把该用户状态改成 `INSUFFICIENT_PLATFORM_FUNDS`，页面顶部显示中文和英文提示，验证后已改回。
 
 ---
 

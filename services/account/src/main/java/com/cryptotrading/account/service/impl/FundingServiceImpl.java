@@ -1,0 +1,88 @@
+package com.cryptotrading.account.service.impl;
+
+import com.cryptotrading.account.client.LedgerClient;
+import com.cryptotrading.account.mapper.UserProfileMapper;
+import com.cryptotrading.account.model.enums.FundingStatus;
+import com.cryptotrading.account.service.FundingService;
+import com.cryptotrading.api.ledger.ProvisionResponse;
+import com.cryptotrading.common.mybatis.fill.ActorProvider;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.stereotype.Service;
+
+/**
+ * Account opening against ledger (P4-T05). The call to ledger is made outside any database transaction (the
+ * profile exists already, committed); its outcome is stored with a conditional update. ledger allocates at most
+ * once per user, so concurrent or repeated calls are safe.
+ *
+ * <p>Metric {@code account_provision_total{result}}: {@code funded} (ledger allocated on this call),
+ * {@code insufficient_platform_funds} (stored for the first time; design.md 5.1.1 alerts on it), {@code error}
+ * (ledger not reachable, tried again later).
+ */
+@Service
+public class FundingServiceImpl implements FundingService {
+
+    private static final Logger log = LoggerFactory.getLogger(FundingServiceImpl.class);
+
+    static final String METRIC = "account.provision";
+
+    private final LedgerClient ledger;
+    private final UserProfileMapper profiles;
+    private final ActorProvider actor;
+    private final Clock clock;
+    private final Counter funded;
+    private final Counter insufficient;
+    private final Counter errors;
+
+    public FundingServiceImpl(
+            LedgerClient ledger,
+            UserProfileMapper profiles,
+            ActorProvider actor,
+            ObjectProvider<Clock> clock,
+            MeterRegistry meters) {
+        this.ledger = ledger;
+        this.profiles = profiles;
+        this.actor = actor;
+        this.clock = clock.getIfAvailable(Clock::systemUTC);
+        this.funded = counter(meters, "funded");
+        this.insufficient = counter(meters, "insufficient_platform_funds");
+        this.errors = counter(meters, "error");
+    }
+
+    private static Counter counter(MeterRegistry meters, String result) {
+        return Counter.builder(METRIC)
+                .description("Account openings by outcome (ledger allocated, PLATFORM short of USD, ledger failed)")
+                .tag("result", result)
+                .register(meters);
+    }
+
+    // AUDIT: ACCOUNT_PROVISION
+    @Override
+    public FundingStatus provision(String userId) {
+        ProvisionResponse response;
+        try {
+            response = ledger.provision(userId);
+        } catch (RuntimeException e) {
+            errors.increment();
+            log.warn("Opening the account of user {} failed, trying again on the next visit: {}", userId, e.toString());
+            return FundingStatus.PENDING;
+        }
+        FundingStatus status = switch (response.fundingStatus()) {
+            case FUNDED -> FundingStatus.FUNDED;
+            case INSUFFICIENT_PLATFORM_FUNDS -> FundingStatus.INSUFFICIENT_PLATFORM_FUNDS;
+        };
+        boolean stored = profiles.settleFunding(userId, status, clock.instant(), actor.currentActor()) == 1;
+        if (response.newlyFunded()) {
+            funded.increment();
+            log.info("Opened the account of user {}", userId);
+        } else if (status == FundingStatus.INSUFFICIENT_PLATFORM_FUNDS && stored) {
+            insufficient.increment();
+            log.warn("PLATFORM is short of USD: user {} was not funded", userId);
+        }
+        return status;
+    }
+}

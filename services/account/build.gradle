@@ -8,6 +8,12 @@ dependencies {
     implementation project(':libs:common-web')
     implementation project(':libs:common-mybatis')
     implementation project(':libs:common-observability')
+    // Opening the user's account in ledger (P4-T05): ledger's internal API contract, client_credentials tokens
+    // (common-web InternalHttpClients), service discovery, and the client secret from Vault.
+    implementation project(':libs:ledger-api')
+    implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
+    implementation 'org.springframework.cloud:spring-cloud-starter-loadbalancer'
+    implementation 'org.springframework.cloud:spring-cloud-starter-vault-config'
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-flyway'
@@ -28,6 +34,8 @@ dependencies {
     // The suite only sees the service's own classes; the libraries it compiles against are listed again.
     integrationTestImplementation project(':libs:common-web')
     integrationTestImplementation project(':libs:common-mybatis')
+    integrationTestImplementation project(':libs:ledger-api')
+    integrationTestImplementation 'io.micrometer:micrometer-core'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'
     integrationTestImplementation 'com.baomidou:mybatis-plus-spring-boot4-starter-test'

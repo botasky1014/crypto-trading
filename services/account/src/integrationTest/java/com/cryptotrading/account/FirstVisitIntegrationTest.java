@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -27,6 +29,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.client.RestClient;
@@ -54,8 +58,17 @@ class FirstVisitIntegrationTest {
     @LocalServerPort
     int port;
 
+    /** ledger and Keycloak's token endpoint (P4-T05): the first visit also opens the account. */
+    @DynamicPropertySource
+    static void ledger(DynamicPropertyRegistry registry) {
+        LedgerStub.register(registry);
+    }
+
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    MeterRegistry meters;
 
     @MockitoBean
     JwtDecoder jwtDecoder;
@@ -164,6 +177,86 @@ class FirstVisitIntegrationTest {
         assertThat(response.getStatusCode().value()).isEqualTo(401);
         assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
         assertThat(response.getBody()).containsEntry("code", "UNAUTHORIZED");
+    }
+
+    private double provisions(String result) {
+        Counter counter = meters.find("account.provision").tag("result", result).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    private String fundingStatus(String userId) {
+        return jdbc.queryForObject("SELECT funding_status FROM user_profile WHERE user_id = ?", String.class, userId);
+    }
+
+    @Test
+    void firstVisitOpensTheAccountOnceWithTheServiceToken() {
+        String userId = "3b4c5d6e-0000-4000-8000-00000000f001";
+        double funded = provisions("funded");
+
+        assertThat(me(userId).getBody()).containsEntry("fundingStatus", "FUNDED");
+        assertThat(me(userId).getBody()).containsEntry("fundingStatus", "FUNDED");
+
+        // Asked once; later visits read the stored status.
+        assertThat(LedgerStub.provisionCalls(userId)).isEqualTo(1);
+        assertThat(fundingStatus(userId)).isEqualTo("FUNDED");
+        assertThat(provisions("funded") - funded).isEqualTo(1);
+        // The call carried the client_credentials token of svc-account, not the user's token.
+        assertThat(LedgerStub.PROVISION_CALLS.stream()
+                        .filter(c -> c.getKey().equals(userId))
+                        .map(Map.Entry::getValue))
+                .allSatisfy(authorization -> assertThat(authorization).startsWith("Bearer svc-token-"));
+    }
+
+    @Test
+    void concurrentFirstVisitsFundOnce() throws Exception {
+        String userId = "3b4c5d6e-0000-4000-8000-00000000f002";
+        double funded = provisions("funded");
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<ResponseEntity<Map<String, Object>>>> futures = new ArrayList<>();
+        try (ExecutorService pool = Executors.newFixedThreadPool(CONCURRENT_REQUESTS)) {
+            for (int i = 0; i < CONCURRENT_REQUESTS; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return me(userId);
+                }));
+            }
+            start.countDown();
+            for (Future<ResponseEntity<Map<String, Object>>> future : futures) {
+                assertThat(future.get().getBody()).containsEntry("fundingStatus", "FUNDED");
+            }
+        }
+        // ledger allocates once however often it is asked; the metric counts that one allocation.
+        assertThat(provisions("funded") - funded).isEqualTo(1);
+        assertThat(fundingStatus(userId)).isEqualTo("FUNDED");
+    }
+
+    @Test
+    void platformShortOfUsdIsReportedAndNotAskedAgain() {
+        String userId = "3b4c5d6e-0000-4000-8000-00000000f003";
+        LedgerStub.insufficient(userId);
+        double insufficient = provisions("insufficient_platform_funds");
+
+        assertThat(me(userId).getBody()).containsEntry("fundingStatus", "INSUFFICIENT_PLATFORM_FUNDS");
+        assertThat(me(userId).getBody()).containsEntry("fundingStatus", "INSUFFICIENT_PLATFORM_FUNDS");
+
+        assertThat(LedgerStub.provisionCalls(userId)).isEqualTo(1);
+        assertThat(provisions("insufficient_platform_funds") - insufficient).isEqualTo(1);
+    }
+
+    @Test
+    void failingLedgerKeepsTheProfileAndTheNextVisitTriesAgain() {
+        String userId = "3b4c5d6e-0000-4000-8000-00000000f004";
+        LedgerStub.failNext(userId, 1);
+        double errors = provisions("error");
+
+        ResponseEntity<Map<String, Object>> first = me(userId);
+        assertThat(first.getStatusCode().value()).isEqualTo(200);
+        assertThat(first.getBody()).containsEntry("fundingStatus", "PENDING");
+        assertThat(count("user_profile", userId)).isEqualTo(1);
+        assertThat(provisions("error") - errors).isEqualTo(1);
+
+        assertThat(me(userId).getBody()).containsEntry("fundingStatus", "FUNDED");
+        assertThat(LedgerStub.provisionCalls(userId)).isEqualTo(2);
     }
 
     private static Map<String, Object> mapOf(String priceColor) {

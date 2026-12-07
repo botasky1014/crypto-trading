@@ -1,5 +1,6 @@
 package com.cryptotrading.marketdata.push;
 
+import com.cryptotrading.events.ledger.BalanceChanged;
 import com.cryptotrading.events.marketdata.Bar;
 import com.cryptotrading.events.marketdata.MarketTrade;
 import com.cryptotrading.events.marketdata.OrderBookSnapshot;
@@ -130,6 +131,20 @@ public class PushFrames {
             channels.forEach(array::add);
         }
         return Frame.control("error", json.writeValueAsString(node));
+    }
+
+    /**
+     * {@code {"ch":"user:balances","data":{"asset":"USD","available":"512.3","frozen":"0","ts":...}}}: a balance after
+     * a ledger posting (design.md 7.3; {@code frozen} and {@code ts} besides the documented fields, the frontend's
+     * balance list shows both). {@code ts} is when ledger changed it.
+     */
+    String balance(BalanceChanged event) {
+        ObjectNode data = json.createObjectNode();
+        data.put("asset", event.getAsset());
+        data.put("available", plain(event.getAvailable()));
+        data.put("frozen", plain(event.getFrozen()));
+        data.put("ts", event.getOccurredAt().toEpochMilli());
+        return message(Channels.USER_BALANCES, data);
     }
 
     private String message(String channel, ObjectNode data) {

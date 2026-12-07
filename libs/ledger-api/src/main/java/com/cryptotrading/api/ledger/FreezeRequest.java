@@ -1,4 +1,4 @@
-package com.cryptotrading.ledger.model.dto;
+package com.cryptotrading.api.ledger;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;

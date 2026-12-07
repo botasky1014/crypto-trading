@@ -137,6 +137,10 @@
       "falling": "下跌"
     }
   },
+  "funding": {
+    "insufficientTitle": "平台资金不足",
+    "insufficient": "平台资金不足，暂时无法为你的账户发放初始资金，请联系管理员。"
+  },
   "common": {
     "loading": "加载中…",
     "retry": "重试"

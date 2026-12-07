@@ -1,10 +1,10 @@
 package com.cryptotrading.ledger.service.impl;
 
+import com.cryptotrading.api.ledger.FreezeRequest;
+import com.cryptotrading.api.ledger.FreezeResponse;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.ledger.exception.LedgerErrorCode;
 import com.cryptotrading.ledger.model.Accounts;
-import com.cryptotrading.ledger.model.dto.FreezeRequest;
-import com.cryptotrading.ledger.model.dto.FreezeResponse;
 import com.cryptotrading.ledger.model.dto.FreezeResult;
 import com.cryptotrading.ledger.service.FreezeService;
 import com.cryptotrading.ledger.service.LedgerService;

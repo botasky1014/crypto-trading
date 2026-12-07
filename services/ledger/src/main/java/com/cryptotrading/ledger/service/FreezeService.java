@@ -1,7 +1,7 @@
 package com.cryptotrading.ledger.service;
 
-import com.cryptotrading.ledger.model.dto.FreezeRequest;
-import com.cryptotrading.ledger.model.dto.FreezeResponse;
+import com.cryptotrading.api.ledger.FreezeRequest;
+import com.cryptotrading.api.ledger.FreezeResponse;
 
 /** The internal freeze API on top of {@link LedgerService} (design.md 5.3.2). */
 public interface FreezeService {

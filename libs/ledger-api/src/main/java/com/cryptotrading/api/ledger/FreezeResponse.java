@@ -1,4 +1,4 @@
-package com.cryptotrading.ledger.model.dto;
+package com.cryptotrading.api.ledger;
 
 import java.math.BigDecimal;
 

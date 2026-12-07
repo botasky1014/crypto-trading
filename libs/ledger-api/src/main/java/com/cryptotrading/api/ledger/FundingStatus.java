@@ -1,4 +1,4 @@
-package com.cryptotrading.ledger.model.enums;
+package com.cryptotrading.api.ledger;
 
 /** Whether a user got the opening allocation (design.md 5.1.1). Part of the internal API, never rename. */
 public enum FundingStatus {

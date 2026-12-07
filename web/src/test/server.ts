@@ -11,6 +11,7 @@ export function sampleMe(preferences: Partial<Preferences> = {}): Me {
     username: 'alice',
     email: 'alice@example.com',
     status: 'ACTIVE',
+    fundingStatus: 'FUNDED',
     createdAt: '2026-11-30T08:01:01.843660Z',
     preferences: { language: null, theme: null, priceColor: 'RED_UP', ...preferences },
   }

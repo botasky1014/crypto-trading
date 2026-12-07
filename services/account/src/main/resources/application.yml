@@ -8,8 +8,12 @@ spring:
     virtual:
       enabled: true
   config:
-    # Required import: startup fails if Nacos or the config is missing.
-    import: nacos:account.yaml
+    # Required imports: startup fails if Nacos, the config or the Vault secret is missing.
+    # The Vault secret is the client secret of Keycloak client svc-account (field
+    # crypto-trading.internal-client.client-secret, scripts/vault-init.sh), for calls to ledger's internal API.
+    import:
+      - nacos:account.yaml
+      - vault://secret/crypto-trading/keycloak/svc-account
   cloud:
     nacos:
       # Namespace `dev` = Docker Compose environment (design.md 5.10). The initial account.yaml
@@ -26,6 +30,14 @@ spring:
         namespace: dev
         username: ${NACOS_USERNAME:svc-dev}
         password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
+    vault:
+      # AppRole `account` (scripts/vault-init.sh): read-only access to its own Keycloak client secret.
+      uri: ${VAULT_ADDR:http://127.0.0.1:8200}
+      authentication: APPROLE
+      app-role:
+        role-id: ${VAULT_ROLE_ID_ACCOUNT:}
+        secret-id: ${VAULT_SECRET_ID_ACCOUNT:}
+      fail-fast: true
   # Own schema and login role `account` (design.md 6.1; created by deploy/compose/postgres/init).
   # The role's search_path is `account`. The password comes from .env.local (Vault from P2 on).
   datasource:

@@ -15,6 +15,7 @@ public interface ProfileConverter {
     @Mapping(target = "username", source = "profile.username")
     @Mapping(target = "email", source = "profile.email")
     @Mapping(target = "status", source = "profile.status")
+    @Mapping(target = "fundingStatus", source = "profile.fundingStatus")
     @Mapping(target = "createdAt", source = "profile.createdAt")
     @Mapping(target = "preferences", source = "preference")
     MeResponse toMeResponse(UserProfile profile, UserPreference preference);

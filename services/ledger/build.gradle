@@ -12,6 +12,8 @@ dependencies {
     implementation project(':libs:alpaca-spring-boot-starter')
     // Outbox (ledger.events, P4-T03) and consumers of order.events (P5).
     implementation project(':libs:common-kafka')
+    // Records of the internal API (shared with its callers).
+    implementation project(':libs:ledger-api')
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-flyway'
@@ -33,6 +35,7 @@ dependencies {
 
     // The suite only sees the service's own classes; the libraries it compiles against are listed again.
     integrationTestImplementation project(':libs:common-web')
+    integrationTestImplementation project(':libs:ledger-api')
     integrationTestImplementation project(':libs:common-mybatis')
     integrationTestImplementation project(':libs:alpaca-spring-boot-starter')
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'

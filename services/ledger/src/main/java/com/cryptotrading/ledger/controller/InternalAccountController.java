@@ -1,6 +1,6 @@
 package com.cryptotrading.ledger.controller;
 
-import com.cryptotrading.ledger.model.dto.ProvisionResponse;
+import com.cryptotrading.api.ledger.ProvisionResponse;
 import com.cryptotrading.ledger.service.ProvisionService;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;

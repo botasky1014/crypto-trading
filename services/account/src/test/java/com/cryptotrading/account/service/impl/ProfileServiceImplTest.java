@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -16,10 +18,12 @@ import com.cryptotrading.account.model.dto.PreferencesResponse;
 import com.cryptotrading.account.model.dto.UpdatePreferencesRequest;
 import com.cryptotrading.account.model.entity.UserPreference;
 import com.cryptotrading.account.model.entity.UserProfile;
+import com.cryptotrading.account.model.enums.FundingStatus;
 import com.cryptotrading.account.model.enums.Language;
 import com.cryptotrading.account.model.enums.PriceColor;
 import com.cryptotrading.account.model.enums.Theme;
 import com.cryptotrading.account.model.enums.UserStatus;
+import com.cryptotrading.account.service.FundingService;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.core.error.CommonErrorCode;
 import com.cryptotrading.common.web.security.CurrentUser;
@@ -30,6 +34,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
 
 @ExtendWith(MockitoExtension.class)
 class ProfileServiceImplTest {
@@ -44,13 +49,19 @@ class ProfileServiceImplTest {
     @Mock
     UserPreferenceMapper preferenceMapper;
 
+    @Mock
+    FundingService fundingService;
+
     final ProfileConverter converter = new ProfileConverterImpl();
 
     ProfileServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new ProfileServiceImpl(profileMapper, preferenceMapper, converter);
+        // The transaction is irrelevant here (no database); the template just runs the callback.
+        service = new ProfileServiceImpl(
+                profileMapper, preferenceMapper, converter, fundingService, mock(PlatformTransactionManager.class));
+        lenient().when(fundingService.provision(USER_ID)).thenReturn(FundingStatus.FUNDED);
     }
 
     static UserProfile storedProfile(String username, String email) {
@@ -189,5 +200,32 @@ class ProfileServiceImplTest {
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.CONFLICT));
+    }
+
+    @Test
+    void pendingProfileIsFundedAfterItIsStored() {
+        given(profileMapper.selectById(USER_ID)).willReturn(storedProfile("alice", "alice@example.com"));
+        given(preferenceMapper.selectById(USER_ID)).willReturn(storedPreference());
+        given(fundingService.provision(USER_ID)).willReturn(FundingStatus.INSUFFICIENT_PLATFORM_FUNDS);
+
+        MeResponse me = service.getOrCreate(ALICE);
+
+        assertThat(me.fundingStatus()).isEqualTo(FundingStatus.INSUFFICIENT_PLATFORM_FUNDS);
+        verify(fundingService).provision(USER_ID);
+    }
+
+    @Test
+    void settledProfileIsNotFundedAgain() {
+        UserProfile funded = storedProfile("alice", "alice@example.com");
+        funded.setFundingStatus(FundingStatus.FUNDED);
+        UserProfile insufficient = storedProfile("alice", "alice@example.com");
+        insufficient.setFundingStatus(FundingStatus.INSUFFICIENT_PLATFORM_FUNDS);
+        given(profileMapper.selectById(USER_ID)).willReturn(funded, insufficient);
+        given(preferenceMapper.selectById(USER_ID)).willReturn(storedPreference());
+
+        assertThat(service.getOrCreate(ALICE).fundingStatus()).isEqualTo(FundingStatus.FUNDED);
+        assertThat(service.getOrCreate(ALICE).fundingStatus()).isEqualTo(FundingStatus.INSUFFICIENT_PLATFORM_FUNDS);
+
+        verify(fundingService, never()).provision(any());
     }
 }

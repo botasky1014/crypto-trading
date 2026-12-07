@@ -1,6 +1,5 @@
-package com.cryptotrading.ledger.model.dto;
+package com.cryptotrading.api.ledger;
 
-import com.cryptotrading.ledger.model.enums.FundingStatus;
 import java.util.List;
 
 /**

@@ -8,6 +8,8 @@ import com.cryptotrading.account.model.dto.PreferencesResponse;
 import com.cryptotrading.account.model.dto.UpdatePreferencesRequest;
 import com.cryptotrading.account.model.entity.UserPreference;
 import com.cryptotrading.account.model.entity.UserProfile;
+import com.cryptotrading.account.model.enums.FundingStatus;
+import com.cryptotrading.account.service.FundingService;
 import com.cryptotrading.account.service.ProfileService;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.core.error.CommonErrorCode;
@@ -17,7 +19,9 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class ProfileServiceImpl implements ProfileService {
@@ -27,20 +31,40 @@ public class ProfileServiceImpl implements ProfileService {
     private final UserProfileMapper profileMapper;
     private final UserPreferenceMapper preferenceMapper;
     private final ProfileConverter converter;
+    private final FundingService fundingService;
+    private final TransactionTemplate transaction;
 
     public ProfileServiceImpl(
-            UserProfileMapper profileMapper, UserPreferenceMapper preferenceMapper, ProfileConverter converter) {
+            UserProfileMapper profileMapper,
+            UserPreferenceMapper preferenceMapper,
+            ProfileConverter converter,
+            FundingService fundingService,
+            PlatformTransactionManager transactionManager) {
         this.profileMapper = profileMapper;
         this.preferenceMapper = preferenceMapper;
         this.converter = converter;
+        this.fundingService = fundingService;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
+    /**
+     * The profile is created and committed first; only then is the account opened in ledger (design.md 5.1.1,
+     * P4-T05), outside the transaction: a failing ledger never loses the profile, and the next visit tries again
+     * while the status is PENDING.
+     */
     @Override
-    @Transactional
     public MeResponse getOrCreate(CurrentUser user) {
-        UserProfile profile = ensureProfile(user);
-        UserPreference preference = ensurePreference(user.id());
-        return converter.toMeResponse(profile, preference);
+        MeResponse me = Objects.requireNonNull(transaction.execute(status -> {
+            UserProfile profile = ensureProfile(user);
+            UserPreference preference = ensurePreference(user.id());
+            return converter.toMeResponse(profile, preference);
+        }));
+        if (me.fundingStatus() != FundingStatus.PENDING) {
+            return me;
+        }
+        FundingStatus funding = fundingService.provision(user.id());
+        return new MeResponse(
+                me.userId(), me.username(), me.email(), me.status(), funding, me.createdAt(), me.preferences());
     }
 
     @Override
@@ -72,7 +96,6 @@ public class ProfileServiceImpl implements ProfileService {
         int created = profileMapper.insertIfAbsent(UserProfile.newActive(user.id(), user.username(), user.email()));
         if (created == 1) {
             log.info("Created profile for user {}", user.id());
-            // P4: provision funds
         }
         return Objects.requireNonNull(profileMapper.selectById(user.id()), "profile exists after insertIfAbsent");
     }

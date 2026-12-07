@@ -1,7 +1,7 @@
 package com.cryptotrading.ledger.controller;
 
-import com.cryptotrading.ledger.model.dto.FreezeRequest;
-import com.cryptotrading.ledger.model.dto.FreezeResponse;
+import com.cryptotrading.api.ledger.FreezeRequest;
+import com.cryptotrading.api.ledger.FreezeResponse;
 import com.cryptotrading.ledger.service.FreezeService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;

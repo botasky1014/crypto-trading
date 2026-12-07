@@ -67,6 +67,8 @@ export namespace account {
         email: string | null
         /** @enum {string} */
         status: 'ACTIVE' | 'RESETTING'
+        /** @enum {string} */
+        fundingStatus: 'PENDING' | 'FUNDED' | 'INSUFFICIENT_PLATFORM_FUNDS'
         /** Format: date-time */
         createdAt: string
         preferences: components['schemas']['PreferencesResponse']

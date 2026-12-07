@@ -3,6 +3,7 @@ package com.cryptotrading.account.model.entity;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.cryptotrading.account.model.enums.FundingStatus;
 import com.cryptotrading.account.model.enums.UserStatus;
 import com.cryptotrading.common.mybatis.entity.BaseEntity;
 import lombok.Getter;
@@ -24,6 +25,9 @@ public class UserProfile extends BaseEntity {
     private @Nullable String email;
 
     private UserStatus status = UserStatus.ACTIVE;
+
+    /** Set by the database on insert (PENDING), then by the provisioning (P4-T05). */
+    private FundingStatus fundingStatus = FundingStatus.PENDING;
 
     public static UserProfile newActive(String userId, @Nullable String username, @Nullable String email) {
         UserProfile profile = new UserProfile();

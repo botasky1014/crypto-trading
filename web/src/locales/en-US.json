@@ -137,6 +137,10 @@
       "falling": "Falling"
     }
   },
+  "funding": {
+    "insufficientTitle": "Platform funds are short",
+    "insufficient": "The platform has no funds left to set up your account. Please contact an administrator."
+  },
   "common": {
     "loading": "Loading…",
     "retry": "Try again"

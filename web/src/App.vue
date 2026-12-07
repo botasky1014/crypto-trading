@@ -6,6 +6,7 @@ import { useRoute } from 'vue-router'
 
 import { useMeQuery } from '@/shared/api/me'
 import AppHeader from '@/shared/components/AppHeader.vue'
+import FundingNotice from '@/shared/components/FundingNotice.vue'
 import { useApplyPreferences } from '@/shared/composables/useApplyPreferences'
 import { useAuthStore } from '@/shared/stores/auth'
 import { usePreferencesStore } from '@/shared/stores/preferences'
@@ -39,6 +40,7 @@ useTitle(
   <div class="min-h-dvh">
     <AppHeader />
     <main class="mx-auto max-w-6xl px-4 py-8">
+      <FundingNotice v-if="auth.isAuthenticated" :status="me.data.value?.fundingStatus" />
       <RouterView />
     </main>
   </div>

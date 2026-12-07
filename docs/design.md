@@ -188,6 +188,7 @@ flowchart LR
 3. ledger 在一个事务中：创建用户各资产余额行，从 `PLATFORM` 划拨 1,000 USD（金额配置在 Nacos `ledger.yaml`）。
 4. `PLATFORM` 的 USD 不足时：用户档案照常创建、余额为 0，返回英文状态码 `fundingStatus = INSUFFICIENT_PLATFORM_FUNDS`（前端按状态码显示"平台资金不足，请联系管理员"或对应英文，见 12.4），并触发告警。管理员可在后台补发（`POST /api/admin/users/{id}/funds`）。
 5. 全过程记审计：`ACCOUNT_PROVISION`（成功或失败）。
+6. **实现（P4-T05，用户决定 2026-12-07）：** `user_profile.funding_status` 记录开户结果：`PENDING`（还没调用或调用 ledger 失败）、`FUNDED`、`INSUFFICIENT_PLATFORM_FUNDS`。档案先在自己的事务里创建并提交，再在事务外调用 ledger（`libs/ledger-api` 的 `LedgerInternalApi`，`svc-account` 的令牌）；ledger 不可用时档案照常返回、状态保持 `PENDING`，下次 `GET /api/me` 再试；得到 `FUNDED` 或 `INSUFFICIENT_PLATFORM_FUNDS` 后不再调用（资金不足由管理员补发解决，P4-T06 把状态改为 `FUNDED`）。`GET /api/me` 返回 `fundingStatus`，前端在资金不足时显示中英文提示。ledger 对同一用户只划拨一次，并发和重试都安全。指标 `account_provision_total{result}`（`funded` / `insufficient_platform_funds` / `error`）。
 
 #### 5.1.2 自助重置
 
@@ -268,6 +269,7 @@ flowchart LR
 - **合并推送：** 每个连接每个交易对每 250ms 最多推一次（只推最新值），订单簿每 500ms 一次。
 - 用户私有通知（订单、余额变化）：消费 `order.events`、`ledger.events`，通过 Redis Pub/Sub `push:user:{userId}` 投递到持有该用户连接的实例。
 - 推送模块与行情接入模块在代码上分属不同目录（`stream/` 与 `push/`），便于将来再拆成独立服务。
+- **余额推送（P4-T05）：** 所有实例共用一个消费组 `market-data-balance-push` 读 `ledger.events`（从末尾开始，失败只记日志），把每个用户的 `BalanceChanged` 以 `user:balances` 消息发布到 Redis `push:user:{userId}`，由持有该用户连接的实例转发；PLATFORM（`'0'`）的余额不推送。Topic 按 userId 分区，同一用户的消息有序。
 - **实现（P3-T08）：** 浏览器 WebSocket 用 WebFlux 的 WebSocket API，通过 Servlet 适配器（`TomcatHttpHandlerAdapter`，映射 `/ws/*`）和 Spring MVC 跑在同一个 Tomcat 端口上（Spring Boot 一个应用只启动一种 Web 栈），握手用 Tomcat 的标准 JSR-356 容器。每个实例的消费组是 `market-data-push-<随机>`，从 Topic 末尾开始读（推送只要最新值），失败的记录只记日志、不进 DLT（DLT 由落库的消费组负责）。每个连接每 250ms 取一次待发数据，且只在能写出时才取：慢客户端每个频道只留最新一条，不占用 Kafka 线程，也不影响其他连接。
 
 ### 5.3 订单生命周期
@@ -810,7 +812,7 @@ sequenceDiagram
 {"ch": "bars:BTC/USD:5m", "data": {"t": 1763599800000, "o": "97000", "h": "97200", "l": "96950", "c": "97123.5", "v": "12.5"}}
 {"ch": "trades:BTC/USD", "data": [{"p": "97123.5", "s": "0.01", "side": "BUY", "ts": 1763600000000}]}
 {"ch": "user:orders",    "data": {"orderId": "...", "status": "FILLED"}}       // 登录后自动订阅
-{"ch": "user:balances",  "data": {"asset": "USD", "available": "512.30"}}
+{"ch": "user:balances",  "data": {"asset": "USD", "available": "512.3", "frozen": "0", "ts": 1763600000000}}  // 每次余额变化一条（P4-T05）
 {"ch": "user:notice",    "data": {"type": "RESET_DONE"}}
 {"op": "pong"}
 {"op": "error", "code": "INVALID_CHANNEL", "channels": ["ticker:XYZ/USD"]}
@@ -927,6 +929,7 @@ flowchart LR
 | `alpaca_http_requests_seconds` | Histogram | endpoint, status | Alpaca 调用耗时 |
 | `platform_funds_available` | Gauge | asset | PLATFORM 资金池余额 |
 | `ledger_reconcile_diff_current` | Gauge | — | 未处理的对账差异数 |
+| `account_provision_total` | Counter | result | 开户结果：`funded`（本次划拨）、`insufficient_platform_funds`（首次确认资金不足）、`error`（ledger 调用失败，下次重试） |
 | `outbox_sent_total` / `outbox_send_failed_total` | Counter | topic | Outbox 送达条数 / 失败的投递次数（各实例分别计数） |
 | `outbox_pending_current` / `outbox_stuck_current` | Gauge | — | 待发消息数 / 失败次数达到阈值的待发消息数（读自服务自己的 `outbox` 表，各实例数值相同，取 max） |
 | `outbox_oldest_pending_seconds` | Gauge | — | 最早一条待发消息的等待时间 |
@@ -954,6 +957,7 @@ flowchart LR
 | 对账差异 | `ledger_reconcile_diff_current > 0` |
 | Outbox 卡住 | 任一服务 `outbox_stuck_current > 0` |
 | 资金池不足 | `platform_funds_available{asset="USD"} < 10 × 开户金额` |
+| 开户资金不足 | `increase(account_provision_total{result="insufficient_platform_funds"}[5m]) > 0`（design 5.1.1 第 4 步） |
 | 消费积压 | 任一消费组 lag > 10000 持续 5 分钟 |
 | 下单 SLO | 下单接口成功率 99.5%（30 天窗口），燃烧率告警 |
 | 审计链断裂 | `audit_chain_broken == 1` |
@@ -1138,6 +1142,7 @@ crypto-trading/
 │   ├── common-leader/                   # Leader 选举 + Fencing epoch（market-data、order 共用）
 │   ├── events-schema/                   # *.avsc + Avro 代码生成
 │   ├── risk-proto/                      # *.proto + gRPC 代码生成
+│   ├── ledger-api/                      # ledger 内部接口契约：HTTP Interface + 请求 / 响应 record（P4-T05）
 │   └── alpaca-spring-boot-starter/      # Alpaca REST / WS 客户端、两级令牌桶、live 保护
 ├── services/
 │   ├── gateway/
@@ -1239,7 +1244,7 @@ services/order/
 | 审计 | `@Audited` 只能出现在 `service.impl` 中 |
 | model 纯净 | `model` 不依赖 `service`、`controller`、`mapper` |
 | 金额类型 | 不得用 `double` / `float` 表示金额、数量、价格 |
-| 服务隔离 | 服务之间不共享 `model.entity`，只通过 `libs` 中的契约（Avro、Protobuf、DTO）交互 |
+| 服务隔离 | 服务之间不共享 `model.entity`，只通过 `libs` 中的契约（Avro、Protobuf、DTO）交互；内部 REST 接口的契约放在 `libs/<服务>-api`（如 `ledger-api`，用户决定 2026-12-07） |
 | 模块隔离 | market-data 的 `push` 不依赖 `stream`；ledger 的 `projection` 只通过 Kafka 事件获取账本数据，不直接调用账本写模型的 service |
 
 ---
