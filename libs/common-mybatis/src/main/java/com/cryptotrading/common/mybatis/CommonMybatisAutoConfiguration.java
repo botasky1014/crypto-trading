@@ -1,6 +1,7 @@
 package com.cryptotrading.common.mybatis;
 
 import com.baomidou.mybatisplus.annotation.DbType;
+import com.baomidou.mybatisplus.autoconfigure.ConfigurationCustomizer;
 import com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration;
 import com.baomidou.mybatisplus.core.handlers.MetaObjectHandler;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
@@ -10,7 +11,9 @@ import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerIntercept
 import com.cryptotrading.common.mybatis.fill.ActorProvider;
 import com.cryptotrading.common.mybatis.fill.AuditFieldsMetaObjectHandler;
 import com.cryptotrading.common.mybatis.fill.SecurityContextActorProvider;
+import com.cryptotrading.common.mybatis.type.UuidTypeHandler;
 import java.time.Clock;
+import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -42,6 +45,12 @@ public class CommonMybatisAutoConfiguration {
         interceptor.addInnerInterceptor(new OptimisticLockerInnerInterceptor());
         interceptor.addInnerInterceptor(new BlockAttackInnerInterceptor());
         return interceptor;
+    }
+
+    /** {@link UUID} columns ({@code uuid}), e.g. ledger_entry.tx_id: MyBatis has no handler of its own. */
+    @Bean
+    ConfigurationCustomizer uuidTypeHandlerCustomizer() {
+        return configuration -> configuration.getTypeHandlerRegistry().register(UUID.class, new UuidTypeHandler());
     }
 
     @Bean

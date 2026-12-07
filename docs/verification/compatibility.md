@@ -417,3 +417,11 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **Payload 用 Avro single-object 编码**（`BinaryMessageEncoder`，带写入方 Schema 指纹）。读出时用生成类自己的 `SpecificData`（含 decimal 等逻辑类型）。指纹不匹配时解码失败，消息按普通失败重试、计入 `outbox_stuck_current`，不会被误读。滚动升级改了 Schema 时，新旧实例各自能解码自己写的消息，失败的那条退避后会被另一种实例取走；只有旧实例全部下线而旧消息还没发出时才会卡住（正常情况下消息几秒内就发出）。`payload_type` 只接受 `com.cryptotrading.events` 下实现 `SpecificRecord` 的类。
 - **trace 上下文**：写入时用 Micrometer Tracing 的 `Propagator.inject` 把当前上下文存成消息头，投递时 `extract` 出来作为 `outbox send` span 的父级，在这个 span 里调用 `KafkaTemplate.send`（P8 开启 Kafka 观测后，生产者 span 是它的子 span，并覆盖 `traceparent`）。W3C `traceparent` 的标志位可能是 `03`（采样 + 随机 trace id，Trace Context Level 2），测试不要写死 `01`。依赖都是 `compileOnly`，没有 Micrometer Tracing 时用空实现。
 - **测试**：`KafkaConsumer` 的构造参数里传入的反序列化器实例不会被消费者 `configure`，要自己调 `configure(config, false)`。第二个实例用 `SpringApplicationBuilder` 在同一个 JVM 里再启动一个应用上下文（连同一个 PostgreSQL 和 Kafka），比手工 new 一个调度器更接近真实部署。common-kafka 的两个集成测试在 classpath 上都有 PostgreSQL 驱动，原有的 `KafkaTestApplication` 排除了 `DataSourceAutoConfiguration`；Outbox 的测试应用放在库包之外（`com.cryptotrading.outboxit`），避免两个 `@SpringBootApplication` 互相扫描。
+
+## P4-T02：ledger 表结构（PostgreSQL 18、MyBatis-Plus 3.5.18.1，2026-12-07）
+
+- **`FREEZE` 是 PostgreSQL 保留字**（`type_func_name_keyword`），`CREATE TABLE freeze` 报 `syntax error at or near "freeze"`。表名改为 `balance_freeze`；写成 `"freeze"` 也能用，但以后每条 SQL 都要加引号，容易漏。新表名先查 PostgreSQL 的 SQL Key Words 附录。
+- **MyBatis 没有 `java.util.UUID` 的类型处理器**：实体里的 `UUID` 字段插入时报 `Type handler was null on parameter mapping`。common-mybatis 的 `UuidTypeHandler`（`setObject` / `getObject(..., UUID.class)`，PostgreSQL 驱动原生支持）通过 MyBatis-Plus 的 `ConfigurationCustomizer` 为所有服务注册；不用再在 SQL 里写 `CAST(... AS uuid)`。
+- 只追加表用 `BEFORE UPDATE OR DELETE` 行级触发器拒绝修改；`TRUNCATE` 不触发行级触发器，测试里清表用 `TRUNCATE`。
+- 没有 `@TableId` 的实体（复合主键 `account_balance`）可以用 `BaseMapper.insert` 和条件查询，按主键的方法（`selectById` 等）不能用，以后写自己的 SQL。
+- Mockito：已经 `willThrow` 的方法不能再用 `given(mock.method())` 改桩（调用本身会抛异常），要用 `willReturn(...).given(mock).method()`。

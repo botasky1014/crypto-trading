@@ -1,0 +1,8 @@
+# Initial config of the ledger service (design.md 5.10). Published to namespace `dev`, group DEFAULT_GROUP by
+# `scripts/dev.sh up core` only when it does not exist yet; later edits are made in Nacos and are never
+# overwritten by this file.
+ledger:
+  # One-time initialization of PLATFORM (user_id '0') from the Alpaca account at startup (P4-T02).
+  platform-init:
+    # Attempts at startup when Alpaca or the database is not reachable yet (2 s, doubled each time).
+    startup-attempts: 6

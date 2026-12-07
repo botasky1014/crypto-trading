@@ -74,7 +74,7 @@ flowchart TB
     Ledger -. 每小时对账：PLATFORM + 全部用户 = Alpaca 账户 .-> AA
 ```
 
-- 本地账本中有一个特殊账户 `PLATFORM`（userId = 0），代表 Alpaca 账户中尚未分配给任何用户的资金。
+- 本地账本中有一个特殊账户 `PLATFORM`（userId = `'0'`），代表 Alpaca 账户中尚未分配给任何用户的资金。
 - 给用户发放资金 = 从 `PLATFORM` 转账给用户（一笔复式分录）。`PLATFORM` 余额不足时拒绝发放，**所有用户虚拟资金总额因此天然不超过 Alpaca 账户权益**。
 - 每笔用户订单在 Alpaca 上对应一笔真实订单，成交按 `client_order_id` 归属到该用户。
 - **对账恒等式：** 对每种资产，`PLATFORM 余额 + 所有用户（可用 + 冻结）= Alpaca 账户该资产余额`。
@@ -372,9 +372,9 @@ sequenceDiagram
 #### 5.4.1 数据模型
 
 ```sql
--- 余额：每个账户（含 PLATFORM，user_id = 0）每资产一行
+-- 余额：每个账户（含 PLATFORM，user_id = '0'）每资产一行
 account_balance(
-  user_id    BIGINT,
+  user_id    VARCHAR(64),        -- Keycloak sub；PLATFORM 为 '0'
   asset      VARCHAR(16),        -- USD / BTC / ETH / SOL / LTC / DOGE
   available  NUMERIC(38,18),
   frozen     NUMERIC(38,18),
@@ -384,20 +384,28 @@ account_balance(
   CHECK (available >= 0 AND frozen >= 0)
 );
 
--- 冻结单：每个订单一条
-freeze(id, user_id, order_id UNIQUE, asset, amount, consumed, released, status, ...);
+-- 冻结单：每个订单一条（表名 balance_freeze：FREEZE 是 PostgreSQL 保留字）
+balance_freeze(id, user_id, order_id BIGINT UNIQUE, asset, amount, consumed, released,
+  status,         -- ACTIVE（仍有冻结）/ CLOSED（consumed + released = amount）
+  ...);
 
--- 分录：只追加，永不修改
+-- 分录：只追加，永不修改（触发器拒绝 UPDATE / DELETE）
 ledger_entry(
-  id, tx_id, user_id, asset,
+  id, tx_id UUID, user_id, asset,
   account_type,   -- AVAILABLE / FROZEN / EXTERNAL / FEE
   amount NUMERIC(38,18),          -- 借正贷负
-  entry_type,     -- ALLOCATE / RECLAIM / FREEZE / UNFREEZE / TRADE / FEE / FEE_ADJUST / DUST / RECONCILE
+  entry_type,     -- BALANCE_INIT / ALLOCATE / RECLAIM / FREEZE / UNFREEZE / TRADE / FEE / FEE_ADJUST / DUST / RECONCILE
   ref_type, ref_id, created_at, created_by
 );
 
-reconcile_diff(id, asset, local_total, remote_total, diff, detected_at, status, ...);
+reconcile_diff(id, asset, local_total, remote_total, diff, detected_at,
+  status,         -- OPEN / CONFIRMED（管理员确认并调账）
+  reason, confirmed_at, ...);
 ```
+
+- **账户标识（用户决定，2026-12-07，P4-T02）：** `user_id` 是 Keycloak `sub`（与 account 的 `user_profile.user_id` 相同，`VARCHAR(64)`），PLATFORM 固定为 `'0'`（不会与 UUID 冲突）。订单 ID 为 order 服务的 `BIGINT` 自增主键（`client_order_id = "ct-" + orderId`）。
+- `BALANCE_INIT`：系统首次启动时 PLATFORM 的期初余额，分录为 PLATFORM.AVAILABLE +X、EXTERNAL −X（P4-T02 增加）。冻结单与对账差异的状态取值同样由用户在 P4-T02 确定。
+- `audit_outbox` 的结构与 `outbox` 相同（P6 的 common-audit 复用 P4-T01 的投递），key 为 `resourceType:resourceId`。
 
 - **不变式 1：** 同一 `tx_id` 的所有分录之和为 0。
 - **不变式 2：** `available`、`frozen` 永不为负（CHECK 约束 + 条件更新）。
@@ -446,7 +454,7 @@ Alpaca 的手续费按平台账户整体交易量分档、日终入账，且模�
 
 - 每小时（ShedLock）：拉取 Alpaca 账户现金与全部持仓，对每种资产检查不变式 4。
 - 差异超过容差写入 `reconcile_diff` 并告警，**不自动修正**；管理员确认后通过 `POST /api/admin/reconcile-diffs/{id}/confirm` 调整 PLATFORM 余额（`RECONCILE` 分录，必须填写原因，记审计）。
-- 系统首次启动时，以 Alpaca 账户当前现金和持仓初始化 PLATFORM 余额（`BALANCE_INIT`，记审计）。
+- 系统首次启动时，以 Alpaca 账户当前现金（`cash`，挂单占用的资金仍属于账户）和全部持仓的 `qty` 初始化 PLATFORM 余额（`BALANCE_INIT`，记审计）。只在 PLATFORM 还没有任何余额行时执行（ShedLock 锁 `platform-init` + 事务内再次检查 + 主键约束）；Alpaca 不可用时启动后台重试，不阻塞启动（P4-T02）。
 
 #### 5.4.7 持仓与盈亏读模型
 
@@ -462,7 +470,7 @@ service RiskService {
   rpc Check(CheckRequest) returns (CheckResponse);
 }
 message CheckRequest {
-  int64 user_id = 1;
+  string user_id = 1;             // Keycloak sub
   string symbol = 2;              // BTC/USD
   Side side = 3;                  // BUY / SELL
   OrderType type = 4;             // MARKET / LIMIT
@@ -673,7 +681,7 @@ sequenceDiagram
 | account | `user_profile`、`user_preference`、`account_reset`、`outbox`、`audit_outbox`、`shedlock` |
 | market | `bar_1m`（超表）、`bar_agg`（超表，Kafka Streams 产出的 5m / 15m / 1h）、`bar_1d`（`bar_1m` 的连续聚合）、`asset_meta`、`INT_LOCK`、`leader_epoch`、`shedlock` |
 | order | `orders`、`order_fill`、`order_idempotency`、`INT_LOCK`、`leader_epoch`、`outbox`、`audit_outbox`、`consumed_event`、`shedlock` |
-| ledger | 写模型：`account_balance`、`freeze`、`ledger_entry`、`reconcile_diff`；读模型：`position`、`pnl_daily`、`equity_snapshot`；`outbox`、`audit_outbox`、`consumed_event`、`shedlock` |
+| ledger | 写模型：`account_balance`、`balance_freeze`、`ledger_entry`、`reconcile_diff`；读模型：`position`、`pnl_daily`、`equity_snapshot`；`outbox`、`audit_outbox`、`consumed_event`、`shedlock` |
 | strategy | `strategy_def`、`strategy_instance`、`signal`、`outbox`、`audit_outbox`、`consumed_event` |
 | audit | `audit_log`（按月分区，只追加）、`audit_chain_head`、`audit_chain_check` |
 

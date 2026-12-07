@@ -50,16 +50,24 @@
 
 **实现要点：**
 - `services/ledger`，标准目录结构，另有服务特有目录 `projection/`（P7 使用）。端口 8085。
-- Flyway：`account_balance`、`freeze`、`ledger_entry`、`reconcile_diff`、`outbox`、`audit_outbox`（P6 使用，表先建好）、`consumed_event`、`shedlock`；字段按 design.md 5.4.1，金额 `NUMERIC(38,18)`，`CHECK (available >= 0 AND frozen >= 0)`。
-- **PLATFORM 初始化：** 启动时如果 `user_id = 0` 没有任何余额行，则从 Alpaca 拉取账户现金与全部持仓，记 `BALANCE_INIT` 分录（对方账户为 `EXTERNAL`）。只执行一次（ShedLock + 幂等检查）。在代码中标注 `// AUDIT: BALANCE_INIT`。
+- Flyway：`account_balance`、`balance_freeze`（design.md 的 `freeze`，FREEZE 是 PostgreSQL 保留字）、`ledger_entry`、`reconcile_diff`、`outbox`、`audit_outbox`（P6 使用，表先建好）、`consumed_event`、`shedlock`；字段按 design.md 5.4.1，金额 `NUMERIC(38,18)`，`CHECK (available >= 0 AND frozen >= 0)`。
+- **PLATFORM 初始化：** 启动时如果 `user_id = '0'` 没有任何余额行，则从 Alpaca 拉取账户现金与全部持仓，记 `BALANCE_INIT` 分录（对方账户为 `EXTERNAL`）。只执行一次（ShedLock + 幂等检查）。在代码中标注 `// AUDIT: BALANCE_INIT`。
 - 接入 starter（读 Vault 中的 Key）、Nacos、observability。
 
-**验证：** 连 mock 启动：`account_balance` 中出现 `user_id = 0` 的 USD 及各币余额，与 mock 账户一致；重启不重复初始化。
+**验证：** 连 mock 启动：`account_balance` 中出现 `user_id = '0'` 的 USD 及各币余额，与 mock 账户一致；重启不重复初始化。
 
 **Checklist：**
-- [ ] 表结构与 design.md 一致
-- [ ] 初始化只执行一次
-- [ ] 余额与 Alpaca（mock）一致
+- [x] 表结构与 design.md 一致
+- [x] 初始化只执行一次
+- [x] 余额与 Alpaca（mock）一致
+
+**完成记录（2026-12-07）：**
+- 用户决定（已写入 design.md 5.4.1）：`user_id` 为 Keycloak `sub`（`VARCHAR(64)`），PLATFORM 为 `'0'`（risk proto 的 `user_id` 相应改为 string）；`order_id` 为 `BIGINT`；分录类型新增 `BALANCE_INIT`；冻结单状态 `ACTIVE` / `CLOSED`，对账差异状态 `OPEN` / `CONFIRMED`；`audit_outbox` 结构与 `outbox` 相同；PLATFORM 的 USD 取账户 `cash`。
+- 冻结表名为 `balance_freeze`：`FREEZE` 是 PostgreSQL 保留字，`CREATE TABLE freeze` 直接报语法错误。`ledger_entry` 有触发器拒绝 `UPDATE` / `DELETE`（只追加）。
+- `services/ledger`（8085）：Nacos `ledger.yaml`、Vault AppRole `ledger`、Prometheus 目标、`.run/ledger.run.xml`。有 `outbox` 表，P4-T01 的投递线程随服务启动。
+- PLATFORM 初始化：`job/PlatformInitJob` 在启动后由后台线程执行（失败退避重试 `ledger.platform-init.startup-attempts` 次），每次拿 ShedLock 锁 `platform-init`；`PlatformServiceImpl` 先读 Alpaca（`BACKGROUND` 令牌，事务外），再在一个事务里再次检查并写入余额行和一笔 `BALANCE_INIT` 分录（每资产 PLATFORM.AVAILABLE +qty、EXTERNAL −qty，`ref_type = ALPACA_ACCOUNT`）。持仓 `BTCUSD` 映射为资产 `BTC`。
+- common-mybatis 新增 `UuidTypeHandler`（MyBatis 没有 UUID 的类型处理器），由 `CommonMybatisAutoConfiguration` 为所有服务注册。
+- 验证：`./gradlew build` 通过；`./gradlew :services:ledger:integrationTest` 6 个通过（初始化一次且分录平衡、不变式 1 / 3 成立、重跑不再调用 Alpaca；4 个实例同时启动只初始化一次；Alpaca 失败不写任何数据、下次成功；空账户也视为已初始化；分录只追加；CHECK / 唯一约束）。连 alpaca-mock 实际启动（`scripts/dev.sh up core mq mock` + `bootRun`）：mock 重置后为 100000 USD、0.5 BTC、5 ETH，`account_balance` 中 `user_id = '0'` 的三行与之一致，6 条分录按资产求和为 0；重启后日志为 `PLATFORM already initialized`，余额行、分录数不变（3 / 6 / 1 笔）。Prometheus 抓到 8085（`up` = 1），服务已注册到 Nacos。
 
 ---
 

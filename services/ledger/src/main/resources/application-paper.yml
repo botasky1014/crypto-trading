@@ -1,0 +1,4 @@
+# The real Alpaca paper account: the starter's default endpoints (paper trading and market data
+# domains; live endpoints are refused at startup by AlpacaLiveGuard). Use only when a task says
+# "connect to the real paper account", and only from one environment at a time (design.md 10.6).
+alpaca: {}

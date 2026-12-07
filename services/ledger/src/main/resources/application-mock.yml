@@ -1,0 +1,7 @@
+# alpaca-mock (`scripts/dev.sh up mock`, docs/alpaca-mock/README.md): REST 8099, streams 8098. The mock
+# accepts any key; the key from Vault is sent anyway, as with the real account.
+alpaca:
+  trading-url: http://localhost:8099
+  data-url: http://localhost:8099
+  market-data-stream-url: ws://localhost:8098/v1beta3/crypto/us
+  trade-updates-stream-url: ws://localhost:8098/stream

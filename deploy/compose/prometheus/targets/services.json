@@ -2,5 +2,6 @@
   {"targets": ["host.docker.internal:8080"]},
   {"targets": ["host.docker.internal:8081"]},
   {"targets": ["host.docker.internal:8082"]},
-  {"targets": ["host.docker.internal:8092"]}
+  {"targets": ["host.docker.internal:8092"]},
+  {"targets": ["host.docker.internal:8085"]}
 ]
