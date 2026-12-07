@@ -18,5 +18,8 @@ public final class Topics {
     /** {@code Bar} with timeframes M5 / M15 / H1, key = symbol. */
     public static final String MD_BARS_AGG = "md.bars.agg";
 
+    /** {@code BalanceChanged}, key = userId (design.md 6.2), published through the outbox (P4-T03). */
+    public static final String LEDGER_EVENTS = "ledger.events";
+
     private Topics() {}
 }

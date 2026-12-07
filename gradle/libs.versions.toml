@@ -57,6 +57,10 @@ gradle-avro-plugin = "1.9.1"
 # release built against Spring Framework 7.0 / Boot 4.1 (shedlock-parent: spring.version 7.0.10, Boot 4.1.2); 7.12.0
 # is built against Spring 7.1 / Boot 4.2, so it waits for the P10 upgrade. Scheduled jobs run on one instance only.
 shedlock = "7.11.0"
+# Source: https://repo1.maven.org/maven2/net/jqwik/jqwik/ (checked 2026-12-07; latest release 1.10.2). Property-based
+# tests of the ledger invariants (design.md 5.4.1, 13). Built against JUnit Platform 1.14; runs on the JUnit 6 platform
+# of Boot 4.1 (docs/verification/compatibility.md P4-T03).
+jqwik = "1.10.2"
 
 # ---- Code quality (P0-T08); checked 2026-11-24 ----
 # Source: https://plugins.gradle.org/plugin/com.diffplug.spotless
@@ -95,6 +99,7 @@ mapstruct = { module = "org.mapstruct:mapstruct", version.ref = "mapstruct" }
 mapstruct-processor = { module = "org.mapstruct:mapstruct-processor", version.ref = "mapstruct" }
 lombok-mapstruct-binding = { module = "org.projectlombok:lombok-mapstruct-binding", version.ref = "lombok-mapstruct-binding" }
 jsr305 = { module = "com.google.code.findbugs:jsr305", version.ref = "jsr305" }
+jqwik = { module = "net.jqwik:jqwik", version.ref = "jqwik" }
 wiremock-standalone = { module = "org.wiremock:wiremock-standalone", version.ref = "wiremock" }
 avro = { module = "org.apache.avro:avro", version.ref = "avro" }
 apicurio-registry-avro-serde-kafka = { module = "io.apicurio:apicurio-registry-avro-serde-kafka", version.ref = "apicurio-registry" }

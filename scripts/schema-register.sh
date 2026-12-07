@@ -26,6 +26,7 @@ TOPIC_SCHEMAS=(
   "md.orderbook|marketdata/OrderBookSnapshot.avsc"
   "md.bars.1m|marketdata/Bar.avsc"
   "md.bars.agg|marketdata/Bar.avsc"
+  "ledger.events|ledger/BalanceChanged.avsc"
 )
 
 die() { echo "error: $*" >&2; exit 2; }

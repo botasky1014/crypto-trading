@@ -1,0 +1,142 @@
+{
+  "type": "record",
+  "name": "BalanceChanged",
+  "namespace": "com.cryptotrading.events.ledger",
+  "doc": "One account balance after a ledger posting (topic ledger.events, key = userId). A posting that changes several balances emits one event per changed (userId, asset), all with the same txId.",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": {
+        "type": "string",
+        "logicalType": "uuid"
+      },
+      "doc": "Unique id of this event (UUID); consumers deduplicate on it."
+    },
+    {
+      "name": "eventType",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Name of the event type, always \"BalanceChanged\".",
+      "default": "BalanceChanged"
+    },
+    {
+      "name": "occurredAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-micros"
+      },
+      "doc": "When the producer created the event (UTC)."
+    },
+    {
+      "name": "producer",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Application that produced the event, e.g. ledger."
+    },
+    {
+      "name": "userId",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Account owner: the user's Keycloak sub, or \"0\" for PLATFORM."
+    },
+    {
+      "name": "asset",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Asset of the balance: USD, BTC, ETH, ..."
+    },
+    {
+      "name": "available",
+      "type": {
+        "type": "bytes",
+        "logicalType": "decimal",
+        "precision": 38,
+        "scale": 18
+      },
+      "doc": "Available balance after the posting."
+    },
+    {
+      "name": "frozen",
+      "type": {
+        "type": "bytes",
+        "logicalType": "decimal",
+        "precision": 38,
+        "scale": 18
+      },
+      "doc": "Frozen balance after the posting."
+    },
+    {
+      "name": "availableDelta",
+      "type": {
+        "type": "bytes",
+        "logicalType": "decimal",
+        "precision": 38,
+        "scale": 18
+      },
+      "doc": "Change of the available balance by this posting (negative when it decreased)."
+    },
+    {
+      "name": "frozenDelta",
+      "type": {
+        "type": "bytes",
+        "logicalType": "decimal",
+        "precision": 38,
+        "scale": 18
+      },
+      "doc": "Change of the frozen balance by this posting (negative when it decreased)."
+    },
+    {
+      "name": "balanceVersion",
+      "type": "long",
+      "doc": "Version of the balance row after the posting; grows by one with every change of the row."
+    },
+    {
+      "name": "txId",
+      "type": {
+        "type": "string",
+        "logicalType": "uuid"
+      },
+      "doc": "Ledger posting (ledger_entry.tx_id) that changed the balance."
+    },
+    {
+      "name": "entryType",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Kind of posting: BALANCE_INIT, ALLOCATE, RECLAIM, FREEZE, UNFREEZE, TRADE, FEE, FEE_ADJUST, DUST, RECONCILE."
+    },
+    {
+      "name": "refType",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "avro.java.string": "String"
+        }
+      ],
+      "doc": "What caused the posting, e.g. ORDER, RECONCILE_DIFF; null when nothing.",
+      "default": null
+    },
+    {
+      "name": "refId",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "avro.java.string": "String"
+        }
+      ],
+      "doc": "Id of the cause (e.g. the order id), null when nothing.",
+      "default": null
+    }
+  ]
+}

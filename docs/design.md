@@ -441,13 +441,18 @@ reconcile_diff(id, asset, local_total, remote_total, diff, detected_at,
   - 卖单：冻结的基础货币减少 `成交量`；报价货币可用增加 `成交量 × 成交价`。
 - 订单终态时剩余冻结全部解冻。
 - 每次变更：条件更新余额 + 写分录 + 写 Outbox（`ledger.events`），在一个本地事务中完成。
+- **复式分录（用户决定，2026-12-07，P4-T03）：** 成交的每种资产都用同一用户的 `EXTERNAL` 分录配平（与市场的交换）。买：报价货币 FROZEN −成交额、EXTERNAL +成交额；基础货币 AVAILABLE +成交量、EXTERNAL −成交量。卖相反。成交额 = 成交量 × 成交价，截断到 18 位小数。
+- **成交超出冻结（用户决定）：** 冻结单剩余不够时（如按数量的市价买，滑点超过缓冲），差额从该用户同一资产的可用余额扣；两者都不够才拒绝（消息进 DLT，人工处理）。冻结单 `consumed` 只记从冻结中扣的部分，`consumed + released = amount` 时关闭。
+- **冻结幂等（用户决定）：** 同一订单再次冻结时，用户、资产、金额都相同则返回已有冻结单、不改余额；参数不同返回 `FREEZE_CONFLICT`。
+- **条件更新（用户决定）：** 一条语句加上差额并带条件 `available + Δ ≥ 0 AND frozen + Δ ≥ 0`（版本号照常加 1，但不比较），在行锁下串行执行，并发写不会丢失，只有余额真的不足才失败。一笔过账涉及的余额行按 `(user_id, asset)` 字节序（PostgreSQL `COLLATE "C"`）加锁，自己锁行的代码（如重置归还）必须按同一顺序，避免死锁。
+- 过账核心（`PostingService`）检查每种资产的分录之和为 0、金额非零且不超过 18 位小数；所有余额变化都经过它。
 
 #### 5.4.5 手续费
 
 Alpaca 的手续费按平台账户整体交易量分档、日终入账，且模拟盘是否收费未确认，采用"**先估后调**"：
 
-1. 成交时按当前费率估算用户手续费，记 `FEE` 分录（从收到的资产中扣除，与 Alpaca 规则一致），费用计入 PLATFORM 的 FEE 账户。
-2. 每日对账任务拉取 Activities 中的手续费流水，能按订单匹配的，差额记该用户的 `FEE_ADJUST`；无法匹配的差额记入 PLATFORM。
+1. 成交时按当前费率估算用户手续费，记 `FEE` 分录（从收到的资产中扣除，与 Alpaca 规则一致），费用计入 PLATFORM 的 FEE 账户。分录：用户该资产 AVAILABLE −费用，PLATFORM（`'0'`）FEE +费用。FEE 账户不计入余额（这部分已付给 Alpaca），所以不影响对账恒等式。
+2. 每日对账任务拉取 Activities 中的手续费流水，能按订单匹配的，差额记该用户的 `FEE_ADJUST`；无法匹配的差额记入 PLATFORM。分录：用户（或 PLATFORM）AVAILABLE +退还额，PLATFORM FEE −退还额（多收为负）。
 3. 若确认模拟盘不收费，把估算费率配置为 0 即可。
 
 #### 5.4.6 平台总额对账
@@ -714,6 +719,12 @@ sequenceDiagram
 | `MarketQuote` | `md.quotes` | `symbol`、`time`、`bidPrice`、`bidSize`、`askPrice`、`askSize` |
 | `OrderBookSnapshot` | `md.orderbook` | `symbol`、`time`、`bids` / `asks`（`PriceLevel{price, size}` 列表，最优价在前） |
 | `Bar` | `md.bars.1m`、`md.bars.agg` | `symbol`、`timeframe`（`M1` / `M5` / `M15` / `H1` / `D1`）、`startTime`（K 线开始时间，含）、`open`、`high`、`low`、`close`、`volume`、`vwap`（可空）、`tradeCount`（可空） |
+
+账本事件（P4-T03，用户决定 2026-12-07：每个变化的余额一条事件）：
+
+| 事件 | Topic | 字段 |
+| --- | --- | --- |
+| `BalanceChanged` | `ledger.events`（key = userId） | `userId`（PLATFORM 为 `"0"`）、`asset`、`available` / `frozen`（过账后的余额）、`availableDelta` / `frozenDelta`（本次变化，可为负）、`balanceVersion`（余额行的版本，每次变化加 1）、`txId`（同一笔过账的事件相同）、`entryType`（分录类型名）、`refType` / `refId`（可空） |
 
 ### 6.3 Redis Key
 

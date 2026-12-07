@@ -90,10 +90,22 @@
 ```
 
 **Checklist：**
-- [ ] 不平衡的过账被拒绝
-- [ ] 属性测试覆盖全部操作类型
-- [ ] 并发测试通过
-- [ ] 每次余额变化都产生 `BalanceChanged`
+- [x] 不平衡的过账被拒绝
+- [x] 属性测试覆盖全部操作类型
+- [x] 并发测试通过
+- [x] 每次余额变化都产生 `BalanceChanged`
+
+**完成记录（2026-12-07）：**
+- 用户决定（已写入 design.md 5.4.4、5.4.5、6.2）：`BalanceChanged` 每个变化的余额一条；成交用同一用户的 `EXTERNAL` 分录配平，超出冻结的成交额从可用余额扣；条件更新不比较版本号（与上面"实现要点"里的 `version = ?` 不同：那样 50 个并发冻结大多会因版本冲突失败，而不是因为余额不足）；同一订单的相同冻结请求幂等，参数不同返回 `FREEZE_CONFLICT`。
+- `service/PostingService`（过账核心）+ `service/LedgerService`（9 个操作）。余额行按需创建（`INSERT ... ON CONFLICT DO NOTHING`），按 `(user_id, asset)` 顺序 `UPDATE ... RETURNING` 条件更新，再写分录，最后为每个变化的余额写 Outbox 事件。P4-T02 的 PLATFORM 初始化也改为经过 `PostingService`（同样产生事件）。
+- 事件：`libs/events-schema` 的 `ledger/BalanceChanged.avsc`，`Topics.LEDGER_EVENTS`，已加入 `scripts/schema-register.sh`，并在 Compose 的 Apicurio 中注册（`ledger.events-value` 版本 1，BACKWARD）。
+- `// AUDIT:` 标注：`FUNDS_ALLOCATE`、`FUNDS_RECLAIM`、`FUNDS_DUST`、`FUNDS_FREEZE`、`FUNDS_RELEASE`、`FEE_ADJUST`、`BALANCE_ADJUST`（成交和手续费是高频变更，按 design.md 5.9.1 不审计）。
+- jqwik 1.10.2 加入版本目录（JUnit 6 平台上可用，见 `docs/verification/compatibility.md` P4-T03）。
+- 测试中发现并修复：重置归还（`reclaim`）先锁用户行、过账再锁 PLATFORM 行，与划拨的加锁顺序相反，40 个交叉转账的并发测试里出现死锁；现在一次按过账的顺序锁住 PLATFORM 和用户的行。
+- 验证：`./gradlew :services:ledger:test :services:ledger:integrationTest` 全部通过（单元 3 个，集成 17 个）。
+  - `LedgerInvariantsPropertyTest`（jqwik，真实 PostgreSQL）：150 组随机序列、每组 10–60 个操作，共 2776 个操作，覆盖全部 9 种操作，每种至少成功 19 次（统计检查要求 ≥ 10）；每组结束后不变式 1–3 成立，冻结余额等于各冻结单剩余之和，冻结单状态与金额一致，每个余额行的事件数等于它的版本号且最后一条事件与余额相同。约 8 秒。
+  - `LedgerServiceIntegrationTest`（10 个）：不平衡 / 超过 18 位小数 / 跨资产配平的过账被拒且不写入；余额不足按 `INSUFFICIENT_BALANCE` / `INSUFFICIENT_PLATFORM_FUNDS` 拒绝并回滚；冻结幂等与冲突；买入分两笔成交、手续费、解冻（再次解冻无操作）；成交超出冻结从可用余额扣；卖出；手续费调整、零头、归还、对账调整；50 个线程同时冻结同一用户 30 USD（余额 1000）恰好成功 33 个，余额不为负；40 个线程交叉划拨 / 零头 / 归还不死锁、USD 总额不变。
+  - `./gradlew build` 通过。
 
 ---
 

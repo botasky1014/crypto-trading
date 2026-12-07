@@ -1,0 +1,32 @@
+package com.cryptotrading.ledger.exception;
+
+import com.cryptotrading.common.core.error.ErrorCode;
+
+/** Business errors of the ledger (codes are part of the API contract, never rename them). */
+public enum LedgerErrorCode implements ErrorCode {
+    /** A user's available or frozen balance is too small for the posting (invariant 2). */
+    INSUFFICIENT_BALANCE(409),
+    /** PLATFORM has too little of the asset (allocation, reclaim of a negative reconcile diff, ...). */
+    INSUFFICIENT_PLATFORM_FUNDS(409),
+    /** Zero, negative where not allowed, or more than 18 decimal places. */
+    INVALID_AMOUNT(400),
+    /** The entries of a posting do not sum to 0 per asset (invariant 1); a programming error. */
+    UNBALANCED_POSTING(500),
+    /** The order already has a freeze with different parameters. */
+    FREEZE_CONFLICT(409),
+    /** No freeze for the order. */
+    FREEZE_NOT_FOUND(404),
+    /** The freeze is closed or of another asset, so it cannot be settled. */
+    FREEZE_NOT_USABLE(409);
+
+    private final int httpStatus;
+
+    LedgerErrorCode(int httpStatus) {
+        this.httpStatus = httpStatus;
+    }
+
+    @Override
+    public int httpStatus() {
+        return httpStatus;
+    }
+}

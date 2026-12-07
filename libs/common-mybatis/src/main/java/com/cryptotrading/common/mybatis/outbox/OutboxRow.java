@@ -4,7 +4,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.jspecify.annotations.Nullable;
 
-/** Result row of {@link OutboxMapper#claim}; converted to {@link OutboxRecord} by {@link OutboxStore}. */
+/** Result row of {@link OutboxMapper#claimHeads} and {@link OutboxMapper#claimFollowers}; converted to {@link OutboxRecord} by {@link OutboxStore}. */
 @Getter
 @Setter
 class OutboxRow {

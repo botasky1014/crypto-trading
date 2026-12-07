@@ -425,3 +425,14 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - 只追加表用 `BEFORE UPDATE OR DELETE` 行级触发器拒绝修改；`TRUNCATE` 不触发行级触发器，测试里清表用 `TRUNCATE`。
 - 没有 `@TableId` 的实体（复合主键 `account_balance`）可以用 `BaseMapper.insert` 和条件查询，按主键的方法（`selectById` 等）不能用，以后写自己的 SQL。
 - Mockito：已经 `willThrow` 的方法不能再用 `given(mock.method())` 改桩（调用本身会抛异常），要用 `willReturn(...).given(mock).method()`。
+
+## P4-T03：jqwik 1.10.2、账本并发（2026-12-07）
+
+- **jqwik 1.10.2 在 JUnit 6.0.3 平台上可用**：它按 JUnit Platform 1.14 构建，但 Boot 4.1 管理的 JUnit 6 平台能发现并运行它的引擎，Jupiter 测试照常运行（同一模块里实测两种引擎都执行）。版本不在 Spring Boot BOM 里，由 `platform/` 约束。
+- **jqwik 不支持 Spring 测试扩展**：属性测试自己用 `SpringApplicationBuilder`（`WebApplicationType.NONE`，配置作为命令行参数传入，优先级高于 `application.yml`）在 `@BeforeContainer` 中启动服务、`@AfterContainer` 关闭，每次尝试前清表。
+- jqwik 把失败的样本写到模块目录下的 `.jqwik-database`，下次先重放；已加入 `.gitignore`。
+- **`@DynamicPropertySource` 来不及关闭 Vault / Nacos 的配置导入**：`spring.config.import` 在它之前处理，`spring.cloud.vault.enabled=false` 必须放在 `@TestPropertySource(locations = "classpath:no-nacos.properties")` 里（报错 `Cannot configure RoleId`）。
+- **MyBatis 里的 `UPDATE ... RETURNING`** 写成 `@Select`，必须加 `@Options(flushCache = TRUE, useCache = false)`，否则同一事务里相同参数的第二次调用会命中会话缓存、不执行更新。
+- **加锁顺序与排序规则**：Java 的 `String.compareTo` 是 UTF-16 码元序，和 PostgreSQL 默认排序规则（glibc / ICU 的语言排序，会忽略 `-` 等符号）不一定一致。`SELECT ... FOR UPDATE` 要和 Java 里的加锁顺序一致，就写 `ORDER BY user_id COLLATE "C", asset COLLATE "C"`。
+- **测试之间的连带失败**：并发测试失败后线程池 `shutdownNow` 并不会中止正在执行的数据库事务，下一个测试 `TRUNCATE` 时可能和这些残留事务死锁。看到这种连带失败，先修第一个失败。
+- **Gradle 守护进程找不到 `pnpm`**（`A problem occurred starting process 'command 'pnpm''`）：Java 启动外部命令时按守护进程自己启动时的 PATH 查找，fnm 的 `fnm_multishells/<id>` 目录是每个 shell 临时的，旧 shell 结束后守护进程里的 PATH 就失效了。`./gradlew --stop` 后重新构建即可。

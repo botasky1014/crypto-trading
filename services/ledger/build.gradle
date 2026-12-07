@@ -28,6 +28,8 @@ dependencies {
     runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    // Property tests of the ledger invariants (design.md 13).
+    testImplementation 'net.jqwik:jqwik'
 
     // The suite only sees the service's own classes; the libraries it compiles against are listed again.
     integrationTestImplementation project(':libs:common-web')
@@ -39,6 +41,8 @@ dependencies {
     integrationTestImplementation 'org.testcontainers:testcontainers-postgresql'
     integrationTestImplementation 'com.redis:testcontainers-redis'
     integrationTestImplementation 'org.awaitility:awaitility'
+    integrationTestImplementation 'net.jqwik:jqwik'
+    integrationTestImplementation project(':libs:common-kafka')
 }
 
 tasks.named('compileJava', JavaCompile).configure {

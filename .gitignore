@@ -65,3 +65,6 @@ kubeconfig*
 
 # Raw market data recordings of the Alpaca stream (alpaca.recording.enabled)
 recordings/
+
+# jqwik: samples of failed properties, replayed first on the next run (local only)
+.jqwik-database

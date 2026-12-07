@@ -12,8 +12,8 @@ import com.cryptotrading.alpaca.client.AlpacaTradingApi;
 import com.cryptotrading.alpaca.error.AlpacaUnavailableException;
 import com.cryptotrading.alpaca.model.trading.Account;
 import com.cryptotrading.alpaca.model.trading.Position;
+import com.cryptotrading.ledger.LedgerTestInfrastructure;
 import com.cryptotrading.ledger.model.dto.PlatformInitResult;
-import com.redis.testcontainers.RedisContainer;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -27,47 +27,28 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
 /**
  * PLATFORM initialization (P4-T02) and the ledger tables against real PostgreSQL (Flyway V1) and Redis (the
- * Alpaca rate limiter). Alpaca's client is a mock holding alpaca-mock's default account: 100,000 USD, 0.5 BTC,
+ * Alpaca rate limiter), shared through {@link LedgerTestInfrastructure}. Alpaca's client is a mock holding alpaca-mock's default account: 100,000 USD, 0.5 BTC,
  * 5 ETH.
  */
-@SpringBootTest(
-        properties = {
-            "alpaca.key-id=test-key",
-            "alpaca.secret-key=test-secret",
-            // Nothing may reach a real endpoint even if the mock were missing.
-            "alpaca.trading-url=http://localhost:1",
-            "alpaca.data-url=http://localhost:1",
-            "ledger.platform-init.at-startup=false",
-            // No Kafka here: nothing is published, the outbox dispatcher only polls its (empty) table.
-            "spring.kafka.bootstrap-servers=localhost:1",
-            "apicurio.registry.url=http://localhost:1/apis/registry/v3",
-            "spring.flyway.create-schemas=true"
-        })
+@SpringBootTest
+// Read while the config imports are resolved, before @DynamicPropertySource: switches off Nacos and Vault.
 @TestPropertySource(locations = "classpath:no-nacos.properties")
-@Testcontainers
 class PlatformInitIntegrationTest {
 
-    @Container
-    @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
-            DockerImageName.parse("timescale/timescaledb:2.32.1-pg18").asCompatibleSubstituteFor("postgres"));
-
-    @Container
-    @ServiceConnection
-    static final RedisContainer REDIS = new RedisContainer(DockerImageName.parse("redis:8.8.4-alpine"));
+    @DynamicPropertySource
+    static void infrastructure(DynamicPropertyRegistry registry) {
+        LedgerTestInfrastructure.register(registry);
+    }
 
     static final String ACCOUNT_ID = "a3c1b0f4-5d8e-4b2a-9c6d-7e8f9a0b1c2d";
 
@@ -85,8 +66,7 @@ class PlatformInitIntegrationTest {
 
     @BeforeEach
     void emptyLedger() {
-        // TRUNCATE: the append-only trigger refuses DELETE on ledger_entry.
-        jdbc.execute("TRUNCATE ledger_entry, account_balance");
+        LedgerTestInfrastructure.truncate(jdbc);
         given(alpaca.getAccount()).willReturn(account("100000"));
         given(alpaca.listPositions()).willReturn(List.of(position("BTCUSD", "0.5"), position("ETHUSD", "5")));
     }
@@ -177,10 +157,15 @@ class PlatformInitIntegrationTest {
                         GROUP BY b.user_id, b.asset, b.available, b.frozen
                         HAVING b.available + b.frozen <> coalesce(sum(e.amount), 0)
                         """, String.class)).isEmpty();
+        // Rows created by the system, then changed once by the posting.
         assertThat(jdbc.queryForObject(
-                        "SELECT count(*) FROM account_balance WHERE created_by = 'system:ledger' AND version = 0",
+                        "SELECT count(*) FROM account_balance WHERE created_by = 'system:ledger' AND version = 1",
                         Long.class))
                 .isEqualTo(3);
+        // One BalanceChanged per asset (P4-T03).
+        assertThat(LedgerTestInfrastructure.events(jdbc))
+                .extracting(event -> event.getAsset() + ":" + event.getEntryType() + ":" + event.getUserId())
+                .containsExactly("BTC:BALANCE_INIT:0", "ETH:BALANCE_INIT:0", "USD:BALANCE_INIT:0");
 
         // A restart: nothing written again, Alpaca not even asked.
         Optional<PlatformInitResult> second = job.runOnce();
