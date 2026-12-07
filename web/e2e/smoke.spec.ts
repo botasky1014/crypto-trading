@@ -7,8 +7,8 @@ import zhCN from '../src/locales/zh-CN.json' with { type: 'json' }
 
 /**
  * Smoke test of the main sign-in flow (P1-T07): register a new user in Keycloak, come back signed
- * in, see live market data on the home page (P3-T09), see the user's email in the settings, switch
- * the language, sign out. Texts come from the
+ * in, see live market data on the home page (P3-T09) and the trade page (P3-T10), see the user's
+ * email in the settings, switch the language, sign out. Texts come from the
  * locale files, so the test follows copy changes and contains no Chinese itself.
  *
  * Every run registers a new Keycloak user `e2e-<random>` (cleared with `scripts/dev.sh reset`).
@@ -66,6 +66,27 @@ test('register, sign in, see the profile, switch language, sign out', async ({ p
     )
     // The WebSocket through the gateway is open (ticket, origin check, subscription).
     await expect(page.getByTestId('stream-status')).toHaveAttribute('data-status', 'open')
+  })
+
+  await test.step('the trade page shows candles, order book and trades of the pair', async () => {
+    await page.locator('tr[data-symbol="BTC/USD"]').click()
+    await expect(page).toHaveURL('/trade/BTC-USD')
+    await expect(page.getByRole('heading', { level: 1, name: 'BTC/USD' })).toBeVisible()
+    await expect(page.getByTestId('candle-chart').locator('canvas').first()).toBeVisible()
+    await expect(
+      page.locator('[data-testid="order-book"] tr[data-side="bid"]').first(),
+    ).toBeVisible()
+    await expect(
+      page.locator('[data-testid="order-book"] tr[data-side="ask"]').first(),
+    ).toBeVisible()
+    await expect(page.getByTestId('depth-chart').locator('canvas')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Charting by TradingView' })).toBeVisible()
+
+    await page.getByRole('radio', { name: enUS.trade.timeframe['5m'], exact: true }).click()
+    await expect(page).toHaveURL('/trade/BTC-USD?tf=5m')
+    await expect(
+      page.getByRole('radio', { name: enUS.trade.timeframe['5m'], exact: true }),
+    ).toHaveAttribute('aria-checked', 'true')
   })
 
   await test.step('the settings page shows the user', async () => {

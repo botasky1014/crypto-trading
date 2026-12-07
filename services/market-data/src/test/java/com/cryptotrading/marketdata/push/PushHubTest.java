@@ -119,6 +119,21 @@ class PushHubTest {
     }
 
     @Test
+    void aNewTradesSubscriberGetsTheRecentTrades() {
+        for (int n = 1; n <= 60; n++) {
+            hub.publish(PushSessionTest.trade("BTC/USD", n));
+        }
+        PushSession session = new PushSession("t", "u", PushSessionTest.SETTINGS, status -> {});
+        hub.register(session);
+        hub.subscribe(session, "trades:BTC/USD");
+
+        String json = session.drain(1).getFirst().json();
+
+        assertThat(json).startsWith("{\"ch\":\"trades:BTC/USD\",\"data\":[{\"n\":11},");
+        assertThat(json).endsWith("{\"n\":60}]}");
+    }
+
+    @Test
     void countsConnections() {
         PushSession first = connect("a", new Client(1));
         connect("b", new Client(1));

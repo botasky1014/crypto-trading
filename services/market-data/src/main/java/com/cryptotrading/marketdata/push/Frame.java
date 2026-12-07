@@ -24,6 +24,11 @@ record Frame(
         TICKER,
         /** Coalesced like {@link #TICKER}. */
         BARS,
+        /**
+         * One trade; {@link Frame#json} is the trade object only. Collected per channel (at most the last {@link
+         * PushSession#MAX_TRADES}) and sent as one list per ticker interval.
+         */
+        TRADES,
         /** Coalesced: only the latest per channel, at most once per book interval. */
         BOOK,
         /** Every message is delivered, in order (private notifications). */

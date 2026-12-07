@@ -20,7 +20,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { titleKey: 'pages.market' },
   },
   {
-    path: '/trade/:symbol?',
+    // The navigation links here; the first default pair.
+    path: '/trade',
+    redirect: '/trade/BTC-USD',
+  },
+  {
+    path: '/trade/:symbol',
     name: 'trade',
     component: () => import('@/modules/trade/views/TradeView.vue'),
     meta: { requiresAuth: true, titleKey: 'pages.trade' },

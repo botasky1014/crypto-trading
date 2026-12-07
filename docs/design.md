@@ -784,6 +784,7 @@ sequenceDiagram
 {"ch": "ticker:BTC/USD", "data": {"p": "97123.5", "chg24h": "1.2300", "ts": 1763600000000}}
 {"ch": "book:BTC/USD",   "data": {"bids": [["97120","0.5"]], "asks": [["97125","0.3"]], "ts": 1763600000000}}
 {"ch": "bars:BTC/USD:5m", "data": {"t": 1763599800000, "o": "97000", "h": "97200", "l": "96950", "c": "97123.5", "v": "12.5"}}
+{"ch": "trades:BTC/USD", "data": [{"p": "97123.5", "s": "0.01", "side": "BUY", "ts": 1763600000000}]}
 {"ch": "user:orders",    "data": {"orderId": "...", "status": "FILLED"}}       // 登录后自动订阅
 {"ch": "user:balances",  "data": {"asset": "USD", "available": "512.30"}}
 {"ch": "user:notice",    "data": {"type": "RESET_DONE"}}
@@ -796,8 +797,8 @@ sequenceDiagram
 约定（P3-T08 实现时补充）：
 
 - **票据：** `POST /api/ws-ticket` 返回 `{"ticket": "...", "expiresIn": 30}`；连接 `/ws?ticket=...`（经 gateway，gateway 对 `/ws` 不验 JWT、不限流）。票据未知、过期或已用过时 market-data 的握手返回 HTTP 401；经 gateway 时浏览器看不到 401（Spring Cloud Gateway 先完成与浏览器的握手，再连 market-data），表现为连接打开后立即以 1002 关闭，前端按"重新取票据再连"处理。连接属于票据绑定的用户，自动收到该用户的 `user:*` 频道，客户端不能订阅 / 退订 `user:*`。
-- **频道：** `ticker:<symbol>`、`book:<symbol>`、`bars:<symbol>:<tf>`，symbol 用 Alpaca 格式（`BTC/USD`），只能是 Nacos `market-data.subscriptions` 中的交易对；`tf` 为 `1m` / `5m` / `15m` / `1h`。`1d` 不推送（日 K 线是数据库里的连续聚合），前端用历史接口加载，当天的日 K 线由前端按实时数据更新。每个连接最多 50 个频道。
-- **字段：** 金额、价格、数量都是去掉末尾零的十进制字符串；时间是毫秒时间戳。`ticker.chg24h` 是 24 小时涨跌**百分比**（4 位小数，与快照接口的 `changePercent24h` 相同），参考价未知时为 `null`；`ts` 是 Alpaca 成交时间。`book` 是前 20 档，最优价在前，`ts` 是 Alpaca 订单簿时间。`bars.t` 是 K 线开始时间，当前周期的 K 线每次变化都会再推一次（同一 `t` 覆盖），不会推送比已推送的更早的 K 线。
+- **频道：** `ticker:<symbol>`、`book:<symbol>`、`trades:<symbol>`（P3-T10 用户决定新增）、`bars:<symbol>:<tf>`，symbol 用 Alpaca 格式（`BTC/USD`），只能是 Nacos `market-data.subscriptions` 中的交易对；`tf` 为 `1m` / `5m` / `15m` / `1h`。`1d` 不推送（日 K 线是数据库里的连续聚合），前端用历史接口加载，当天的日 K 线由前端按实时数据更新。每个连接最多 50 个频道。
+- **字段：** 金额、价格、数量都是去掉末尾零的十进制字符串；时间是毫秒时间戳。`ticker.chg24h` 是 24 小时涨跌**百分比**（4 位小数，与快照接口的 `changePercent24h` 相同），参考价未知时为 `null`；`ts` 是 Alpaca 成交时间。`book` 是前 20 档，最优价在前，`ts` 是 Alpaca 订单簿时间。`trades` 每 250ms 把这段时间内的全部成交作为一个列表发出（旧的在前，`side` 是主动方 `BUY` / `SELL`，Alpaca 没给时为 `null`），每批最多 50 笔（客户端读得慢时丢掉更早的）；各实例在内存里保留每个交易对最近 50 笔，订阅时先发这些（成交不落库，没有 REST 接口）。`bars.t` 是 K 线开始时间，当前周期的 K 线每次变化都会再推一次（同一 `t` 覆盖），不会推送比已推送的更早的 K 线。
 - **订阅：** 订阅后立即收到该频道的最新值（如果有）。不合法的频道返回 `{"op":"error","code":"INVALID_CHANNEL","channels":[...]}`，超出数量返回 `TOO_MANY_CHANNELS`，无法解析的消息返回 `INVALID_MESSAGE`；合法的频道照常生效，成功不单独回复。
 - **关闭码：** 实例停机时以 1001（going away）关闭，客户端应立即重连（重新取票据）；待发送的私有消息积压超过上限时以 1013 关闭，客户端重连后用 REST 重新加载状态。
 

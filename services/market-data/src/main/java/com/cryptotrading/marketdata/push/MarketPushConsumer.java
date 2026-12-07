@@ -49,7 +49,10 @@ public class MarketPushConsumer {
             properties = {"auto.offset.reset=latest"})
     public void onEvent(ConsumerRecord<String, Object> record) {
         switch (record.value()) {
-            case MarketTrade trade -> hub.publish(frames.ticker(trade, references.open24h(trade.getSymbol())));
+            case MarketTrade trade -> {
+                hub.publish(frames.ticker(trade, references.open24h(trade.getSymbol())));
+                hub.publish(frames.trade(trade));
+            }
             case OrderBookSnapshot book -> hub.publish(frames.book(book));
             case Bar bar -> onBar(bar);
             case null -> log.debug("Skipping an empty record on {}", record.topic());

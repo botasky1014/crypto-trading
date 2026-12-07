@@ -43,6 +43,42 @@
     },
     "noValue": "—"
   },
+  "trade": {
+    "pairs": "Trading pairs",
+    "unknownPair": "{symbol} is not a tradable pair.",
+    "chart": {
+      "title": "Chart"
+    },
+    "timeframe": {
+      "label": "Bar length",
+      "1m": "1m",
+      "5m": "5m",
+      "15m": "15m",
+      "1h": "1H",
+      "1d": "1D"
+    },
+    "book": {
+      "title": "Order book",
+      "price": "Price",
+      "size": "Size",
+      "total": "Total",
+      "spread": "Spread",
+      "bids": "Bids",
+      "asks": "Asks",
+      "depthChart": "Depth"
+    },
+    "trades": {
+      "title": "Latest trades",
+      "price": "Price",
+      "size": "Size",
+      "time": "Time",
+      "empty": "No trades yet"
+    },
+    "orderPanel": {
+      "title": "Place order",
+      "description": "Market and limit orders will be available here soon."
+    }
+  },
   "pages": {
     "market": "Market",
     "trade": "Trade",

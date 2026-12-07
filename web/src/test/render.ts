@@ -7,15 +7,20 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { type AppLocale, createAppI18n } from '@/locales'
 import { installAuthGuard, routes } from '@/router'
 
+import { signIn } from './auth'
+
 export interface RenderOptions {
   locale?: AppLocale
   path?: string
+  /** Sign in before navigating (pages with `requiresAuth`). */
+  signedIn?: boolean
 }
 
 /** Mounts a component with the app's plugins (Pinia, vue-i18n, TanStack Query, router). */
 export async function render(component: Component, options: RenderOptions = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
+  if (options.signedIn) signIn()
   const i18n = createAppI18n(options.locale ?? 'en-US')
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createRouter({ history: createMemoryHistory(), routes })

@@ -1,11 +1,14 @@
 package com.cryptotrading.marketdata.push;
 
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -30,7 +33,12 @@ final class PushSession {
     private final Settings settings;
     private final Consumer<CloseStatus> closer;
 
+    /** Trades kept per channel between two sends; older ones are dropped (a slow client skips trades). */
+    static final int MAX_TRADES = 50;
+
     private final Set<String> channels = ConcurrentHashMap.newKeySet();
+    /** Trades per channel not sent yet, oldest first. */
+    private final Map<String, Deque<Frame>> pendingTrades = new ConcurrentHashMap<>();
     /** Latest ticker and bars message per channel, not sent yet. */
     private final Map<String, Frame> pendingFast = new ConcurrentHashMap<>();
     /** Latest order book per channel, not sent yet. */
@@ -79,6 +87,7 @@ final class PushSession {
         channels.remove(channel);
         pendingFast.remove(channel);
         pendingBooks.remove(channel);
+        pendingTrades.remove(channel);
     }
 
     /** Never blocks. A connection whose queue is full is closed (it reconnects and loads the state again). */
@@ -86,6 +95,15 @@ final class PushSession {
         switch (frame.kind()) {
             case TICKER, BARS -> pendingFast.put(frame.channel(), frame);
             case BOOK -> pendingBooks.put(frame.channel(), frame);
+            case TRADES ->
+                pendingTrades.compute(frame.channel(), (channel, trades) -> {
+                    Deque<Frame> list = trades == null ? new ArrayDeque<>() : trades;
+                    list.addLast(frame);
+                    while (list.size() > MAX_TRADES) {
+                        list.removeFirst();
+                    }
+                    return list;
+                });
             case USER, CONTROL -> {
                 if (queued.incrementAndGet() > settings.maxQueuedMessages()) {
                     queued.decrementAndGet();
@@ -113,10 +131,25 @@ final class PushSession {
             frames.add(next);
         }
         takeAll(pendingFast, frames);
+        takeTrades(frames);
         if (tick % bookEvery == 0) {
             takeAll(pendingBooks, frames);
         }
         return frames;
+    }
+
+    /** One message per channel: {@code {"ch":"trades:BTC/USD","data":[trade, ...]}}, oldest first. */
+    private void takeTrades(List<Frame> into) {
+        for (String channel : List.copyOf(pendingTrades.keySet())) {
+            Deque<Frame> trades = pendingTrades.remove(channel);
+            if (trades == null || trades.isEmpty()) {
+                continue;
+            }
+            StringJoiner list = new StringJoiner(",", "{\"ch\":" + PushFrames.quote(channel) + ",\"data\":[", "]}");
+            trades.forEach(trade -> list.add(trade.json()));
+            Frame last = trades.getLast();
+            into.add(new Frame(channel, list.toString(), Frame.Kind.TRADES, last.symbol(), last.sourceTime()));
+        }
     }
 
     private static void takeAll(Map<String, Frame> pending, List<Frame> into) {

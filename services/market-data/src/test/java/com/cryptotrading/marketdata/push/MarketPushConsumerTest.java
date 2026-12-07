@@ -62,6 +62,20 @@ class MarketPushConsumerTest {
     }
 
     @Test
+    void pushesEveryTradeToTheTradesChannel() {
+        hub.subscribe(session, "trades:BTC/USD");
+
+        consumer.onEvent(record("md.trades", PushFramesTest.trade("110")));
+        consumer.onEvent(record("md.trades", PushFramesTest.trade("111")));
+
+        assertThat(session.drain(1))
+                .singleElement()
+                .satisfies(frame -> assertThat(frame.json())
+                        .startsWith("{\"ch\":\"trades:BTC/USD\",\"data\":[{\"p\":\"110\"")
+                        .contains("{\"p\":\"111\""));
+    }
+
+    @Test
     void doesNotReplaceANewerBarWithAnOlderOne() {
         hub.subscribe(session, "bars:BTC/USD:1m");
 

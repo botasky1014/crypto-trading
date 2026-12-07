@@ -43,6 +43,42 @@
     },
     "noValue": "—"
   },
+  "trade": {
+    "pairs": "交易对",
+    "unknownPair": "{symbol} 不是可交易的交易对。",
+    "chart": {
+      "title": "K 线"
+    },
+    "timeframe": {
+      "label": "K 线周期",
+      "1m": "1 分",
+      "5m": "5 分",
+      "15m": "15 分",
+      "1h": "1 时",
+      "1d": "日线"
+    },
+    "book": {
+      "title": "订单簿",
+      "price": "价格",
+      "size": "数量",
+      "total": "累计",
+      "spread": "价差",
+      "bids": "买盘",
+      "asks": "卖盘",
+      "depthChart": "深度图"
+    },
+    "trades": {
+      "title": "最新成交",
+      "price": "价格",
+      "size": "数量",
+      "time": "时间",
+      "empty": "暂无成交"
+    },
+    "orderPanel": {
+      "title": "下单",
+      "description": "市价单和限价单即将推出。"
+    }
+  },
   "pages": {
     "market": "行情",
     "trade": "交易",

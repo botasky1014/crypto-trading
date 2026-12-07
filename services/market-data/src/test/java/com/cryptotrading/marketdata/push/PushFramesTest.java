@@ -52,6 +52,20 @@ class PushFramesTest {
     }
 
     @Test
+    void tradeHasPriceSizeSideAndTime() {
+        Frame frame = frames.trade(trade("101.5"));
+
+        assertThat(frame.channel()).isEqualTo("trades:BTC/USD");
+        assertThat(frame.kind()).isEqualTo(Frame.Kind.TRADES);
+        assertThat(frame.json())
+                .isEqualTo("{\"p\":\"101.5\",\"s\":\"0.5\",\"side\":null,\"ts\":" + TIME.toEpochMilli() + "}");
+        MarketTrade sell = MarketTrade.newBuilder(trade("99"))
+                .setTakerSide(com.cryptotrading.events.marketdata.TakerSide.SELL)
+                .build();
+        assertThat(frames.trade(sell).json()).contains("\"side\":\"SELL\"");
+    }
+
+    @Test
     void tickerChangeIsNullWithoutReference() {
         assertThat(frames.ticker(trade("101.5"), null).json()).contains("\"chg24h\":null");
     }

@@ -6,13 +6,14 @@ import java.util.List;
 
 /**
  * Channel names of the browser protocol (design.md 7.3): {@code ticker:<symbol>}, {@code book:<symbol>}, {@code
- * bars:<symbol>:<tf>} and the private {@code user:*} channels, which every connection receives without subscribing.
+ * trades:<symbol>}, {@code bars:<symbol>:<tf>} and the private {@code user:*} channels, which every connection receives without subscribing.
  * Symbols are in Alpaca format, e.g. {@code BTC/USD}.
  */
 final class Channels {
 
     static final String TICKER = "ticker:";
     static final String BOOK = "book:";
+    static final String TRADES = "trades:";
     static final String BARS = "bars:";
     static final String USER = "user:";
 
@@ -33,6 +34,10 @@ final class Channels {
         return BOOK + symbol;
     }
 
+    static String trades(String symbol) {
+        return TRADES + symbol;
+    }
+
     static String bars(String symbol, BarTimeframe timeframe) {
         return BARS + symbol + ":" + timeframe.code();
     }
@@ -44,6 +49,9 @@ final class Channels {
         }
         if (channel.startsWith(BOOK)) {
             return symbols.contains(channel.substring(BOOK.length()));
+        }
+        if (channel.startsWith(TRADES)) {
+            return symbols.contains(channel.substring(TRADES.length()));
         }
         if (channel.startsWith(BARS)) {
             String rest = channel.substring(BARS.length());

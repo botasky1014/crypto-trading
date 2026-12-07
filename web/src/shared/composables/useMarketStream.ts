@@ -19,6 +19,8 @@ import { useAuthStore } from '@/shared/stores/auth'
  *   the first user subscribes and the last one unsubscribes.
  * - Messages go into a plain (non-reactive) buffer; once per animation frame the latest message
  *   of each channel is written to that channel's `shallowRef`, so a burst costs one render.
+ *   List channels (`trades:`) are the exception: their batches are joined, so the ref gets every
+ *   item that arrived since the previous frame.
  * - The connection opens when a channel is needed and the user is signed in, and closes a while
  *   after the last channel is released or at sign-out. When it drops, it reconnects with a new
  *   ticket (exponential backoff with jitter) and subscribes again.
@@ -35,6 +37,14 @@ export interface TickerData {
 export interface BookData {
   bids: [string, string][]
   asks: [string, string][]
+  ts: number
+}
+
+/** One trade of `trades:<symbol>`; `side` is the taker's side. */
+export interface TradeData {
+  p: string
+  s: string
+  side: 'BUY' | 'SELL' | null
   ts: number
 }
 
@@ -212,7 +222,13 @@ export class MarketStream {
     }
     if (typeof message.ch === 'string') {
       if (!this.values.has(message.ch)) return
-      this.pending.set(message.ch, message.data)
+      if (isListChannel(message.ch) && Array.isArray(message.data)) {
+        const earlier = this.pending.get(message.ch)
+        const items = Array.isArray(earlier) ? earlier : []
+        this.pending.set(message.ch, [...items, ...(message.data as unknown[])])
+      } else {
+        this.pending.set(message.ch, message.data)
+      }
       this.scheduleFlush()
     } else if (message.op === 'error') {
       console.warn('Market stream rejected a request', message)
@@ -282,6 +298,11 @@ export class MarketStream {
     }
     this.status.value = 'idle'
   }
+}
+
+/** Channels whose messages are lists of new items rather than a latest value. */
+export function isListChannel(channel: string): boolean {
+  return channel.startsWith('trades:')
 }
 
 /** `ws://` / `wss://` URL of the gateway's `/ws`. */

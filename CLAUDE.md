@@ -107,6 +107,9 @@
   - 颜色、圆角只用 `styles/tokens.css` 中的令牌（Tailwind 类 `bg-primary`、`text-up` / `text-down` 等），不写死颜色。数字、金额、日期用 `shared/utils/format.ts`（`Intl`）格式化。
   - 接口统一走 `shared/api/http.ts` 的 `request()`（带令牌、401 续期重试、`ApiError`）；错误用 `ErrorAlert` / `useErrorMessage` 显示。服务端数据用 TanStack Query，全局状态放 `shared/stores/`。
   - 实时行情只通过 `shared/composables/useMarketStream.ts` 的 `useMarketChannel<T>('ticker:BTC/USD')` 获取（全局一个连接、按频道引用计数、每帧合并），不要自己 `new WebSocket`；频道和数据格式见 design.md 7.3。行情数据要求登录，组件只在已登录时使用。
+  - 图表：K 线用 Lightweight Charts（保留 `attributionLogo` 和组件注释里的署名，许可要求），其他图表用 ECharts 按需引入（`echarts/core` + 用到的 charts / components / `CanvasRenderer`）。颜色用 `shared/utils/cssColor.ts` 从令牌读取（图表库不认识 oklch），主题和涨跌颜色变化时重新应用。jsdom 没有 canvas，组件测试里 `vi.mock` 图表库。K 线的合并规则在 `modules/trade/utils/candles.ts`。
+  - 列表型推送频道（`trades:`）每条消息是一批，`useMarketChannel` 拿到的是上一帧以来到达的全部条目，组件自己累积。
+  - 需要登录的页面测试用 `render(Page, { path, signedIn: true })`（先登录再导航，否则被路由守卫拦下）。
   - 金额、价格是字符串：计算用 decimal.js，显示用 `shared/utils/decimal.ts`（`formatDecimal` 截断到固定小数位、`formatPercentChange`、`direction`），不要 `Number()` 后再算（画图除外）。
   - 需要登录的路由加 `meta: { requiresAuth: true }`。
   - 测试用 Vitest + MSW（`src/test/server.ts`），挂载组件用 `src/test/render.ts`；测试里的中文断言读 `zh-CN.json` 的值。

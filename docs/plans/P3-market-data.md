@@ -314,9 +314,21 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:8080/api/assets | jq
 **验证：** 浏览器打开 `/trade/BTC-USD`，K 线实时更新、切换周期正常；订单簿和成交实时刷新。
 
 **Checklist：**
-- [ ] 历史与实时 K 线无缝衔接
-- [ ] 深度图与订单簿一致
-- [ ] 中英文、亮暗主题正常
+- [x] 历史与实时 K 线无缝衔接
+- [x] 深度图与订单簿一致
+- [x] 中英文、亮暗主题正常
+
+**完成记录（2026-12-07）：**
+- **用户决定（2026-12-07）：** "最新成交"原来没有数据来源（`ticker` 每 250ms 只留最新一笔、没有数量和方向，成交不落库）。新增推送频道 `trades:<symbol>`：每 250ms 把这段时间内的全部成交作为一个列表发出（每批最多 50 笔），各实例在内存里保留每个交易对最近 50 笔，订阅时先发这些；不加表、不加 REST。已写进 design.md 7.3。
+- 后端（market-data `push/`）：`Frame.Kind.TRADES`；`PushSession` 按频道累积成交（超过 50 笔丢掉更早的），每个 tick 拼成一条 `{"ch":"trades:...","data":[...]}`；`PushHub` 保存最近 50 笔供新订阅者；`MarketPushConsumer` 每笔成交同时发 ticker 和 trade。前端 `MarketStream` 把列表频道同一帧内的多批合并（其他频道仍是"只留最新值"）。
+- `modules/trade`（`/trade/:symbol`，`/trade` 跳到 `/trade/BTC-USD`，周期在 `?tf=`）：
+  - K 线：Lightweight Charts 5.3.0（`CandlestickSeries` + 成交量 `HistogramSeries`），保留 TradingView 署名 logo，组件注释里带署名声明（Apache 2.0 的要求）。数据由 `utils/candles.ts` 的 `CandleModel` 合并：先 `/bars?tf&limit=500` 的历史，再用推送的 K 线替换同一开始时间的 K 线（当前周期的 K 线每次变化都会再推），用 ticker 价格移动当前 K 线或开下一根（K 线到达后用准确值替换，已画出的较早 K 线用 `update(candle, true)`）。`1d` 不推送，用 `bars:<symbol>:1m` 合并进当天的日 K 线（按 UTC 日，迟到的分钟不改收盘价；当天成交量只在新的一天从推送累计，已有的日 K 线保留历史接口的成交量）。时间轴和十字线用本地时间（日线显示 UTC 日期），与页面其他时间一致。
+  - 订单簿：买卖各 20 档（卖盘在上、最优价靠近价差行），累计量和深度底纹用 decimal.js 计算；先显示快照接口的订单簿，收到推送后替换。深度图用 ECharts 6.1.0（按需引入 `LineChart` / `Grid` / `Tooltip` / `CanvasRenderer`），数据来自同一份累计量（`utils/depth.ts` 的 `depth` / `depthSeries`）。
+  - 最新成交：`trades:<symbol>`，最新在前，最多 50 行，按主动方向着色。
+  - 下单区域显示"即将推出"（P5）。
+  - 图表颜色从设计令牌读取（`shared/utils/cssColor.ts` 用 canvas 把 oklch 换成 rgba），主题或涨跌颜色变化时重新应用。
+- 测试：后端 `PushSessionTest`（+2：一批成交按顺序合并、慢客户端只保留最后 50 笔）、`PushHubTest`（+1：新订阅者收到最近 50 笔）、`PushFramesTest`（+1）、`ChannelsTest`、`MarketPushConsumerTest`（+1）；前端 `candles.spec.ts`（7：历史前忽略、替换最后一根、追加与插入、tick 移动与开新 K 线、已完成分钟的 K 线替换 tick 生成的 K 线、日线由分钟合并、日线 tick 按 UTC 日）、`depth.spec.ts`（3）、`chartTime.spec.ts`（3）、`TradeView.spec.ts`（8，图表库用假实现记录调用：快照、订阅的频道、历史后接推送不留缺口、切换周期换历史和频道、订单簿与深度图数字一致、最新成交顺序与颜色、未知交易对、中文）、`useMarketStream.spec.ts`（+1：列表频道一帧内合并）；测试工具 `render()` 增加 `signedIn`。E2E 增加交易页步骤（K 线画布、订单簿两侧、深度图、署名链接、切换 5m）。前端测试 90 个，`./gradlew build`、market-data 集成测试通过。
+- 手工验证（浏览器面板，alice，alpaca-mock）：`/trade/BTC-USD` 显示 K 线（时间轴为本地时间）、20 档订单簿、深度图、最新成交和"即将推出"的下单区域；观察 80 秒，最新 K 线随推送推进（最新价标签 45219.87 → 45235.79），右侧没有缺口；切换 5 分钟后 URL 变为 `?tf=5m` 并重新加载历史；模拟系统亮色主题后图表网格、文字和涨跌色随之切换。热更新（HMR）后图表可能显示旧状态，刷新即可，生产构建不受影响。
 
 ---
 

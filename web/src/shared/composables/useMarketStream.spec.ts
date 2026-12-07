@@ -4,7 +4,7 @@ import { watch } from 'vue'
 
 import { server } from '@/test/server'
 
-import { MarketStream, type TickerData } from './useMarketStream'
+import { MarketStream, type TickerData, type TradeData } from './useMarketStream'
 
 const link = ws.link('ws://api.test/ws')
 
@@ -121,6 +121,25 @@ describe('MarketStream', () => {
     frame.run()
 
     expect(updates).toEqual([{ p: '10', chg24h: null, ts: 10 }])
+  })
+
+  it('joins the batches of a list channel that arrive within one frame', async () => {
+    const recorded = fakeServer()
+    const frame = frames()
+    const stream = createStream(frame)
+    stream.setEnabled(true)
+    const trades = stream.acquire<TradeData[]>('trades:BTC/USD')
+    await vi.waitFor(() => expect(recorded.clients).toHaveLength(1))
+
+    const trade = (p: string): TradeData => ({ p, s: '1', side: 'BUY', ts: 1 })
+    recorded.clients[0]!.send(
+      JSON.stringify({ ch: 'trades:BTC/USD', data: [trade('1'), trade('2')] }),
+    )
+    recorded.clients[0]!.send(JSON.stringify({ ch: 'trades:BTC/USD', data: [trade('3')] }))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    frame.run()
+
+    expect(trades.value?.map((t) => t.p)).toEqual(['1', '2', '3'])
   })
 
   it('ignores channels nobody uses', async () => {

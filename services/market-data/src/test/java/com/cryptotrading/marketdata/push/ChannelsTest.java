@@ -15,6 +15,7 @@ class ChannelsTest {
             strings = {
                 "ticker:BTC/USD",
                 "book:ETH/USD",
+                "trades:BTC/USD",
                 "bars:BTC/USD:1m",
                 "bars:BTC/USD:5m",
                 "bars:ETH/USD:15m",
@@ -34,7 +35,7 @@ class ChannelsTest {
                 "bars:BTC/USD:2m",
                 "bars:BTC/USD:1d",
                 "user:orders",
-                "trades:BTC/USD",
+                "trades:DOGE/USD",
                 ""
             })
     void rejectsEverythingElse(String channel) {

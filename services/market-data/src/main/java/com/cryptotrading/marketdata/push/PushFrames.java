@@ -24,6 +24,8 @@ public class PushFrames {
 
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
+    private static final JsonMapper QUOTER = JsonMapper.builder().build();
+
     private final JsonMapper json;
 
     public PushFrames(JsonMapper json) {
@@ -52,6 +54,34 @@ public class PushFrames {
         }
         data.put("ts", trade.getTime().toEpochMilli());
         return new Frame(channel, message(channel, data), Frame.Kind.TICKER, trade.getSymbol(), trade.getTime());
+    }
+
+    /**
+     * One trade of {@code trades:<symbol>}: {@code {"p":"97123.5","s":"0.01","side":"BUY","ts":...}}; {@code side} is
+     * the taker's side ({@code BUY} / {@code SELL}), null when Alpaca does not say. Sent in lists, see {@link
+     * PushSession}.
+     */
+    Frame trade(MarketTrade trade) {
+        ObjectNode data = json.createObjectNode();
+        data.put("p", plain(trade.getPrice()));
+        data.put("s", plain(trade.getSize()));
+        if (trade.getTakerSide() == null) {
+            data.putNull("side");
+        } else {
+            data.put("side", trade.getTakerSide().name());
+        }
+        data.put("ts", trade.getTime().toEpochMilli());
+        return new Frame(
+                Channels.trades(trade.getSymbol()),
+                json.writeValueAsString(data),
+                Frame.Kind.TRADES,
+                trade.getSymbol(),
+                trade.getTime());
+    }
+
+    /** A JSON string literal. */
+    static String quote(String value) {
+        return QUOTER.writeValueAsString(value);
     }
 
     /** {@code {"ch":"book:BTC/USD","data":{"bids":[["97120","0.5"]],"asks":[["97125","0.3"]],"ts":...}}}. */

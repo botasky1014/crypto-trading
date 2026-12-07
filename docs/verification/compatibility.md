@@ -376,3 +376,11 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 **MSW 3 模拟 WebSocket：** `ws.link('ws://api.test/ws').addEventListener('connection', ({ client }) => ...)` 在 Vitest + jsdom 下可用（拦截全局 `WebSocket`），URL 带查询参数也能匹配，`client.url.searchParams` 取票据，`client.send` / `client.close(code)` 模拟服务端。
 
 **`Intl.NumberFormat.format` 接受十进制字符串**（ECMA-402 NumberFormat v3，Node 22 / 现代浏览器），`'12345678901234567.89'` 按原样格式化、不丢精度；TypeScript 6 的 lib 只声明了 `number | bigint`，`shared/utils/decimal.ts` 里做了一次类型转换。
+
+## P3-T10：Lightweight Charts 5.3、ECharts 6.1（2026-12-07）
+
+- **Lightweight Charts 5.3.0**：序列用 `chart.addSeries(CandlestickSeries, ...)`（v4 的 `addCandlestickSeries` 已删除）。`series.update(item, true)` 可以修改已画出的较早数据点（`historicalUpdate`），但不能插入新的较早时间点，那种情况只能 `setData` 全部重画。时间是 UTC 秒，默认按 UTC 显示，本地时间要自己写 `timeScale.tickMarkFormatter` 和 `localization.timeFormatter`；`TickMarkType` 是 `const enum`，在 `isolatedModules` 下直接用数字（0 年、1 月、2 日、3 时间、4 带秒）。颜色解析不支持 oklch，项目的令牌先经 canvas 换算成 rgba。成交量序列要设 `lastValueVisible: false`、`priceLineVisible: false`，否则价格轴上会多一个成交量标签。
+- **许可**：Apache 2.0，要求在代码里保留 NOTICE 的署名声明，并在页面上提供指向 tradingview.com 的链接；npm 包里没有 NOTICE 文件，署名写在 `CandleChart.vue` 的注释里，页面上保留 `layout.attributionLogo`（默认开启，显示 "Charting by TradingView" 链接）。
+- **ECharts 6.1.0**：按需引入 `echarts/core` + `echarts/charts`（`LineChart`）+ `echarts/components`（`GridComponent`、`TooltipComponent`）+ `echarts/renderers`（`CanvasRenderer`），`echarts.use([...])`。容器尺寸变化要自己调 `chart.resize()`（`ResizeObserver`）。
+- **jsdom 没有 canvas**：两个图表库在 Vitest 里用 `vi.mock` 换成记录调用的假实现；`HTMLCanvasElement.prototype.getContext` 返回 null（jsdom 会打印 "Not implemented"），测试里 `vi.spyOn(...).mockReturnValue(null)`。`ResizeObserver` 用 `vi.stubGlobal` 补上。
+- **Playwright**：`getByRole('radio', { name: '5m' })` 默认按子串匹配，会同时匹配 "15m"，要加 `exact: true`。

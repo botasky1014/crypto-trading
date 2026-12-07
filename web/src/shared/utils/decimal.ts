@@ -28,6 +28,11 @@ function formatExact(format: Intl.NumberFormat, decimal: string): string {
   return format.format(decimal as unknown as number)
 }
 
+/** Fraction digits to show a quantity with: the quantity increment's, at most 8. */
+export function sizeDigits(qtyIncrement: string): number {
+  return Math.min(8, decimalPlaces(qtyIncrement))
+}
+
 /** Truncates to `digits` and formats with exactly that many fraction digits, e.g. "97,123.50". */
 export function formatDecimal(value: string, digits: number, locale: string): string {
   const truncated = new Decimal(value).toDecimalPlaces(digits, Decimal.ROUND_DOWN).toFixed(digits)
