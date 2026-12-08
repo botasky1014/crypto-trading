@@ -21,6 +21,20 @@ spring:
             allowed-origins:
               - http://localhost:5173
           routes:
+            # audit-service (P6-T03): the user's own activity and the admin search / chain check. Listed before
+            # account, whose /api/me/** would otherwise take /api/me/activity (routes match in list order).
+            - id: audit-service
+              uri: lb://audit-service
+              predicates:
+                - Path=/api/me/activity,/api/admin/audit-logs/**,/api/admin/audit-chain/**
+              filters:
+                - RequestRateLimiter
+            - id: audit-service-api-docs
+              uri: lb://audit-service
+              predicates:
+                - Path=/api-docs/audit-service
+              filters:
+                - SetPath=/v3/api-docs
             - id: account
               uri: lb://account
               predicates:
@@ -91,6 +105,8 @@ springdoc:
         url: /api-docs/ledger
       - name: order
         url: /api-docs/order
+      - name: audit-service
+        url: /api-docs/audit-service
 
 gateway:
   # Per user (JWT sub), across all routes: design.md 6.3 gw:rl:{userId}.

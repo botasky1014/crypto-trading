@@ -1,0 +1,56 @@
+// audit-service (design.md 3.3, 5.9.4, P6-T03): central, append-only store of the audit events of every service
+// (topic audit.events), one SHA-256 hash chain per Kafka partition, daily chain check, monthly partitions of
+// audit_log, and the audit queries (admin search, the user's own activity).
+plugins {
+    id 'crypto-trading.spring-service'
+}
+
+dependencies {
+    implementation project(':libs:common-web')
+    implementation project(':libs:common-mybatis')
+    implementation project(':libs:common-observability')
+    // audit.events consumer, consumed_event (eventId dedupe), and the outbox under common-audit.
+    implementation project(':libs:common-kafka')
+    // The admin search records AUDIT_QUERY itself (design.md 5.9.5).
+    implementation project(':libs:common-audit')
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    implementation 'com.alibaba.cloud:spring-cloud-starter-alibaba-nacos-discovery'
+    implementation 'com.alibaba.cloud:spring-cloud-starter-alibaba-nacos-config'
+    // Scheduled jobs (chain check, partitions) run on one instance at a time, lock table `shedlock`.
+    implementation 'net.javacrumbs.shedlock:shedlock-spring'
+    implementation 'net.javacrumbs.shedlock:shedlock-provider-jdbc-template'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-api'
+    implementation 'io.micrometer:micrometer-core'
+    runtimeOnly 'org.postgresql:postgresql'
+    runtimeOnly 'org.flywaydb:flyway-database-postgresql'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+
+    // The suite only sees the service's own classes; the libraries it compiles against are listed again.
+    integrationTestImplementation project(':libs:common-web')
+    integrationTestImplementation project(':libs:common-mybatis')
+    integrationTestImplementation project(':libs:common-kafka')
+    integrationTestImplementation project(':libs:common-audit')
+    integrationTestImplementation 'io.micrometer:micrometer-core'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-kafka-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    integrationTestImplementation 'org.testcontainers:testcontainers-postgresql'
+    integrationTestImplementation 'org.testcontainers:testcontainers-kafka'
+    integrationTestImplementation 'org.awaitility:awaitility'
+    integrationTestImplementation 'net.javacrumbs.shedlock:shedlock-spring'
+}
+
+// Files the integration tests read from outside the module: the archive script they run (ArchiveScriptIntegrationTest,
+// needs bash and docker) and the schema they register (RebalanceIntegrationTest).
+tasks.named('integrationTest') {
+    inputs.file(rootProject.file('scripts/audit-archive.sh')).withPropertyName('auditArchiveScript')
+    inputs.file(rootProject.file('libs/events-schema/src/main/avro/audit/AuditEvent.avsc'))
+            .withPropertyName('auditEventSchema')
+}

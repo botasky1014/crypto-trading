@@ -1,0 +1,9 @@
+# Initial config of audit-service (design.md 5.10, P6-T03). Published to namespace `dev`, group DEFAULT_GROUP
+# by `scripts/dev.sh up core` only when it does not exist yet; later edits are made in Nacos.
+audit:
+  chain-check:
+    # Daily check of every hash chain (UTC).
+    cron: "0 15 2 * * *"
+  partitions:
+    # Makes sure the current and the next monthly partition of audit_log exist (UTC).
+    cron: "0 5 0 * * *"

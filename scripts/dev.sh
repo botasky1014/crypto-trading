@@ -13,8 +13,8 @@
 # every key of .env.example that is missing from .env.local (except the Alpaca key, which you
 # fill in yourself); existing values are never changed.
 # `up core` also creates the Nacos namespaces, publishes missing initial configs (deploy/nacos/),
-# sets up the Nacos service accounts (svc-dev, config-admin) and runs scripts/vault-init.sh and
-# scripts/keycloak-service-clients.sh.
+# sets up the Nacos service accounts (svc-dev, config-admin), creates the extra database login roles
+# (DB_ROLES) and runs scripts/vault-init.sh and scripts/keycloak-service-clients.sh.
 # `up mock` first builds the alpaca-mock image (./gradlew :tools:alpaca-mock:jibDockerBuild).
 set -euo pipefail
 
@@ -36,6 +36,14 @@ NACOS_ACCOUNTS=(
   "svc-dev|NACOS_SERVICE_PASSWORD|${NACOS_NS}:*:config/*|r"
   "svc-dev|NACOS_SERVICE_PASSWORD|${NACOS_NS}:*:naming/*|rw"
   "config-admin|NACOS_CONFIG_ADMIN_PASSWORD|${NACOS_NS}:*:config/*|rw"
+)
+
+# Database login roles without a schema of their own, created on every `up core` (also for a data volume that
+# was initialized before the role existed); the password is re-applied from .env.local. The schema owner grants
+# the privileges (Flyway). "<role>|<password key>|<search_path schema>".
+#   audit_app  audit-service at runtime (P6-T03): role "audit" owns schema audit and runs Flyway
+DB_ROLES=(
+  "audit_app|DB_PASSWORD_AUDIT_APP|audit"
 )
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -197,6 +205,24 @@ init_nacos_configs() {
   done
 }
 
+# Creates or updates the roles of DB_ROLES (idempotent).
+init_db_roles() {
+  local entry role key schema password
+  for entry in "${DB_ROLES[@]}"; do
+    IFS='|' read -r role key schema <<<"$entry"
+    password="$(env_value "$key")"
+    [ -n "$password" ] || die "$key is empty in .env.local"
+    compose exec -T postgres psql -v ON_ERROR_STOP=1 -q -U postgres -d crypto \
+      -v role="$role" -v pw="$password" -v schema="$schema" >/dev/null <<'SQL'
+SELECT format('CREATE ROLE %I LOGIN', :'role')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role') \gexec
+ALTER ROLE :"role" WITH LOGIN PASSWORD :'pw';
+GRANT CONNECT ON DATABASE crypto TO :"role";
+ALTER ROLE :"role" SET search_path = :"schema";
+SQL
+  done
+}
+
 cmd_up() {
   [ $# -gt 0 ] || die "no profile given, e.g. scripts/dev.sh up core"
   local p valid
@@ -224,6 +250,7 @@ cmd_up() {
   for p in "$@"; do
     if [ "$p" = core ]; then
       init_nacos_admin; init_nacos_configs; init_nacos_accounts
+      init_db_roles
       # Vault dev mode loses everything on restart: re-create the secrets, policies and AppRoles.
       "$ROOT_DIR/scripts/vault-init.sh" || echo "warning: scripts/vault-init.sh failed" >&2
       # Service clients and their secrets also for a realm imported before P4-T04 (the file is not re-imported).

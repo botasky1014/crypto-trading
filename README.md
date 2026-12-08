@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P6 审计、配置管理与重置进行中，已完成 P6-T01 审计事件契约、P6-T02 `common-audit` 公共库） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P6 审计、配置管理与重置进行中，已完成 P6-T01 审计事件契约、P6-T02 `common-audit` 公共库、P6-T03 audit-service） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
@@ -25,6 +25,7 @@
 | `risk` | 9095（gRPC）/ 8084（Actuator） | 下单前风控规则（参数在 Nacos `risk.yaml`，不重启刷新），读取 market-data 写入 Redis 的交易规则和价格 | `core` |
 | `order` | 8083 | 下单（Saga：风控 → 冻结 → 提交 Alpaca）、撤单、订单查询；成交回报处理（只有 Leader 持有回报连接）；UNKNOWN 恢复与未完结订单轮询 | `core` `mq` `mock`，并需要 risk、ledger |
 | `ledger` | 8085 | 账本：PLATFORM 资金池、开户划拨、冻结 / 解冻、成交入账、分录、与 Alpaca 对账；余额与分录查询，资金池管理接口 | `core` `mq` `mock` |
+| `audit-service` | 8087 | 汇总各服务的审计事件（`audit.events`），只追加存储，每个 Kafka 分区一条 SHA-256 哈希链，每日校验；管理员审计查询 `/api/admin/audit-logs`、立即校验 `/api/admin/audit-chain/check`，用户的操作记录 `/api/me/activity` | `core` `mq` |
 
 - Profile：`core` = PostgreSQL、Redis、Nacos、Vault、Keycloak；`mq` = Kafka、Apicurio Registry、Kafka UI（需要 `core`）；`obs` = Prometheus、Grafana；`mock` = alpaca-mock。
 - 每个服务的配置来自 Nacos（命名空间 `dev`，`common.yaml` + `<服务名>.yaml`，初始内容在 `deploy/nacos/dev/`），密钥来自 Vault（AppRole，role-id / secret-id 在 `.env.local`）和 `.env.local`；数据库是同一个 PostgreSQL 中各自的 schema 和登录角色。
@@ -95,6 +96,7 @@
    - **market-data**（8082）：启动后从 alpaca-mock 接收行情。`http/market-data.http` 查询交易对、快照和 K 线。故障切换演练时再用运行配置 `market-data-2` 启动第二个实例（8092），两个实例选举 Leader，杀掉 Leader 后另一个接管。
    - **risk**（gRPC 9095）：没有 HTTP 接口，8084 只有 Actuator；依赖 market-data 写入 Redis 的交易规则和价格。
    - **order**（8083）：下单需要 risk、ledger 已在运行。`http/order.http` 下单、撤单、查询。
+   - **audit-service**（8087）：`./gradlew :services:audit-service:bootRun`，汇总各服务的审计记录。数据库运行账号是 `audit_app`（`up core` 创建），Flyway 用 schema 属主 `audit`。
 
    连真实模拟盘（仅在任务要求时）：`ALPACA_TARGET=paper ./gradlew :services:<name>:bootRun`。
 
@@ -169,6 +171,7 @@
 | `scripts/vault-init.sh` | 把 Alpaca Key 和服务 client 密钥写入 Vault，创建只读策略和 AppRole（`up core` 自动执行） |
 | `scripts/keycloak-service-clients.sh` | 在运行中的 Keycloak 里创建 / 更新服务 client 和 internal scope（`up core` 自动执行） |
 | `scripts/keycloak-export.sh` | 把控制台中改过的 realm 导出回 `deploy/keycloak/`（去掉密钥） |
+| `scripts/audit-archive.sh` | 手动归档并删除超过 1 年的审计分区（先 `pg_dump` 到 `backups/audit/`，写入哈希链锚点；需要输入确认，`--dry-run` 只列出） |
 | `scripts/kafka-topics.sh` | 创建 / 校正 Kafka Topic 及死信 Topic（`--check` 只比较） |
 | `scripts/schema-register.sh` | 向 Apicurio 注册 Avro Schema 并设置 `BACKWARD` 兼容规则（`--dry-run` 只检查） |
 | `scripts/alpaca-probe.sh` | 运行 alpaca-probe |

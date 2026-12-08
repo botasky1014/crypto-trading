@@ -68,3 +68,6 @@ recordings/
 
 # jqwik: samples of failed properties, replayed first on the next run (local only)
 .jqwik-database
+
+# ---- Operations output (scripts/audit-archive.sh dumps) ----
+backups/

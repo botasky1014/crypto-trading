@@ -709,6 +709,36 @@ sequenceDiagram
 - **只追加：** audit-service 的数据库账号只有 `INSERT`、`SELECT` 权限（链头表另授 `UPDATE`）；`audit_log` 上的触发器拒绝任何 `UPDATE` / `DELETE`。
 - 表按月分区，保留 1 年；过期分区由运维迁移脚本归档后删除。
 - 每日任务逐分区校验哈希链，断裂立即告警。
+- **实现（P6-T03）：**
+  - audit-service 端口 8087，消费组 `audit-service`，链号即 Kafka 分区号。
+  - 数据库账号（用户决定 2026-12-08）：
+    - schema `audit` 的属主 `audit` 只给 Flyway 用（`spring.flyway.user`）；
+    - 服务运行时用 `audit_app`（`DB_PASSWORD_AUDIT_APP`，由 `scripts/dev.sh up core` 创建）；
+    - `audit_app` 的权限：`audit_log`、`audit_chain_seq` 只有 `INSERT` / `SELECT`；链头另有 `UPDATE`；不能改表结构，也不能关触发器。
+  - `(partition, seq)` 唯一（用户决定 2026-12-08）：分区表的唯一约束必须包含分区键 `recorded_at`，所以用一张不分区的小表 `audit_chain_seq(partition, seq)` 作主键保证。`eventId` 去重用 `consumed_event`（消费者 `audit-log`）。
+  - 写入顺序（同一事务）：去重 → 确保当月分区存在 → `INSERT ... ON CONFLICT DO NOTHING` 建链头，再 `SELECT ... FOR UPDATE` 锁住它 → 计算哈希 → 写 `audit_chain_seq` → 写 `audit_log` → 更新链头。
+  - 哈希：`SHA-256(prev_hash + 规范化内容)`，小写十六进制；第一条记录的 `prev_hash` 是 64 个 `0`。
+    - 规范化内容是固定字段顺序的 JSON，含 null，时间用 ISO-8601 UTC。
+    - 字段：partition、seq、eventId、occurredAt、recordedAt、service、action、resourceType、resourceId、actorType、actorId、onBehalfOf、clientIp、userAgent、traceId、result、errorCode、before、after、reason。
+    - 这个格式不能改，已存的哈希依赖它。
+  - 只追加：
+    - `audit_log`（含每个月分区）、`audit_chain_seq` 上的触发器拒绝 `UPDATE` / `DELETE` / `TRUNCATE`；对 schema 属主同样生效。
+    - 只有超级用户能用 `session_replication_role = replica` 绕过，这正是篡改检测要发现的情况。
+  - 月分区 `audit_log_YYYY_MM`（UTC）：
+    - 由 `SECURITY DEFINER` 函数 `ensure_audit_log_partition` 以属主身份创建，`audit_app` 不能自己建表。
+    - Flyway 建当月和下月；每日任务 `job/PartitionJob`（`audit.partitions.cron`）补建当月和下月。
+    - 写入前也会检查当月分区（每实例每月一次）。
+  - 校验：
+    - 从锚点（`audit_chain_anchor`，没有锚点时从 seq 1 开始）走到开始时读到的链头，逐条检查 seq 连续、`prev_hash` 衔接、哈希与内容一致，最后一条等于链头。
+    - 结果写 `audit_chain_check`；断裂时 ERROR 日志写明分区和 seq。
+    - 每个实例每 30 秒从库里刷新 `audit_chain_broken`（面板取 `max`）。
+    - 每日任务 `job/ChainCheckJob`（`audit.chain-check.cron`，ShedLock）；管理员也可以 `POST /api/admin/audit-chain/check` 立即执行。
+  - 归档 `scripts/audit-archive.sh`：
+    - 手动执行，必须输入确认；所有链最近一次校验通过才会执行。
+    - 处理整月早于最近 12 个完整月的分区：先 `pg_dump` 到 `backups/audit/`，然后在一个事务里：
+      - 把每条链最后一条归档记录写成锚点；
+      - 删除对应的 `audit_chain_seq` 和 `consumed_event` 行；
+      - detach 并 drop 分区。
 
 #### 5.9.5 查询
 
@@ -758,7 +788,7 @@ sequenceDiagram
 | order | `orders`、`order_fill`、`order_idempotency`、`submit_outbox`、`INT_LOCK`、`leader_epoch`、`outbox`、`audit_outbox`、`consumed_event`、`shedlock` |
 | ledger | 写模型：`account_balance`、`balance_freeze`、`ledger_entry`、`reconcile_diff`；读模型：`position`、`pnl_daily`、`equity_snapshot`；`outbox`、`audit_outbox`、`consumed_event`、`shedlock` |
 | strategy | `strategy_def`、`strategy_instance`、`signal`、`outbox`、`audit_outbox`、`consumed_event` |
-| audit | `audit_log`（按月分区，只追加）、`audit_chain_head`、`audit_chain_check` |
+| audit | `audit_log`（按月分区，只追加）、`audit_chain_seq`（`(partition, seq)` 唯一，只追加）、`audit_chain_head`、`audit_chain_anchor`（归档后的校验起点）、`audit_chain_check`、`consumed_event`、`audit_outbox`、`shedlock`（P6-T03） |
 
 ### 6.2 Kafka Topic
 
@@ -860,6 +890,7 @@ sequenceDiagram
 | GET | `/api/portfolio/equity?range=7d` | ledger | 净值曲线 |
 | GET/POST/PUT/DELETE | `/api/strategies...` | strategy | 策略实例增删改、启停 |
 | GET | `/api/admin/audit-logs` | audit-service | 审计查询 |
+| POST | `/api/admin/audit-chain/check` | audit-service | 立即校验全部哈希链（P6-T03） |
 | PUT | `/api/admin/configs/{dataId}` | account | 修改业务配置（必填原因） |
 | POST | `/api/admin/users/{id}/funds` | ledger | 管理员补发资金（必填原因） |
 | GET | `/api/admin/platform` | ledger | PLATFORM 资金池余额、已分配总额、对账状态 |

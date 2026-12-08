@@ -2,6 +2,7 @@
 # Runs once, when the data volume is empty (docker-entrypoint-initdb.d).
 # Creates one login role and one schema per service in database $POSTGRES_DB.
 # Each role owns only its own schema and cannot use any other schema.
+# Login roles without a schema of their own (audit_app, P6-T03) are created by `scripts/dev.sh up core`.
 set -euo pipefail
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \

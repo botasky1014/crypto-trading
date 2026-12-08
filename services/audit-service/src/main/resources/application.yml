@@ -1,0 +1,53 @@
+server:
+  port: 8087
+
+spring:
+  application:
+    name: audit-service
+  threads:
+    virtual:
+      enabled: true
+  config:
+    # Required imports: startup fails if Nacos or a config is missing.
+    # common.yaml: middleware addresses (Kafka, Apicurio); audit-service.yaml: job settings.
+    import:
+      - nacos:common.yaml
+      - nacos:audit-service.yaml
+  cloud:
+    nacos:
+      # Namespace `dev` = Docker Compose environment (design.md 5.10); account svc-dev (read config, register).
+      config:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: dev
+        username: ${NACOS_USERNAME:svc-dev}
+        password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
+        file-extension: yaml
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: dev
+        username: ${NACOS_USERNAME:svc-dev}
+        password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
+  # Runtime role audit_app (user decision 2026-12-08, created by `scripts/dev.sh up core`): INSERT / SELECT on
+  # audit_log only. The schema belongs to role `audit`, which only Flyway uses.
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:crypto}
+    username: ${DB_USERNAME:audit_app}
+    password: ${DB_PASSWORD_AUDIT_APP:}
+    hikari:
+      schema: audit
+      maximum-pool-size: 10
+  flyway:
+    # Migrations run as the schema owner; they grant the runtime role its privileges (placeholder appUser).
+    user: ${DB_OWNER_USERNAME:audit}
+    password: ${DB_PASSWORD_AUDIT:}
+    schemas: audit
+    default-schema: audit
+    create-schemas: false
+    placeholders:
+      appUser: ${spring.datasource.username}
+
+springdoc:
+  api-docs:
+    enabled: true
+    path: /v3/api-docs
+  paths-to-match: /api/**

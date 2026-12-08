@@ -95,9 +95,55 @@
 - 两个 audit-service 实例同时运行并触发再平衡，链不分叉（`(partition, seq)` 无冲突、校验通过）。
 
 **Checklist：**
-- [ ] 场景 9 全部断言通过
-- [ ] 分区自动创建
-- [ ] 查询接口权限正确，查询本身被审计
+- [x] 场景 9 全部断言通过
+- [x] 分区自动创建
+- [x] 查询接口权限正确，查询本身被审计
+
+**完成说明（2026-12-08）：**
+- 用户决定：
+  1. 新增运行账号 `audit_app`：schema `audit` 的属主 `audit` 只给 Flyway 用，因为属主可以绕过授权和触发器。
+     - `audit_app` 由 `scripts/dev.sh up core` 创建（`DB_ROLES`，密码 `DB_PASSWORD_AUDIT_APP`）。
+     - 它对 `audit_log` / `audit_chain_seq` 只有 `INSERT`、`SELECT`，对链头另有 `UPDATE`。
+  2. `(partition, seq)` 唯一由不分区的小表 `audit_chain_seq` 保证（分区表的唯一约束必须含分区键 `recorded_at`）。`eventId` 去重用 `consumed_event`。
+- 服务 `services/audit-service`（8087）：
+  - 监听 `audit.events`，消费组 `audit-service`，链号 = Kafka 分区号。
+  - `AuditLogServiceImpl` 在一个事务里完成：去重 → 确保分区存在 → 锁链头（`FOR UPDATE`）→ 计算哈希 → 写 `audit_chain_seq` 和 `audit_log` → 更新链头。
+  - 哈希格式见 design.md 5.9.4 的实现说明。
+- 分区与触发器：
+  - 月分区由 `SECURITY DEFINER` 函数 `ensure_audit_log_partition` 以属主身份创建；Flyway 建当月和下月，`PartitionJob` 每天补建，写入前也会检查。
+  - 触发器拒绝 `UPDATE` / `DELETE` / `TRUNCATE`，对属主同样生效。
+- 校验：
+  - `ChainCheckJob`（每天 02:15 UTC，ShedLock）和 `POST /api/admin/audit-chain/check` 都写 `audit_chain_check`。
+  - 断裂时 ERROR 日志 `Audit hash chain of partition N is BROKEN at seq M: ...`。
+  - `audit_chain_broken{partition}` 由每个实例每 30 秒从库里刷新；`audit_events_total{service,action,result}` 也已上报。
+- 查询：
+  - `GET /api/admin/audit-logs`（筛选项 actorId、action、resourceType、resourceId、result、from、to，分页，按时间倒序），本身记 `AUDIT_QUERY`：资源 `AUDIT_LOG`，资源 ID 是筛选条件，例如 `actorId=...;action=...`，没有筛选时是 `all`。
+  - `GET /api/me/activity` 返回 `actorId` 或 `onBehalfOf` 为本人的记录。
+  - gateway 路由已加，排在 account 前面，因为 account 的 `/api/me/**` 会先匹配。
+- 归档：`scripts/audit-archive.sh`，见 design.md 5.9.4。
+  - 支持 `--dry-run`、`--keep-months`、`--out`，以及 `--container` / `--db-user` / `--db-name`（集成测试用）。
+  - 转储放在 `backups/`，已加入 gitignore。
+- 测试：
+  - 单元测试 `AuditHashesTest`（规范化格式固定）和 ArchUnit。
+  - 集成测试 12 个，PostgreSQL 的账号和 Compose 一致：
+    - `HashChainIntegrationTest`（8 个）：
+      - 超级用户篡改、删除、重写记录都能被发现（指标、日志、检查记录）；
+      - `audit_app` 的 `UPDATE` / `DELETE` / `TRUNCATE` / `DROP` / 关触发器全部被拒，属主改数据被触发器拒绝；
+      - 重复投递只存一条；8 个线程每条写两次时链不分叉；
+      - 远期分区自动创建且属于属主；
+      - 查询权限（admin 200、普通用户 403、未登录 401、参数错误 400）；`AUDIT_QUERY` 和 `ACCESS_DENIED` 写入 `audit_outbox`；个人记录只含本人。
+    - `RebalanceIntegrationTest`（Kafka + Apicurio）：600 条事件发送期间，第二个实例加入、第一个实例退出，经过两次再平衡。每条事件只存一次，6 条链的 seq 连续，校验通过。
+    - `ArchiveScriptIntegrationTest`（3 个，执行脚本本身）：
+      - 过期分区转储后删除，锚点正确，剩余记录校验通过，之后的篡改仍能发现；
+      - 试运行和不确认时什么都不改；
+      - 链断裂时拒绝归档。
+- 联调：
+  - 在 Compose 环境用 `bootRun` 启动服务，用开发账号 admin、alice 的令牌验证：
+    - 管理员查询记了 `AUDIT_QUERY`，alice 的 403 记了 `ACCESS_DENIED`，经 `audit_outbox` → Kafka 进入 `audit_log`；
+    - alice 的 `/api/me/activity` 能看到自己的两条记录。
+  - 篡改验证：超级用户改一条记录后手动校验，结果 `brokenSeq=2`，`audit_chain_broken{partition="3"}` 为 1，ERROR 日志写明分区和序号；随后已改回。
+  - `audit_app` 的 `UPDATE` / `DELETE` 返回 `permission denied`。
+  - gateway：Nacos 中的 `gateway.yaml` 已按仓库版本更新。正在运行的 gateway 没有重新加载路由，所以另起了一个实例（18080）验证，路由全部正确，验证后已停止。
 
 ---
 
