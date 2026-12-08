@@ -53,6 +53,11 @@ apicurio-registry = "3.3.6"
 # the last release, the project is no longer developed). Generates Java classes from libs/events-schema/*.avsc.
 # Works on Gradle 9.9 (docs/verification/compatibility.md P3-T02); its avro-compiler is raised to `avro`.
 gradle-avro-plugin = "1.9.1"
+# Source: https://repo1.maven.org/maven2/org/springframework/cloud/spring-cloud-contract-dependencies/ and
+# .../spring-cloud-contract-gradle-plugin/ (checked 2026-12-08; latest 5.0.x, released 2026-06-11, built against
+# Spring Framework 7.0 and WireMock 3.13.2). Not in the spring-cloud-dependencies 2025.1.5 BOM, so platform/ imports
+# its own BOM. Contract tests (P5-T10): the Gradle plugin generates the producer tests and the stubs jar.
+spring-cloud-contract = "5.0.3"
 # Source: https://plugins.gradle.org/plugin/com.google.protobuf (checked 2026-12-07; latest release 0.10.1). Generates the
 # protobuf and gRPC classes of libs/risk-proto (P5-T01); on the build-logic classpath like the other plugins.
 protobuf-gradle-plugin = "0.10.1"
@@ -95,6 +100,7 @@ lombok-mapstruct-binding = "0.2.0"
 # BOMs imported by platform/
 spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 spring-cloud-dependencies = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "spring-cloud" }
+spring-cloud-contract-dependencies = { module = "org.springframework.cloud:spring-cloud-contract-dependencies", version.ref = "spring-cloud-contract" }
 spring-cloud-alibaba-dependencies = { module = "com.alibaba.cloud:spring-cloud-alibaba-dependencies", version.ref = "spring-cloud-alibaba" }
 mybatis-plus-bom = { module = "com.baomidou:mybatis-plus-bom", version.ref = "mybatis-plus" }
 springdoc-openapi-bom = { module = "org.springdoc:springdoc-openapi-bom", version.ref = "springdoc" }
@@ -121,6 +127,7 @@ spotless-gradle-plugin = { module = "com.diffplug.spotless:spotless-plugin-gradl
 errorprone-gradle-plugin = { module = "net.ltgt.gradle:gradle-errorprone-plugin", version.ref = "errorprone-plugin" }
 jib-gradle-plugin = { module = "com.google.cloud.tools:jib-gradle-plugin", version.ref = "jib" }
 gradle-avro-plugin = { module = "com.github.davidmc24.gradle.plugin:gradle-avro-plugin", version.ref = "gradle-avro-plugin" }
+spring-cloud-contract-gradle-plugin = { module = "org.springframework.cloud:spring-cloud-contract-gradle-plugin", version.ref = "spring-cloud-contract" }
 protobuf-gradle-plugin = { module = "com.google.protobuf:protobuf-gradle-plugin", version.ref = "protobuf-gradle-plugin" }
 avro-compiler = { module = "org.apache.avro:avro-compiler", version.ref = "avro" }
 

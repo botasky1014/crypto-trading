@@ -1,0 +1,55 @@
+// Contract tests between services (design.md 13, P5-T10) with Spring Cloud Contract. The plugin registers the
+// `contractTest` JVM test suite (configured like the other suites by crypto-trading.test-conventions) and runs it in
+// `check`, so `./gradlew build` verifies both sides of every contract:
+//   - Producer: contracts in src/contractTest/resources/contracts/<consumer>/ (Groovy DSL). The plugin generates a
+//     JUnit 5 test per contract in package com.cryptotrading.<module>.contract, extending
+//     com.cryptotrading.<module>.contract.<Consumer>Base (e.g. contracts/order -> OrderBase), and a stubs jar.
+//   - Consumer: `consumedStubs project(path: ':services:<producer>', configuration: 'contractStubs')` puts the
+//     producer's stubs jar on the contractTest task's classpath; Stub Runner loads it with stubsMode CLASSPATH and the
+//     id `com.cryptotrading:<producer>`. Not via contractTestRuntimeOnly: the plugin's copyContracts reads that
+//     classpath, which makes two services consuming each other's stubs (order <-> ledger) a task cycle.
+import org.springframework.cloud.contract.verifier.config.TestFramework
+import org.springframework.cloud.contract.verifier.config.TestMode
+
+plugins {
+    id 'crypto-trading.test-conventions'
+    id 'org.springframework.cloud.contract'
+}
+
+def basePackage = "com.cryptotrading.${project.name.replace('-', '')}.contract"
+
+contracts {
+    testFramework = TestFramework.JUNIT5
+    // REST contracts run against MockMvc (no server); message contracts use the base class's messaging beans.
+    testMode = TestMode.MOCKMVC
+    basePackageForTests = basePackage
+    packageWithBaseClasses = basePackage
+    // A module that only consumes stubs has no contracts of its own.
+    failOnNoContracts = false
+}
+
+// The stubs jar as an outgoing variant for consumers in this build.
+configurations {
+    contractStubs {
+        canBeConsumed = true
+        canBeResolved = false
+        description = 'Stubs generated from this module\'s contracts (WireMock mappings and messages).'
+    }
+    consumedStubs {
+        canBeConsumed = false
+        canBeResolved = true
+        description = 'Stubs jars of the producers this module consumes, for its contract tests.'
+    }
+}
+tasks.named('contractTest', Test).configure {
+    classpath += configurations.consumedStubs
+}
+artifacts {
+    contractStubs tasks.named('verifierStubsJar')
+}
+
+dependencies {
+    contractTestImplementation 'org.springframework.cloud:spring-cloud-starter-contract-verifier'
+    contractTestImplementation 'org.springframework.cloud:spring-cloud-starter-contract-stub-runner'
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-test'
+}

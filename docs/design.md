@@ -1444,6 +1444,24 @@ web/src/
 11. 新服务只引入 `common-observability` 即出现在 Grafana 各大盘中。
 12. 用户配额耗尽时只影响该用户，其他用户下单不受影响。
 
+**实现（P5-T10）：**
+- **场景 5 按服务拆开测（用户决定，2026-12-08）：**
+  - ledger：同一用户 50 个并发冻结，经内部接口（`ConcurrentFreezeScenarioTest`），可用余额不为负、冻结不超过原有余额、每个请求都有明确结果（201 或 409 `INSUFFICIENT_BALANCE`）、分录平衡。
+  - order：50 个并发 `POST /api/orders`，ledger 桩按真实余额扣减（`OrderPlacementIntegrationTest`），每笔订单要么 `FUNDS_FROZEN` 且进了提交队列，要么 `REJECTED_LOCAL` + `INSUFFICIENT_BALANCE` 且没有冻结，没有停在 `NEW` 的订单。
+- **场景 12 覆盖两处配额（用户决定，2026-12-08）：**
+  - risk R05：A 并发 60 笔只放行 30 笔，同时 B 的 10 笔全部通过。
+  - order 的 Alpaca 用户桶（`alpaca:rl:user:{id}`）：A 的桶空了，A 的订单留在 `submit_outbox` 等令牌（未发送，`attempts` 为 0），排在后面的 B 的订单照常提交。
+- **场景 3（order 部分）：** 两个 order 实例和 alpaca-mock 作为独立进程运行。杀掉持有成交回报连接的 Leader（kill -9），同时让挂单成交，这期间的回报没有人收。另一个实例 30 秒内接管，epoch 增加；未完结订单轮询补记这些成交，每笔订单 `FILLED`，只有一笔成交和一条 `OrderFilled`。切换后的成交由新 Leader 的回报流实时记录。
+- **契约测试：**
+  - 约定插件 `crypto-trading.contract-test`（Spring Cloud Contract 5.0.3）提供 `contractTest` 套件，`./gradlew build` 会运行。
+  - 生产方把契约写在 `src/contractTest/resources/contracts/<消费方>/`，插件生成测试和 stubs jar。
+  - 消费方用 Stub Runner（CLASSPATH 模式）加载生产方的 stubs，测试真实客户端。
+  - REST 契约：ledger → order（冻结、重复冻结、余额不足、解冻、无冻结解冻）、ledger → account（开户已划拨、PLATFORM 不足）。
+  - **`order.events` 的消息契约用 Avro 事件的 JSON 视图（用户决定，2026-12-08）：** 字段名同 Schema，金额是去掉末尾 0 的字符串，时间是 ISO-8601，UUID 是字符串，空字段省略；不经过 Kafka。
+    - order 方：用真实的 `OrderEventPublisher` 生成事件，按 JSON 检查。
+    - ledger 方：把 stub 消息还原成 `OrderEvent`，交给真实的 `OrderEventsListener`，检查要求的结算。
+    - Kafka / Apicurio 那一层由 common-kafka 的测试和 Schema 兼容检查覆盖。
+
 ---
 
 ## 14. 实施路线

@@ -20,8 +20,13 @@ import org.testcontainers.utility.DockerImageName;
  */
 public final class LedgerTestInfrastructure {
 
+    /**
+     * Every test class has its own cached Spring context with a pool of up to 10 connections, all on this one
+     * database: more connections than PostgreSQL's default of 100 (P5-T10 added ConcurrentFreezeScenarioTest).
+     */
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
-            DockerImageName.parse("timescale/timescaledb:2.32.1-pg18").asCompatibleSubstituteFor("postgres"));
+                    DockerImageName.parse("timescale/timescaledb:2.32.1-pg18").asCompatibleSubstituteFor("postgres"))
+            .withCommand("postgres", "-c", "max_connections=300");
 
     static final RedisContainer REDIS = new RedisContainer(DockerImageName.parse("redis:8.8.4-alpine"));
 

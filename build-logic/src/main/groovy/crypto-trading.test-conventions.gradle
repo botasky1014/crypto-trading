@@ -1,7 +1,9 @@
-// Test conventions: JUnit Platform, with two JVM Test Suites.
+// Test conventions: JUnit Platform, with these JVM Test Suites.
 //   test            — fast unit tests, run by `./gradlew build`
 //   integrationTest — Testcontainers-based tests, run by `./gradlew integrationTest`
-// (`contractTest` is added in P5.)
+//   contractTest    — Spring Cloud Contract tests between services (P5-T10), run by `./gradlew build`. Registered
+//                     by the Spring Cloud Contract plugin (crypto-trading.contract-test, which uses `register` and so
+//                     cannot share the name with a suite created here); configured here like the other suites.
 plugins {
     id 'crypto-trading.java-conventions'
     id 'jvm-test-suite'
@@ -32,6 +34,18 @@ testing {
             if (project.path != ARCHITECTURE_RULES) {
                 dependencies {
                     implementation project(ARCHITECTURE_RULES)
+                }
+            }
+        }
+
+        // The contract suite exists only where crypto-trading.contract-test applied the plugin.
+        matching { it.name == 'contractTest' }.configureEach {
+            dependencies {
+                implementation project()
+            }
+            targets.configureEach {
+                testTask.configure {
+                    shouldRunAfter(tasks.named('test'))
                 }
             }
         }

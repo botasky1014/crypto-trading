@@ -5,9 +5,14 @@
 plugins {
     id 'crypto-trading.avro-schema'
     id 'crypto-trading.test-conventions'
+    // EventJson: the JSON view of events used by message contracts (P5-T10).
+    id 'java-test-fixtures'
 }
 
 dependencies {
     // SchemaFilesTest compares the .avsc files with the generated classes as JSON.
     testImplementation 'tools.jackson.core:jackson-databind'
+    testFixturesApi 'org.apache.avro:avro'
+    testFixturesImplementation platform(project(':platform'))
+    testFixturesCompileOnly 'org.jspecify:jspecify'
 }

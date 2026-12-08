@@ -480,3 +480,15 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - starter `spring-boot-starter-grpc-client`。通道按名字配置：`spring.grpc.client.channel.<名字>.target`（如 `static://localhost:9095`，默认明文），代码里注入 `GrpcChannelFactory`，`createChannel("risk")` 后用生成的 `RiskServiceGrpc.newBlockingStub(channel)`；每次调用 `withDeadlineAfter(...)`，deadline 会随请求传给服务端。失败抛 `StatusRuntimeException`（`DEADLINE_EXCEEDED`、`UNAVAILABLE` 等）。
 - 集成测试里的假服务端用 grpc-java 自己的 `ServerBuilder.forPort(0).addService(...).build().start()`（`integrationTestImplementation 'io.grpc:grpc-netty'`，版本由 Boot 管理），再用 `@DynamicPropertySource` 把 `spring.grpc.client.channel.risk.target` 指向 `static://127.0.0.1:<端口>`。
 - 依赖 `spring-cloud-starter-vault-config` 后，切片测试（`@WebMvcTest`）也会初始化 Vault：测试资源 `no-nacos.properties` 要加 `spring.cloud.vault.enabled=false`，否则报 `Cannot configure RoleId`。
+
+## P5-T10：Spring Cloud Contract 5.0.3（Gradle 9.9、Boot 4.1，2026-12-08）
+
+- **不在 Spring Cloud 2025.1.5 的 BOM 里**，platform 单独导入 `org.springframework.cloud:spring-cloud-contract-dependencies:5.0.3`。Gradle 插件 `org.springframework.cloud:spring-cloud-contract-gradle-plugin:5.0.3`（插件 id `org.springframework.cloud.contract`）支持 Gradle 9.9 和配置缓存。
+- 插件要从 build-logic 的约定插件里应用；在模块的 `plugins {}` 里直接写会报 "Plugin not found"。
+- **插件自己用 `testing.suites.register("contractTest", JvmTestSuite)` 注册套件**，所以 `test-conventions` 不能再创建同名套件，只能用 `matching { it.name == 'contractTest' }` 去配置。
+- 插件的任务有 `generateContractTests`、`copyContracts`、`generateClientStubs`、`verifierStubsJar`、`contractTest`（`check` 依赖 `contractTest`）。stubs jar 里的路径是 `META-INF/<group>/<artifact>/<version>/{contracts,mappings}/<消费方>/`。
+- **`copyContracts` 会读 `contractTestRuntimeClasspath`**。所以把另一个模块的 stubs jar 放进 `contractTestRuntimeOnly`，在两个服务互为生产方和消费方（order ↔ ledger）时任务依赖会成环。做法：单独建一个可解析的配置，只加到 `contractTest` 任务的 classpath。
+- classpath 带来 RestAssured spring-mock-mvc 5.5.7 和 WireMock 3.13.2。生成的 MockMvc 测试用 `RestAssuredMockMvc.mockMvc(...)`，`postProcessors(jwt()...)` 可以给每个请求加令牌。
+- **消息契约不需要消息中间件**：生成的测试注入 `ContractVerifierMessaging`、`ContractVerifierObjectMapper`。自动配置里的 NoOp 实现只在缺 bean 时生效，自己提供这两个 bean，`receive` 返回 `ContractVerifierMessage`（覆盖 `convert`，原样返回）即可。
+- 消费方不需要 Spring：JUnit 5 的 `StubRunnerExtension` 可以设置 `messageVerifierSender(...)`，`trigger(label)` 时把 stub 消息交给它；REST stub 用 `findStubUrl("<artifact>")` 取 WireMock 地址。
+

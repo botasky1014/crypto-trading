@@ -17,8 +17,14 @@ import io.grpc.ManagedChannelBuilder;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.AfterEach;
@@ -211,6 +217,42 @@ class RiskGrpcIntegrationTest {
         assertThat(redis.keys("risk:cnt:u-rate:*"))
                 .singleElement()
                 .satisfies(key -> assertThat(redis.getExpire(key)).isBetween(1L, 120L));
+    }
+
+    /**
+     * Key scenario 12, risk side (design.md 13, P5-T10): user A floods 60 orders at once while user B places 10. A
+     * gets exactly 30 through and R05 for the rest; every one of B's passes, A's counter does not touch B's. order's
+     * per-user Alpaca bucket is order's UserIsolationIntegrationTest.
+     */
+    @Test
+    void aUserFloodingOrdersDoesNotStopAnotherUser() throws Exception {
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<CheckResponse>> flood = new ArrayList<>();
+        List<Future<CheckResponse>> other = new ArrayList<>();
+        try (ExecutorService pool = Executors.newFixedThreadPool(70)) {
+            for (int i = 0; i < 70; i++) {
+                String user = i % 7 == 6 ? "u-quiet" : "u-flood";
+                Future<CheckResponse> result = pool.submit(() -> {
+                    start.await();
+                    return check(limitBuy(user, b -> b));
+                });
+                (user.equals("u-flood") ? flood : other).add(result);
+            }
+            start.countDown();
+        }
+
+        List<CheckResponse> floodResults = new ArrayList<>();
+        for (Future<CheckResponse> result : flood) {
+            floodResults.add(result.get());
+        }
+        assertThat(floodResults).hasSize(60);
+        assertThat(floodResults.stream().filter(CheckResponse::getPassed)).hasSize(30);
+        assertThat(floodResults.stream().filter(r -> !r.getPassed()))
+                .hasSize(30)
+                .allSatisfy(r -> assertThat(r.getRule()).isEqualTo("R05"));
+        assertThat(other)
+                .hasSize(10)
+                .allSatisfy(result -> assertThat(result.get().getPassed()).isTrue());
     }
 
     @Test

@@ -2,6 +2,8 @@
 // provisioning, from P6 the self-service reset and the admin config API.
 plugins {
     id 'crypto-trading.spring-service'
+    // Consumer of ledger's internal REST contracts (P5-T10).
+    id 'crypto-trading.contract-test'
 }
 
 dependencies {
@@ -45,6 +47,13 @@ dependencies {
     integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
     integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     integrationTestImplementation 'org.testcontainers:testcontainers-postgresql'
+
+    // Contract tests (P5-T10): LedgerClient against ledger's stubs.
+    contractTestImplementation project(':libs:common-web')
+    contractTestImplementation project(':libs:ledger-api')
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
+    consumedStubs project(path: ':services:ledger', configuration: 'contractStubs')
 }
 
 tasks.named('compileJava', JavaCompile).configure {

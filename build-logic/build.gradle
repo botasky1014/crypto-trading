@@ -17,4 +17,6 @@ dependencies {
     implementation libs.avro.compiler
     // Protobuf / gRPC code generation (libs/risk-proto, P5-T01).
     implementation libs.protobuf.gradle.plugin
+    // Spring Cloud Contract (P5-T10): producer tests and stubs from contracts, applied by crypto-trading.contract-test.
+    implementation libs.spring.cloud.contract.gradle.plugin
 }

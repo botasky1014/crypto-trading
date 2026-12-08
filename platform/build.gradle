@@ -17,6 +17,8 @@ dependencies {
     //   ./gradlew :<module>:dependencyInsight --dependency spring-cloud-commons
     api platform(libs.spring.boot.dependencies)
     api platform(libs.spring.cloud.dependencies)
+    // Contract tests (P5-T10): verifier, stub runner and their WireMock.
+    api platform(libs.spring.cloud.contract.dependencies)
     api platform(libs.spring.cloud.alibaba.dependencies)
     api platform(libs.mybatis.plus.bom)
     api platform(libs.springdoc.openapi.bom)

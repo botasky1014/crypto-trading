@@ -288,6 +288,65 @@ class OrderPlacementIntegrationTest {
         assertThat(queued(id)).isEqualTo(1);
     }
 
+    /**
+     * Key scenario 5, order side (design.md 13, P5-T10): 50 different orders of one user at the same time, with a
+     * ledger that keeps a real balance (1,000 USD, 40.1 USD per order). Every order ends in a definite state: frozen
+     * and queued, or REJECTED_LOCAL INSUFFICIENT_BALANCE without a freeze; nothing is left NEW. ledger's own
+     * concurrency is ledger's ConcurrentFreezeScenarioTest.
+     */
+    @Test
+    void fiftyConcurrentOrdersOfOneUserAreFrozenOrRejectedConsistently() throws Exception {
+        int orders = 50;
+        LedgerFreezeStub.BALANCES.put("erin", new BigDecimal("1000"));
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<ResponseEntity<Map<String, Object>>>> futures = new ArrayList<>();
+        try (ExecutorService pool = Executors.newFixedThreadPool(orders)) {
+            for (int i = 0; i < orders; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    // 0.001 x 40000 x 1.0025 = 40.1 USD each: 24 fit into 1,000.
+                    return place("erin", UUID.randomUUID(), limit("BUY", "0.001", "40000"));
+                }));
+            }
+            start.countDown();
+        }
+
+        List<Long> frozen = new ArrayList<>();
+        List<Long> rejected = new ArrayList<>();
+        for (Future<ResponseEntity<Map<String, Object>>> future : futures) {
+            ResponseEntity<Map<String, Object>> response = future.get();
+            assertThat(response.getStatusCode().value()).isEqualTo(202);
+            long id = orderId(response);
+            if ("FUNDS_FROZEN".equals(field(response, "status"))) {
+                frozen.add(id);
+            } else {
+                assertThat(field(response, "status")).isEqualTo("REJECTED_LOCAL");
+                assertThat(field(response, "rejectReason")).isEqualTo("INSUFFICIENT_BALANCE");
+                rejected.add(id);
+            }
+        }
+        assertThat(frozen).hasSize(24);
+        assertThat(rejected).hasSize(26);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM orders WHERE user_id = 'erin'", Integer.class))
+                .isEqualTo(orders);
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM orders WHERE user_id = 'erin'"
+                                + " AND status NOT IN ('FUNDS_FROZEN', 'REJECTED_LOCAL')",
+                        Integer.class))
+                .isZero();
+        assertThat(frozen).allSatisfy(id -> {
+            assertThat(status(id)).isEqualTo("FUNDS_FROZEN");
+            assertThat(queued(id)).isEqualTo(1);
+            assertThat(LedgerFreezeStub.FROZEN).containsKey(id);
+        });
+        assertThat(rejected).allSatisfy(id -> {
+            assertThat(status(id)).isEqualTo("REJECTED_LOCAL");
+            assertThat(queued(id)).isZero();
+            assertThat(LedgerFreezeStub.FROZEN).doesNotContainKey(id);
+        });
+        assertThat(LedgerFreezeStub.BALANCES.get("erin")).isEqualByComparingTo("37.6");
+    }
+
     @Test
     void aRiskRejectionIsRejectedLocallyWithoutFreezing() {
         RISK_REJECTS.add("carol");

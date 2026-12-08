@@ -3,6 +3,8 @@
 // one-time PLATFORM initialization from the Alpaca account.
 plugins {
     id 'crypto-trading.spring-service'
+    // Producer of the internal REST contracts with order and account, consumer of order's order.events (P5-T10).
+    id 'crypto-trading.contract-test'
 }
 
 dependencies {
@@ -52,6 +54,18 @@ dependencies {
     integrationTestImplementation project(':libs:common-kafka')
     // Holding a job's lock like another instance would (P4-T08).
     integrationTestImplementation 'net.javacrumbs.shedlock:shedlock-spring'
+
+    // Contract tests (P5-T10): the internal controllers in a MockMvc slice with the real security rules.
+    contractTestImplementation project(':libs:common-core')
+    contractTestImplementation project(':libs:ledger-api')
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
+    // Consumer of order.events: order's stubs, rebuilt into the Avro record (EventJson).
+    contractTestImplementation project(':libs:events-schema')
+    contractTestImplementation testFixtures(project(':libs:events-schema'))
+    contractTestImplementation 'org.apache.avro:avro'
+    contractTestImplementation 'tools.jackson.core:jackson-databind'
+    consumedStubs project(path: ':services:order', configuration: 'contractStubs')
 }
 
 tasks.named('compileJava', JavaCompile).configure {

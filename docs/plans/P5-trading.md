@@ -327,8 +327,47 @@ grpcurl -plaintext -d '{"user_id":"1","symbol":"BTC/USD","side":"BUY","type":"LI
 - 契约测试：在 `test-conventions` 中加入 `contractTest` 套件；Spring Cloud Contract 定义 order → ledger（冻结 / 解冻）和 account → ledger（开户）的 REST 契约，以及 `order.events` 的消息契约。
 
 **Checklist：**
-- [ ] 场景 3、5、12 通过
-- [ ] 契约测试在双方构建中都运行
+- [x] 场景 3、5、12 通过
+- [x] 契约测试在双方构建中都运行
+
+**完成说明（2026-12-08）：**
+
+- **用户决定（2026-12-08），design.md 13 已同步：**
+  - 场景 5 按服务拆开测：ledger 测 50 个并发冻结，order 测 50 个并发下单，ledger 桩保持真实余额。
+  - 场景 12 同时覆盖 risk R05 和 order 的 Alpaca 用户桶。
+  - `order.events` 的消息契约用 Avro 事件的 JSON 视图，不经过 Kafka。
+- **构建：**
+  - Spring Cloud Contract 5.0.3。它不在 Spring Cloud 2025.1.5 的 BOM 里，所以 platform 单独导入 `spring-cloud-contract-dependencies`，插件放在 build-logic。
+  - 新约定插件 `crypto-trading.contract-test`：
+    - 应用 SCC 插件（JUnit 5、MockMvc）；生成的测试放在 `com.cryptotrading.<模块>.contract`，基类是 `<消费方>Base`。
+    - 对外提供 `contractStubs` 配置（stubs jar）。
+    - 消费方在 `consumedStubs` 中声明生产方的 stubs；它只加到 `contractTest` 任务的 classpath，不能用 `contractTestRuntimeOnly`，否则 order 和 ledger 互相引用 stubs 时任务依赖成环。
+  - `test-conventions` 把 `contractTest` 套件配置得和其他套件一样，`check` 会运行它。
+  - `libs/events-schema` 增加 test fixtures：`EventJson`（Avro ↔ JSON 视图），配 3 个单元测试。
+- **契约（26 个测试）：**
+  - ledger 作为 REST 生产方：`contracts/order` 5 个、`contracts/account` 2 个。基类 `LedgerContractBase` 用 `@WebMvcTest` 测内部控制器，带真实的安全规则和 Problem Details，令牌 scope 是 `internal.ledger`。
+  - order 作为消息生产方：`contracts/ledger` 5 个（部分成交、全部成交、撤单、拒单、受理）。基类 `LedgerBase` 用固定时钟调真实的 `OrderEventPublisher`，把 Outbox 收到的记录转成 JSON。
+  - ledger 作为消息消费方：`OrderEventsContractTest` 6 个，其中一个检查 stubs 里的每条消息都被覆盖。
+  - order 作为 REST 消费方：真实的 `LedgerClient` + 本地令牌端点，6 个；其中一个检查契约外的请求拿不到 stub 的答复。
+  - account 作为 REST 消费方：2 个。
+  - 抽查：把 order 契约里的 `fillPrice` 改错，生产方测试失败。
+- **场景测试：**
+  - 场景 5：ledger `ConcurrentFreezeScenarioTest` 3 个：
+    - 50 × 30 USD 对 1,000 USD：恰好 33 个 201、17 个 409。
+    - 冻结和解冻同时进行时，另一个线程一直读余额，可用 + 冻结恒为 1,000，且都不为负。
+    - 同一订单的 50 个并发重复请求只冻结一次。
+  - 场景 5：order `OrderPlacementIntegrationTest` 新增 1 个（`LedgerFreezeStub.BALANCES` 按余额扣减或 409）。50 笔、每笔 40.1 USD：24 笔 `FUNDS_FROZEN` 并入队，26 笔 `REJECTED_LOCAL INSUFFICIENT_BALANCE` 没有冻结，余下 37.6。
+  - 场景 12：risk `RiskGrpcIntegrationTest` 新增 1 个（A 并发 60 笔只放行 30 笔，B 的 10 笔全部通过）。order `OrderSubmitIntegrationTest` 新增 1 个：用户桶容量 2，A 先排 6 笔，B 再排 2 笔；B 的 2 笔都被受理，A 有 4 笔留在队列（`no Alpaca token (USER)`，`attempts` 为 0）。
+  - 场景 3：`failover/OrderLeaderFailoverIntegrationTest`：
+    - 两个 order 进程和 alpaca-mock 进程（带流端口）；服务 classpath 由 Gradle 以 `failover.service-classpath` 传入。
+    - 3 笔挂单被受理后 kill -9 Leader，并立刻让订单簿穿越价格。
+    - 另一个实例约 9.7 秒接管（epoch 1 → 2）。轮询（2 秒，静默 5 秒）补记 3 笔成交（`recovered-*`）后订单都是 `FILLED`，每笔一条 `OrderFilled`。
+    - 切换后新下的 2 笔由新 Leader 的回报流在 4 秒内记为 `FILLED`。
+- **共用 PostgreSQL 的连接数：** ledger 的集成测试共用 `LedgerTestInfrastructure` 的一个 PostgreSQL。每个测试类各有一个缓存的 Spring 上下文，每个最多占 10 个连接；新增场景测试后超过默认上限 100（`too many clients already`，jqwik 属性测试启动失败），所以容器改为 `max_connections=300`。
+- **验证：**
+  - `./gradlew build` 通过（含三个服务的 `contractTest`）。
+  - 集成测试全部通过：ledger 57、order 54、risk 11、account 13。
+  - 第二次运行 order 故障切换测试，接管 9.8 秒。
 
 ---
 

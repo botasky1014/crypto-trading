@@ -19,7 +19,9 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 
 /**
  * Stand-in for Keycloak's token endpoint and ledger's freeze API (one JDK HTTP server for the test JVM). Freezes are
- * idempotent per order like the real ones; users in {@link #INSUFFICIENT} get 409 INSUFFICIENT_BALANCE.
+ * idempotent per order like the real ones; users in {@link #INSUFFICIENT} get 409 INSUFFICIENT_BALANCE. Users in
+ * {@link #BALANCES} have a real balance of the frozen asset: a freeze takes from it or gets 409, a release gives it back
+ * (key scenario 5, P5-T10).
  */
 final class LedgerFreezeStub {
 
@@ -34,6 +36,8 @@ final class LedgerFreezeStub {
 
     static final Map<Long, Freeze> FROZEN = new ConcurrentHashMap<>();
     static final Set<String> INSUFFICIENT = ConcurrentHashMap.newKeySet();
+    /** Available balance per user (any asset); guarded by the class lock. */
+    static final Map<String, BigDecimal> BALANCES = new ConcurrentHashMap<>();
 
     private static final Pattern FIELD = Pattern.compile("\"(\\w+)\"\\s*:\\s*\"?([^\",}]+)\"?");
 
@@ -50,6 +54,7 @@ final class LedgerFreezeStub {
         CALLS.clear();
         FROZEN.clear();
         INSUFFICIENT.clear();
+        BALANCES.clear();
     }
 
     static long callsFor(long orderId) {
@@ -75,7 +80,13 @@ final class LedgerFreezeStub {
         if ("DELETE".equals(exchange.getRequestMethod())) {
             String path = exchange.getRequestURI().getPath();
             long orderId = Long.parseLong(path.substring(path.lastIndexOf('/') + 1));
-            respond(exchange, FROZEN.remove(orderId) == null ? 404 : 204, "");
+            Freeze released = FROZEN.remove(orderId);
+            if (released != null) {
+                synchronized (LedgerFreezeStub.class) {
+                    BALANCES.computeIfPresent(released.userId(), (user, available) -> available.add(released.amount()));
+                }
+            }
+            respond(exchange, released == null ? 404 : 204, "");
             return;
         }
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -94,7 +105,20 @@ final class LedgerFreezeStub {
             respond(exchange, 409, "{\"code\":\"INSUFFICIENT_BALANCE\",\"status\":409}");
             return;
         }
-        boolean created = FROZEN.putIfAbsent(freeze.orderId(), freeze) == null;
+        boolean created;
+        synchronized (LedgerFreezeStub.class) {
+            BigDecimal available = BALANCES.get(freeze.userId());
+            if (available != null
+                    && !FROZEN.containsKey(freeze.orderId())
+                    && available.compareTo(freeze.amount()) < 0) {
+                respond(exchange, 409, "{\"code\":\"INSUFFICIENT_BALANCE\",\"status\":409}");
+                return;
+            }
+            created = FROZEN.putIfAbsent(freeze.orderId(), freeze) == null;
+            if (created && available != null) {
+                BALANCES.put(freeze.userId(), available.subtract(freeze.amount()));
+            }
+        }
         respond(exchange, created ? 201 : 200, """
                 {"orderId":%d,"userId":"%s","asset":"%s","amount":"%s","created":%s}
                 """.formatted(

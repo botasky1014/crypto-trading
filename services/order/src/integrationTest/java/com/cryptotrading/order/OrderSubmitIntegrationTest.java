@@ -233,6 +233,43 @@ class OrderSubmitIntegrationTest {
         assertThat(message(third)).containsEntry("attempts", 1);
     }
 
+    /**
+     * Key scenario 12, order side (design.md 13, P5-T10): user A queues six orders, more than A's Alpaca bucket holds
+     * (two), and only then user B queues two (what B's own bucket holds). A's bucket is empty, so four of A's orders
+     * wait in submit_outbox (not sent, attempts 0) while both of B's, queued behind them, reach Alpaca. risk's R05 side is risk's
+     * RiskGrpcIntegrationTest.
+     */
+    @Test
+    void oneUsersEmptyBucketDoesNotHoldBackAnotherUser() {
+        List<Long> flood = java.util.stream.IntStream.range(0, 6)
+                .mapToObj(i -> frozenOrder("frank", OrderStatus.FUNDS_FROZEN))
+                .toList();
+        List<Long> quiet = java.util.stream.IntStream.range(0, 2)
+                .mapToObj(i -> frozenOrder("heidi", OrderStatus.FUNDS_FROZEN))
+                .toList();
+
+        await().atMost(WAIT)
+                .until(() -> quiet.stream().allMatch(id -> status(id).equals("ACCEPTED")));
+        await().atMost(WAIT)
+                .until(() -> flood.stream()
+                                .filter(id -> message(id).get("last_error") != null)
+                                .count()
+                        == 4);
+
+        assertThat(flood.stream().filter(id -> status(id).equals("ACCEPTED"))).hasSize(2);
+        assertThat(flood.stream().filter(id -> !status(id).equals("ACCEPTED")))
+                .hasSize(4)
+                .allSatisfy(id -> {
+                    assertThat(status(id)).isEqualTo("FUNDS_FROZEN");
+                    assertThat(message(id))
+                            .containsEntry("status", "PENDING")
+                            .containsEntry("attempts", 0)
+                            .satisfies(m -> assertThat(String.valueOf(m.get("last_error")))
+                                    .contains("no Alpaca token (USER)"));
+                });
+        assertThat(quiet).allSatisfy(id -> assertThat(message(id)).containsEntry("attempts", 1));
+    }
+
     @Test
     void anOrderFoundSubmittingIsMadeUnknownWithoutAPost() {
         // As if an instance died between SUBMITTING and writing the outcome.

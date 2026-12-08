@@ -3,6 +3,9 @@
 // ledger freeze); P5-T04: submission to Alpaca and order.events.
 plugins {
     id 'crypto-trading.spring-service'
+    // Producer of the order.events message contracts with ledger, consumer of ledger's internal REST contracts
+    // (P5-T10).
+    id 'crypto-trading.contract-test'
 }
 
 dependencies {
@@ -64,10 +67,25 @@ dependencies {
     integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
     integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     integrationTestImplementation 'org.testcontainers:testcontainers-postgresql'
+
+    // Contract tests (P5-T10): order.events as the JSON view of the Avro record (EventJson); LedgerClient against
+    // ledger's stubs.
+    contractTestImplementation project(':libs:common-kafka')
+    contractTestImplementation project(':libs:events-schema')
+    contractTestImplementation testFixtures(project(':libs:events-schema'))
+    contractTestImplementation 'org.apache.avro:avro'
+    contractTestImplementation project(':libs:common-web')
+    contractTestImplementation project(':libs:ledger-api')
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
+    consumedStubs project(path: ':services:ledger', configuration: 'contractStubs')
 }
 
 // Submission tests (P5-T04, OrderSubmitIntegrationTest) run alpaca-mock's executable jar as a separate process, as
-// market-data's failover test does; the jar's path is passed as system property alpaca-mock.jar.
+// market-data's failover test does; the jar's path is passed as system property alpaca-mock.jar. The leader failover
+// test (P5-T10, failover/OrderLeaderFailoverIntegrationTest) also starts two order instances as processes, from the
+// service's own runtime classpath (system property failover.service-classpath; not the test suite's, whose test
+// configurations must not be scanned).
 configurations {
     alpacaMockJar {
         canBeConsumed = false
@@ -81,8 +99,10 @@ dependencies {
 
 tasks.named('integrationTest', Test).configure {
     def mockJar = configurations.alpacaMockJar
+    def serviceClasspath = sourceSets.main.runtimeClasspath
     inputs.files(mockJar).withPropertyName('alpacaMockJar').withNormalizer(ClasspathNormalizer)
-    jvmArgumentProviders.add(new AlpacaMockJarArgument(mockJar: mockJar))
+    inputs.files(serviceClasspath).withPropertyName('serviceClasspath').withNormalizer(ClasspathNormalizer)
+    jvmArgumentProviders.add(new AlpacaMockJarArgument(mockJar: mockJar, serviceClasspath: serviceClasspath))
 }
 
 class AlpacaMockJarArgument implements CommandLineArgumentProvider {
@@ -90,8 +110,12 @@ class AlpacaMockJarArgument implements CommandLineArgumentProvider {
     @Internal
     FileCollection mockJar
 
+    @Internal
+    FileCollection serviceClasspath
+
     @Override
     Iterable<String> asArguments() {
-        ["-Dalpaca-mock.jar=${mockJar.singleFile.absolutePath}".toString()]
+        ["-Dalpaca-mock.jar=${mockJar.singleFile.absolutePath}".toString(),
+         "-Dfailover.service-classpath=${serviceClasspath.asPath}".toString()]
     }
 }
