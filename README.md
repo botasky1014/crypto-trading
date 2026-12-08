@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、关键场景、进度（当前：P5 交易主链路，已完成到 P5-T11） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、关键场景、进度（当前：P5 交易主链路已完成，下一步 P6 审计、配置管理与重置） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/verification/](docs/verification/) | 验证记录（版本兼容性、内存实测等） |

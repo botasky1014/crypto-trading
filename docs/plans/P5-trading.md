@@ -411,15 +411,65 @@ grpcurl -plaintext -d '{"user_id":"1","symbol":"BTC/USD","side":"BUY","type":"LI
 **实现要点：** 停止 mock；**下单前告知用户将执行的操作**；在浏览器中下小额市价单和限价单、撤单；手动触发对账，确认对账恒等式成立。
 
 **Checklist：**
-- [ ] 下单、成交、撤单结果与 Alpaca 网页一致
-- [ ] 对账无差异（或差异已解释）
+- [x] 下单、成交、撤单结果与 Alpaca 网页一致
+- [x] 对账无差异（或差异已解释）
+
+**完成说明（2026-12-08）：**
+- 用户决定（2026-12-08）：
+  - 切换前清空 order、ledger、account 的业务表（保留 Flyway 历史、ShedLock、Leader 选举表和订单 ID 序列，`client_order_id` 不会与之前在 Alpaca 用过的重复）。`account.user_preference` 引用 `user_profile`，一起清空。
+  - 下单清单（下单前已告知并确认）：市价买 20 USD BTC → 限价买 0.0003 BTC（约低 5%）后撤单 → 市价卖出全部 BTC → 管理员手动对账。浏览器里登录的是 admin，用户决定用 admin 代替 alice。
+  - 卖出数量按 Alpaca 的持仓 0.000409759，不按账本的 0.00040976（见下面的手续费取整）。
+  - 与 Alpaca 网页的核对：由我对比模拟盘 REST（`alpaca-probe --target=paper`），用户在 Alpaca 网页上复核。
+- 过程：停止 alpaca-mock，ledger / market-data / order 用 `ALPACA_TARGET=paper` 启动。
+  - ledger 从模拟盘初始化 PLATFORM（USD 99,999.72）；
+  - market-data 当选 Leader，连 `wss://stream.data.alpaca.markets`；
+  - order 的成交回报 Leader 连 `wss://paper-api.alpaca.markets/stream`。
+  - 下单、撤单都在交易页上完成。
+- 结果：3 笔订单的状态、成交量、均价与 Alpaca 完全一致，明细见 `docs/verification/alpaca-findings.md`"P5-T12"。
+  - `ct-37` 市价买：两笔成交，累计 0.000410787，均价 47,734.016091527。
+  - `ct-38` 限价单：撤单后为 `canceled`，冻结全部释放。
+  - `ct-39` 市价卖：0.000409759 @ 47,608.6。
+  - 结束时 Alpaca 没有持仓和挂单，现金 99,999.57；账本 USD 合计 99,999.5708。
+- 对账（管理页"立即对账"，run 5）：
+  - USD 在容差 0.01 内。
+  - BTC 有一条差异 −1.0325e-9（容差 1e-9），保持 `OPEN`，没有确认。
+  - 原因：Alpaca 按每笔成交把 0.25% 的手续费向上取整到 1e-9（0.000000533 + 0.000000495 = 0.000001028），而 ledger 的估算不取整（0.0000010269675）。design.md 5.4.5 第 2 步的每日手续费调整会修正这类差额，但计划里还没有对应任务。
+  - **修复（用户决定，2026-12-08）：** ledger 的估算改为每笔成交向上取整到资产的最小单位（`ledger.fee.unit`：默认 0.000000001，USD 0.01），并且不超过这笔成交的数量。新增 `Decimals.roundUp`。用 P5-T12 的两笔成交做的单元测试得到 0.000001028，与 Alpaca 一致。修复之前已入账的 1.0325e-9 差额仍然存在，等第 2 步处理或手动确认。
+- 发现的问题（没有在本任务修改）：
+  - 用户如果卖出账本显示的全部数量，会比 Alpaca 的持仓多 1e-9（已修复，见上）。
+  - 管理页的对账差异只显示 8 位小数，1e-9 的差额显示成 `0.00000000`。
+  - 打开订单详情对话框后，后台页面的对话框遮罩不会消失（关闭动画不运行），挡住了撤单按钮；页面在前台时不受影响。
+- 结束后：ledger / market-data / order 已切回 alpaca-mock，没有再清空数据。之后对账会出现 mock 与 PLATFORM 之间的差异，这是预期的。
 
 ---
 
 ## P5 阶段验收
 
-- [ ] 浏览器下市价 / 限价单、撤单、查看历史
-- [ ] 场景 1、2、3（order 部分）、4、5、12 自动化测试通过
-- [ ] 契约测试通过
-- [ ] 真实模拟盘联调通过，对账恒等式成立
-- [ ] Grafana 交易大盘有数据
+- [x] 浏览器下市价 / 限价单、撤单、查看历史
+- [x] 场景 1、2、3（order 部分）、4、5、12 自动化测试通过
+- [x] 契约测试通过
+- [x] 真实模拟盘联调通过，对账恒等式成立
+- [x] Grafana 交易大盘有数据
+
+**阶段验收说明（2026-12-08，alpaca-mock；模拟盘部分见 P5-T12）：**
+- **测试**：`./gradlew build integrationTest --continue` 通过：JVM 单元测试 888 个、集成测试 227 个、契约测试 26 个（按各模块 `build/test-results` 统计），没有失败和跳过。输入没有变化的任务复用了之前通过的结果；order（P5-T11 修改后）和 ledger（手续费取整修改后）的集成测试是本次会话重新跑的。
+- **关键场景**（集成测试）：
+  - 场景 1：`OrderRecoveryIntegrationTest`；
+  - 场景 2：order `TradeUpdatesIntegrationTest`、ledger `OrderEventsIntegrationTest`；
+  - 场景 3（order 部分）：`OrderLeaderFailoverIntegrationTest`；
+  - 场景 4：`OrderRejectedScenarioTest`；
+  - 场景 5：`OrderPlacementIntegrationTest`、`ConcurrentFreezeScenarioTest`；
+  - 场景 12：`OrderSubmitIntegrationTest`、risk `RiskGrpcIntegrationTest`。
+- **契约测试**：ledger 内部接口（生产方 `contract.OrderTest`、`contract.AccountTest`，消费方 order / account 的 `LedgerClientContractTest`），`order.events`（生产方 order `contract.LedgerTest`，消费方 ledger `OrderEventsContractTest`）。
+- **浏览器**：E2E（`pnpm -C web e2e`）2 个场景通过，其中交易场景覆盖市价买入、成交、余额变化和限价单撤单。订单历史页（列表、"已撤单"筛选）在浏览器里手动检查过。P5-T12 中市价单、限价单和撤单也都是在交易页上完成的。
+- **真实模拟盘**：见 P5-T12。3 笔订单与 Alpaca 一致；对账只有 BTC −1.0325e-9 一条差异，原因是 Alpaca 按每笔成交向上取整手续费，已解释并修复（之后的成交按同样规则估算）。这条差异保持 `OPEN`，等 design.md 5.4.5 第 2 步的每日手续费调整处理。
+- **Grafana**：交易大盘（`trading.json`）最近 6 小时各面板都有数据：
+  - 下单数、成交笔数、成交额（按交易对）、状态分布、拒单原因、UNKNOWN 0；
+  - 下单延迟 P50 约 0.11 s / P99 约 0.80 s（含模拟盘）；
+  - Alpaca P99（market-data / order / ledger）。
+  - 令牌桶拒绝没有发生，所以面板为空。
+- **开发库**：ledger 不变式 1–3 的违反行数都是 0；订单 3 笔 `FILLED`、2 笔 `CANCELED`，没有停在中间状态的订单；ledger、order 的 Outbox 全部 `SENT`。P5-T12 之后切回了 mock，但没有再清空数据，所以和 alpaca-mock 的定时对账会出现差异，这是预期的。
+- **已知问题（之后处理）**：
+  - 管理页的对账差异只显示 8 位小数；
+  - 后台页面关闭订单详情对话框后遮罩不消失（见 P5-T12）；
+  - 每日手续费调整（design.md 5.4.5 第 2 步）在计划里还没有对应任务。

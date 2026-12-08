@@ -30,11 +30,27 @@ public class LedgerProperties {
     @Setter
     public static class Fee {
 
+        static final String DEFAULT_KEY = "default";
+
         /**
          * Share of the received asset charged per fill (Alpaca's taker fee, 25 bp, docs/verification/alpaca-findings.md);
          * the daily fee reconciliation corrects the difference to Alpaca's real fee. 0 turns fees off.
          */
         private BigDecimal estimatedRate = new BigDecimal("0.0025");
+
+        /**
+         * The estimated fee is rounded up to this unit of the charged asset, as Alpaca rounds its fee up to the
+         * asset's smallest unit (BTC 0.000000001, observed on the paper account, decided 2026-12-08, P5-T12); key
+         * {@value #DEFAULT_KEY} for assets without their own entry. USD is booked in cents by Alpaca.
+         */
+        private Map<String, BigDecimal> unit =
+                new LinkedHashMap<>(Map.of(DEFAULT_KEY, new BigDecimal("0.000000001"), "USD", new BigDecimal("0.01")));
+
+        /** The fee unit of an asset. */
+        public BigDecimal unitOf(String asset) {
+            BigDecimal own = unit.get(asset);
+            return own != null ? own : unit.getOrDefault(DEFAULT_KEY, new BigDecimal("0.000000001"));
+        }
     }
 
     /** Platform reconciliation (design.md 5.4.6, P4-T08). Tolerances are refreshed from Nacos without a restart. */

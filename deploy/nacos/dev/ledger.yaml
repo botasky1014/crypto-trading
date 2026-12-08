@@ -14,6 +14,10 @@ ledger:
   # fee reconciliation corrects it to the real fee. 0 turns fees off.
   fee:
     estimated-rate: 0.0025
+    # The estimate is rounded up to the charged asset's unit, as Alpaca rounds its fee (P5-T12).
+    unit:
+      default: 0.000000001
+      USD: 0.01
   # Platform reconciliation (design.md 5.4.6, P4-T08): hourly (Spring cron, UTC; read at startup). A difference
   # is |Alpaca - ledger| above the asset's tolerance (`default` for assets without their own entry).
   reconcile:

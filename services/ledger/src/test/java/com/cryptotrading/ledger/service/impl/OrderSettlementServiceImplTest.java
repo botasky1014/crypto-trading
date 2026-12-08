@@ -89,8 +89,8 @@ class OrderSettlementServiceImplTest {
                 .should()
                 .settleTrade(new TradeSettlement(
                         7, ALICE, TradeSide.BUY, "BTC", "USD", new BigDecimal("0.001"), new BigDecimal("50000")));
-        // 0.001 BTC x 0.25%
-        then(ledger).should().chargeFee(7, ALICE, "BTC", new BigDecimal("0.000002500000000000"));
+        // 0.001 BTC x 0.25%, already a whole unit (0.000000001)
+        then(ledger).should().chargeFee(7, ALICE, "BTC", new BigDecimal("0.000002500"));
         then(ledger).should(never()).unfreeze(anyLong());
     }
 
@@ -104,18 +104,37 @@ class OrderSettlementServiceImplTest {
                 .should(order)
                 .settleTrade(new TradeSettlement(
                         7, ALICE, TradeSide.SELL, "BTC", "USD", new BigDecimal("0.0123"), new BigDecimal("61234.56")));
-        // Proceeds 753.185088 USD x 0.25% = 1.88296272
-        then(ledger).should(order).chargeFee(7, ALICE, "USD", new BigDecimal("1.882962720000000000"));
+        // Proceeds 753.185088 USD x 0.25% = 1.88296272, rounded up to the cent
+        then(ledger).should(order).chargeFee(7, ALICE, "USD", new BigDecimal("1.89"));
         then(ledger).should(order).unfreeze(7);
     }
 
     @Test
-    void aFeeBelowTheSmallestUnitIsNotCharged() {
-        // 0.000000000000000123 x 0.25% truncates to 0 at 18 decimals.
+    void eachFillsFeeIsRoundedUpToTheUnitAsAlpacaDoes() {
+        // Paper account, P5-T12: a 0.000410787 BTC buy filled in two parts and Alpaca kept 0.000001028 BTC,
+        // 0.000000533 + 0.000000495 (0.25% of each fill, rounded up to 0.000000001).
+        service.apply(fill(TradeSide.BUY, "PARTIALLY_FILLED", "0.000213037", "47728.87"));
+        service.apply(fill(TradeSide.BUY, "FILLED", "0.00019775", "47739.56"));
+
+        then(ledger).should().chargeFee(7, ALICE, "BTC", new BigDecimal("0.000000533"));
+        then(ledger).should().chargeFee(7, ALICE, "BTC", new BigDecimal("0.000000495"));
+    }
+
+    @Test
+    void aFeeIsNeverMoreThanTheFill() {
+        // 0.000000000000000123 x 0.25% rounds up to a whole unit, more than the fill itself.
         service.apply(fill(TradeSide.BUY, "PARTIALLY_FILLED", "0.000000000000000123", "50000"));
 
-        then(ledger).should().settleTrade(any());
-        then(ledger).should(never()).chargeFee(anyLong(), any(), any(), any());
+        then(ledger).should().chargeFee(7, ALICE, "BTC", new BigDecimal("0.000000000000000123"));
+    }
+
+    @Test
+    void anAssetWithoutItsOwnUnitUsesTheDefault() {
+        properties.getFee().getUnit().put("default", new BigDecimal("0.001"));
+
+        service.apply(fill(TradeSide.BUY, "PARTIALLY_FILLED", "0.001", "50000"));
+
+        then(ledger).should().chargeFee(7, ALICE, "BTC", new BigDecimal("0.001"));
     }
 
     @Test

@@ -164,11 +164,11 @@ class OrderEventsIntegrationTest {
 
         listener.onOrderEvent(OrderEvents.fill(4, ALICE, "SELL", "FILLED", "0.009975", "60000", "0.009975"));
 
-        // Proceeds 598.5 less 0.25% (1.49625).
-        assertThat(available(ALICE, "USD")).isEqualByComparingTo("1097.00375");
+        // Proceeds 598.5 less 0.25% (1.49625, rounded up to the cent: 1.50).
+        assertThat(available(ALICE, "USD")).isEqualByComparingTo("1097.00");
         assertThat(available(ALICE, "BTC")).isZero();
         assertThat(frozen(ALICE, "BTC")).isZero();
-        assertThat(platformFees("USD")).isEqualByComparingTo("1.49625");
+        assertThat(platformFees("USD")).isEqualByComparingTo("1.50");
         assertThat(freeze(4)).containsEntry("status", "CLOSED");
         LedgerTestInfrastructure.assertConsistent(jdbc);
     }

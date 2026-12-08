@@ -44,6 +44,26 @@ public final class Decimals {
         return units.multiply(increment).setScale(Math.max(increment.scale(), 0), RoundingMode.UNNECESSARY);
     }
 
+    /**
+     * Rounds {@code value} away from zero to a multiple of {@code increment}. Only for amounts a counterparty
+     * rounds up, such as Alpaca's trading fee (docs/verification/alpaca-findings.md, P5-T12); quantities and
+     * amounts of the user's own orders use {@link #roundDown(BigDecimal, BigDecimal)}.
+     *
+     * <pre>
+     * roundUp(0.0000010269675, 0.000000001) = 0.000001027
+     * roundUp(0.000001027, 0.000000001)     = 0.000001027
+     * roundUp(-1.23451, 0.0001)             = -1.2346   (away from zero)
+     * </pre>
+     *
+     * @throws IllegalArgumentException if {@code increment} is not positive
+     */
+    public static BigDecimal roundUp(BigDecimal value, BigDecimal increment) {
+        Objects.requireNonNull(value, "value");
+        requirePositive(increment, "increment");
+        BigDecimal units = value.divide(increment, 0, RoundingMode.UP);
+        return units.multiply(increment).setScale(Math.max(increment.scale(), 0), RoundingMode.UNNECESSARY);
+    }
+
     /** Truncates {@code value} toward zero to {@code scale} decimal places. */
     public static BigDecimal roundDown(BigDecimal value, int scale) {
         Objects.requireNonNull(value, "value");

@@ -66,6 +66,26 @@ class DecimalsTest {
         }
     }
 
+    @ParameterizedTest(name = "roundUp {0} -> {1}")
+    @CsvSource({
+        "0, 0.000000000",
+        "0.000001027, 0.000001027",
+        "0.0000010269675, 0.000001027",
+        "0.000000000000000001, 0.000000001",
+        "-0.0000010269675, -0.000001027",
+    })
+    void roundUpGoesAwayFromZeroToTheIncrement(String value, String expected) {
+        BigDecimal result = Decimals.roundUp(new BigDecimal(value), new BigDecimal("0.000000001"));
+        assertThat(result).isEqualTo(expected);
+        assertThat(result.scale()).isEqualTo(9);
+    }
+
+    @Test
+    void roundUpRejectsANonPositiveIncrement() {
+        assertThatThrownBy(() -> Decimals.roundUp(BigDecimal.ONE, BigDecimal.ZERO))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     @Test
     void roundDownToScaleTruncatesTowardZero() {
         assertThat(Decimals.roundDown(new BigDecimal("1.999"), 2)).isEqualTo("1.99");

@@ -76,13 +76,17 @@ class OrderSettlementServiceImpl implements OrderSettlementService {
         ledger.settleTrade(
                 new TradeSettlement(update.orderId(), update.userId(), update.side(), base, quote, qty, price));
 
-        // The fee is taken from what the user received, as Alpaca does (docs/verification/alpaca-findings.md).
+        // The fee is taken from what the user received and, per fill, rounded up to the asset's unit, as Alpaca does
+        // (docs/verification/alpaca-findings.md, P5-T12), so the user never holds more than the account does. It is
+        // never more than the fill itself.
         boolean buy = update.side() == TradeSide.BUY;
+        String feeAsset = buy ? base : quote;
         BigDecimal received = buy ? qty : Decimals.roundDown(qty.multiply(price), Decimals.STORAGE_SCALE);
-        BigDecimal fee =
-                Decimals.roundDown(received.multiply(properties.getFee().getEstimatedRate()), Decimals.STORAGE_SCALE);
+        LedgerProperties.Fee settings = properties.getFee();
+        BigDecimal fee = Decimals.roundUp(received.multiply(settings.getEstimatedRate()), settings.unitOf(feeAsset))
+                .min(received);
         if (fee.signum() > 0) {
-            ledger.chargeFee(update.orderId(), update.userId(), buy ? base : quote, fee);
+            ledger.chargeFee(update.orderId(), update.userId(), feeAsset, fee);
         }
     }
 
