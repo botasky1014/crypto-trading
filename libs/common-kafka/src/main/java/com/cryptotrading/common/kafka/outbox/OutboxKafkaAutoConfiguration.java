@@ -22,12 +22,12 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.kafka.support.ProducerListener;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Outbox delivery (P4-T01) for services with common-mybatis: {@link EventOutbox} to publish events in the business
  * transaction, {@link OutboxDispatcher} to deliver them. The dispatcher only starts when the service has the
- * {@code outbox} table (SQL in common-mybatis {@code db/fragments/outbox.sql}).
+ * {@code outbox} table (SQL in common-mybatis {@code db/fragments/outbox.sql}). {@link OutboxFactory} builds the same
+ * pair for further tables (common-audit's {@code audit_outbox}).
  */
 @AutoConfiguration(
         after = KafkaAutoConfiguration.class,
@@ -42,14 +42,7 @@ public class OutboxKafkaAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    EventOutbox eventOutbox(OutboxWriter writer, OutboxTracing outboxTracing) {
-        return new EventOutbox(writer, outboxTracing);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean
-    OutboxDispatcher outboxDispatcher(
-            OutboxStore store,
+    OutboxFactory outboxFactory(
             PlatformTransactionManager transactionManager,
             ProducerFactory<?, ?> producerFactory,
             ObjectProvider<ObservationRegistry> observationRegistry,
@@ -57,13 +50,26 @@ public class OutboxKafkaAutoConfiguration {
             OutboxTracing outboxTracing,
             OutboxProperties properties,
             Environment environment) {
-        KafkaTemplate<String, Object> template = outboxTemplate(producerFactory, properties);
-        template.setObservationEnabled(
-                environment.getProperty("spring.kafka.template.observation-enabled", Boolean.class, false));
-        observationRegistry.ifAvailable(template::setObservationRegistry);
-        OutboxMetrics metrics = new OutboxMetrics(meterRegistry.getIfAvailable(SimpleMeterRegistry::new));
-        return new OutboxDispatcher(
-                store, new TransactionTemplate(transactionManager), template, outboxTracing, metrics, properties);
+        return new OutboxFactory(
+                transactionManager,
+                producerFactory,
+                observationRegistry.getIfAvailable(),
+                environment.getProperty("spring.kafka.template.observation-enabled", Boolean.class, false),
+                meterRegistry.getIfAvailable(SimpleMeterRegistry::new),
+                outboxTracing,
+                properties);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    EventOutbox eventOutbox(OutboxFactory factory, OutboxWriter writer) {
+        return factory.eventOutbox(writer);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    OutboxDispatcher outboxDispatcher(OutboxFactory factory, OutboxStore store) {
+        return factory.dispatcher(store);
     }
 
     /**

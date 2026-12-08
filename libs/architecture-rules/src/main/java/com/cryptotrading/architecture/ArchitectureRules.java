@@ -4,8 +4,6 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
-import com.tngtech.archunit.base.DescribedPredicate;
-import com.tngtech.archunit.core.domain.JavaAnnotation;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.CompositeArchRule;
 import java.util.List;
@@ -99,16 +97,16 @@ public final class ArchitectureRules {
             .allowEmptyShould(true)
             .because("design.md 11.2: transaction boundaries are declared only in service.impl");
 
-    /**
-     * {@code @Audited} only on methods in {@code service.impl}. Matched by simple name until the
-     * annotation exists in {@code common-audit} (P6).
-     */
+    /** common-audit's annotation (P6-T02); matched by name, so this library does not depend on common-audit. */
+    static final String AUDITED = "com.cryptotrading.common.audit.Audited";
+
+    /** {@code @Audited} only on methods in {@code service.impl}. */
     public static final ArchRule AUDITED_ONLY_IN_SERVICE_IMPL = noMethods()
             .that()
             .areDeclaredInClassesThat()
             .resideOutsideOfPackage(SERVICE_IMPL)
             .should()
-            .beMetaAnnotatedWith(simpleName("Audited"))
+            .beMetaAnnotatedWith(AUDITED)
             .allowEmptyShould(true)
             .because("design.md 11.2 / 5.9.3: audit records are written in the business transaction of service.impl");
 
@@ -157,11 +155,5 @@ public final class ArchitectureRules {
     /** All rules as one rule, so a single check reports every violation. */
     public static ArchRule allRules() {
         return CompositeArchRule.of(all());
-    }
-
-    private static DescribedPredicate<JavaAnnotation<?>> simpleName(String name) {
-        return DescribedPredicate.describe(
-                "@" + name,
-                annotation -> annotation.getRawType().getSimpleName().equals(name));
     }
 }

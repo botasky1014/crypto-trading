@@ -636,6 +636,7 @@ message CheckResponse {
 | strategy | 创建、修改参数、启动、停止、删除、因重置自动暂停 | `STRATEGY_*` |
 | risk | 风控规则参数生效 | `RISK_RULE_APPLIED` |
 | audit-service | 管理员查询审计日志 | `AUDIT_QUERY` |
+| 全部服务（安全层） | 已登录但权限不足、被安全过滤链拒绝的请求（403；401 不记） | `ACCESS_DENIED`（资源类型 `ENDPOINT`，资源 ID 为 `<方法> <路径>`；用户决定 2026-12-08，P6-T02） |
 | Keycloak | 注册、登录、登出、登录失败、角色变更 | Keycloak 自带的用户事件与管理事件，经 Alloy 送入 Loki，在 Grafana 审计大盘中与业务审计并列展示 |
 
 成交入账这类高频、由 Alpaca 回报驱动的变更不逐条写审计，它们已有不可修改的 `ledger_entry` 和 `order_fill` 记录。
@@ -692,6 +693,13 @@ sequenceDiagram
 - 失败和被拒绝的操作在单独的 `REQUIRES_NEW` 事务中记录。
 - 系统任务通过 `AuditContext.runAsSystem("system:xxx", ...)` 声明执行者。
 - 修改前快照由各服务实现 `AuditSnapshotProvider` 接口提供。
+- **实现（P6-T02）：**
+  - `@Audited(action, resourceType, resourceId, onBehalfOf, reason)` 的后三项是 SpEL（方法参数按名称引用，`#result` 为返回值，调用前为 null）。被注解的方法必须在事务中运行，否则调用前直接失败；`@Transactional` 的 advisor 排在审计 advice 之外，所以审计记录写在业务事务里。
+  - 成功：调用前取 `before`、调用后取 `after`，在业务事务中写 `audit_outbox`；业务异常：业务照常回滚，另起 `REQUIRES_NEW` 事务记录 `FAILURE`（错误码取 `BusinessException` 的码，其他异常为 `INTERNAL_ERROR`）；`AccessDeniedException` 或 403 的业务异常记为 `DENIED`。
+  - 安全过滤链的 403 由 common-web 的 `AccessDeniedListener` 通知 common-audit，记为 `ACCESS_DENIED`（见 5.9.1）。
+  - 执行者：`AuditContext.runAsSystem` 声明的系统执行者 → 服务 client 令牌（`client_id`、`service-account-*` 或带 `internal.*` scope）记为 `SYSTEM`、`system:<client>`（用户决定 2026-12-08）→ 用户令牌（有 `admin` 角色为 `ADMIN`，否则 `USER`，ID 为 `sub`）→ 无令牌时 `system:<应用名>`。`onBehalfOf` 取注解表达式，其次 `AuditContext.runOnBehalfOf`。
+  - 快照用服务的 `JsonMapper` 序列化（金额与接口一致为字符串），去掉 `@AuditMasked` 属性和名称像密钥的属性 / Map 键（password、secret、token、credential、cipher、apiKey、keyId 等），任意层级。
+  - `audit_outbox` 由 common-kafka 的 `OutboxFactory` 为它单独建一个投递线程，规则、配置（`crypto-trading.outbox.*`）、指标与 `outbox` 相同（指标带 `table` 标签）。
 
 #### 5.9.4 存储、防篡改与扩容
 
@@ -1022,9 +1030,9 @@ flowchart LR
 | `ledger_invariant_violations` | Gauge | invariant | 最近一次巡检中违反不变式 1 / 2 / 3 的行数（P4-T08） |
 | `ledger_invariant_checks_total` | Counter | result | 不变式巡检次数：`ok` / `violated` / `failed`（P4-T08） |
 | `account_provision_total` | Counter | result | 开户结果：`funded`（本次划拨）、`insufficient_platform_funds`（首次确认资金不足）、`error`（ledger 调用失败，下次重试） |
-| `outbox_sent_total` / `outbox_send_failed_total` | Counter | topic | Outbox 送达条数 / 失败的投递次数（各实例分别计数） |
-| `outbox_pending_current` / `outbox_stuck_current` | Gauge | — | 待发消息数 / 失败次数达到阈值的待发消息数（读自服务自己的 `outbox` 表，各实例数值相同，取 max） |
-| `outbox_oldest_pending_seconds` | Gauge | — | 最早一条待发消息的等待时间 |
+| `outbox_sent_total` / `outbox_send_failed_total` | Counter | topic, table | Outbox 送达条数 / 失败的投递次数（各实例分别计数；`table` 为 `outbox` 或 `audit_outbox`，P6-T02） |
+| `outbox_pending_current` / `outbox_stuck_current` | Gauge | table | 待发消息数 / 失败次数达到阈值的待发消息数（读自服务自己的 `outbox` / `audit_outbox` 表，各实例数值相同，取 max） |
+| `outbox_oldest_pending_seconds` | Gauge | table | 最早一条待发消息的等待时间 |
 | `md_e2e_latency_seconds` | Histogram | symbol, channel | 行情端到端延迟：Alpaca 时间戳 → 推送交给浏览器连接；channel 为 `ticker` / `book`（K 线的时间是开始时间，不计） |
 | `md_ws_reconnect_total` | Counter | stream, reason | 行情连接重连次数 |
 | `md_messages_total` | Counter | symbol, type | Leader 发出的行情消息数（trade / quote / bar / orderbook），"各交易对消息速率"取自它 |

@@ -54,9 +54,24 @@
 - 快照中不含敏感字段。
 
 **Checklist：**
-- [ ] 场景 8 全部断言通过
-- [ ] ArchUnit 规则限制注解位置
-- [ ] 系统任务执行者正确
+- [x] 场景 8 全部断言通过
+- [x] ArchUnit 规则限制注解位置
+- [x] 系统任务执行者正确
+
+**完成说明（2026-12-08）：**
+- 用户决定：
+  1. 安全过滤链的 403（已登录但没有角色或 scope）记为通用动作 `ACCESS_DENIED`：资源类型 `ENDPOINT`，资源 ID `<方法> <路径>`，结果 `DENIED`，错误码 `FORBIDDEN`，单独事务；401 不记。`@Audited` 方法内抛出的 `AccessDeniedException` 记在该方法自己的动作下。已加入 design.md 5.9.1。
+  2. 服务 client 令牌（如 `svc-account` 调 ledger 内部接口）的执行者是 `SYSTEM`、`system:<client>`；`onBehalfOf` 由被调用方从请求里取（注解的 `onBehalfOf` 表达式或 `AuditContext.runOnBehalfOf`）。
+- 新库 `libs/common-audit`（包 `com.cryptotrading.common.audit`，自动配置，服务只需加依赖）：
+  - 公开：`@Audited(action, resourceType, resourceId, onBehalfOf, reason)`（后三项 SpEL，参数按名称、`#result` 为返回值）、`@AuditMasked`、`AuditSnapshotProvider`（每种资源类型一个 bean，重复时启动失败）、`AuditContext`（`runAsSystem` / `callAsSystem`、`runOnBehalfOf` / `callOnBehalfOf`，基于 `ScopedValue`）、`ActorType`、`AuditResult`、表结构 `db/fragments/audit_outbox.sql`（order、ledger 的 V1 已有同样的表，account 在 P6-T04 加）。
+  - 切面是 `@Role(INFRASTRUCTURE)` 的 advisor（不依赖 AspectJ）。它和 `@Transactional` 的 advisor 默认都是最低优先级、顺序不确定，所以 `TransactionAdvisorFirst`（`PriorityOrdered` 的 BeanPostProcessor）把事务 advisor 提前一位，审计 advice 一定在业务事务里；没有事务时调用前抛 `IllegalStateException`。
+  - 成功调用后 `resourceId` 仍为 null 视为配置错误，业务回滚；失败记录取不到 ID 时用 `-`。失败记录本身写入失败只记错误日志，抛给调用方的仍是业务异常。
+  - 上下文：`clientIp` 取 `X-Forwarded-For` 第一个值（没有时取远端地址），`userAgent`（最长 512），`traceId` 取 MDC `traceId`，其次 `traceparent` 请求头。
+  - 脱敏：用服务的 `JsonMapper` 序列化（金额与接口一致是字符串），去掉 `@AuditMasked` 属性和名称像密钥的属性 / Map 键（任意层级，整个对象一并去掉，如 `credentials`）。
+- 复用 Outbox：common-mybatis 的 `OutboxStore` 可以指定表名；common-kafka 新增公开的 `OutboxFactory`（`eventOutbox(store)`、`dispatcher(store)`），默认的 `outbox` 也由它创建。common-audit 为 `audit_outbox` 建自己的 `EventOutbox` 和投递线程（`autowireCandidate = false`，不影响服务按类型注入 `OutboxDispatcher`），配置同 `crypto-trading.outbox.*`。Outbox 指标都加了 `table` 标签（`outbox` / `audit_outbox`），投递线程名改为 `outbox-dispatcher-<表名>`。
+- common-web：新增 `AccessDeniedListener`，`ProblemDetailsSecurityHandler` 在写 403 之前通知所有监听器（异常只记日志）。
+- ArchUnit：`AUDITED_ONLY_IN_SERVICE_IMPL` 改为按全名 `com.cryptotrading.common.audit.Audited` 匹配；common-audit 的 `AuditedPlacementTest` 用真实注解确认规则生效（改名会让它失败）。
+- 测试：单元测试 15 个（脱敏、执行者判定、请求上下文、`AuditContext`、注解位置规则、ArchUnit）；集成测试 `AuditScenarioIntegrationTest` 11 个（PostgreSQL，投递关闭，从 `audit_outbox` 解码）：成功有记录且前后快照正确、调用方事务回滚后记录不存在、业务异常回滚并单独记 `FAILURE`、审计写入失败（把表改名）业务回滚、无事务调用直接失败、安全层 403 记 `ACCESS_DENIED`（含 IP、UA）、方法内拒绝记 `DENIED`、用户请求的执行者 / IP / UA / traceId、管理员 / 系统任务 / `onBehalfOf`、快照不含 `apiSecret` 和 `@AuditMasked` 字段、迁移脚本与片段一致；`AuditDeliveryIntegrationTest` 1 个（Kafka 4.4.0 + Apicurio：记录以 `WALLET:<id>` 为 key 到达 `audit.events`，行变为 `SENT`）。common-mybatis、common-kafka 的集成测试和 common-web 的测试全部通过。
 
 ---
 

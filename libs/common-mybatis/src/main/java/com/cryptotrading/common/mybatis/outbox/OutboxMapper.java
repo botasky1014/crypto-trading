@@ -8,15 +8,17 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 /**
- * Table {@code outbox} (common-mybatis {@code db/fragments/outbox.sql}). Registered by {@link OutboxStore}, not
- * by the service's mapper scan. Times come from the database clock ({@code now()}), so instances with skewed
+ * Table {@code outbox} (common-mybatis {@code db/fragments/outbox.sql}) or another table with the same structure
+ * (common-audit's {@code audit_outbox}); {@code table} is a name checked by {@link OutboxStore}, inserted as text.
+ * Registered by {@link OutboxStore}, not by the service's mapper scan. Times come from the database clock ({@code now()}), so instances with skewed
  * clocks agree on what is due.
  */
 interface OutboxMapper {
 
-    @Insert("INSERT INTO outbox (topic, msg_key, payload_type, payload, headers)"
+    @Insert("INSERT INTO ${table} (topic, msg_key, payload_type, payload, headers)"
             + " VALUES (#{topic}, #{key}, #{payloadType}, #{payload}, CAST(#{headers} AS jsonb))")
     int insert(
+            @Param("table") String table,
             @Param("topic") String topic,
             @Param("key") String key,
             @Param("payloadType") String payloadType,
@@ -31,17 +33,17 @@ interface OutboxMapper {
      */
     @Select("""
             SELECT id, topic, msg_key, payload_type, payload, headers::text AS headers, attempts
-            FROM outbox o
+            FROM ${table} o
             WHERE status = 'PENDING' AND next_attempt_at <= now()
               AND NOT EXISTS (
-                  SELECT 1 FROM outbox e
+                  SELECT 1 FROM ${table} e
                   WHERE e.status = 'PENDING' AND e.topic = o.topic AND e.msg_key = o.msg_key AND e.id < o.id
               )
             ORDER BY id
             LIMIT #{limit}
             FOR UPDATE SKIP LOCKED
             """)
-    List<OutboxRow> claimHeads(@Param("limit") int limit);
+    List<OutboxRow> claimHeads(@Param("table") String table, @Param("limit") int limit);
 
     /**
      * Locks up to {@code limit} further pending messages of the keys whose heads the caller holds, in id order.
@@ -51,7 +53,7 @@ interface OutboxMapper {
     @Select("""
             <script>
             SELECT id, topic, msg_key, payload_type, payload, headers::text AS headers, attempts
-            FROM outbox
+            FROM ${table}
             WHERE status = 'PENDING'
               AND id NOT IN <foreach collection='heads' item='h' open='(' separator=',' close=')'>#{h.id}</foreach>
               AND (topic, msg_key) IN
@@ -61,30 +63,36 @@ interface OutboxMapper {
             FOR UPDATE
             </script>
             """)
-    List<OutboxRow> claimFollowers(@Param("heads") List<OutboxRow> heads, @Param("limit") int limit);
+    List<OutboxRow> claimFollowers(
+            @Param("table") String table, @Param("heads") List<OutboxRow> heads, @Param("limit") int limit);
 
     @Update("""
             <script>
-            UPDATE outbox SET status = 'SENT', sent_at = now(), attempts = attempts + 1, last_error = NULL
+            UPDATE ${table} SET status = 'SENT', sent_at = now(), attempts = attempts + 1, last_error = NULL
             WHERE id IN <foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>
             </script>
             """)
-    int markSent(@Param("ids") List<Long> ids);
+    int markSent(@Param("table") String table, @Param("ids") List<Long> ids);
 
-    @Update("UPDATE outbox SET attempts = attempts + 1, last_error = #{error},"
+    @Update("UPDATE ${table} SET attempts = attempts + 1, last_error = #{error},"
             + " next_attempt_at = now() + #{delayMillis} * interval '1 millisecond' WHERE id = #{id}")
-    int markFailed(@Param("id") long id, @Param("delayMillis") long delayMillis, @Param("error") String error);
+    int markFailed(
+            @Param("table") String table,
+            @Param("id") long id,
+            @Param("delayMillis") long delayMillis,
+            @Param("error") String error);
 
     /** Deletes up to {@code limit} messages delivered longer than {@code retentionMillis} ago. */
-    @Delete("DELETE FROM outbox WHERE id IN (SELECT id FROM outbox WHERE status = 'SENT'"
+    @Delete("DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE status = 'SENT'"
             + " AND sent_at < now() - #{retentionMillis} * interval '1 millisecond' LIMIT #{limit})")
-    int deleteSent(@Param("retentionMillis") long retentionMillis, @Param("limit") int limit);
+    int deleteSent(
+            @Param("table") String table, @Param("retentionMillis") long retentionMillis, @Param("limit") int limit);
 
     @Select("SELECT count(*) AS pending, count(*) FILTER (WHERE attempts >= #{stuckAttempts}) AS stuck,"
             + " CAST(EXTRACT(EPOCH FROM now() - min(created_at)) * 1000 AS bigint) AS oldest_age_millis"
-            + " FROM outbox WHERE status = 'PENDING'")
-    OutboxStatsRow stats(@Param("stuckAttempts") int stuckAttempts);
+            + " FROM ${table} WHERE status = 'PENDING'")
+    OutboxStatsRow stats(@Param("table") String table, @Param("stuckAttempts") int stuckAttempts);
 
-    @Select("SELECT to_regclass('outbox') IS NOT NULL")
-    boolean tableExists();
+    @Select("SELECT to_regclass('${table}') IS NOT NULL")
+    boolean tableExists(@Param("table") String table);
 }

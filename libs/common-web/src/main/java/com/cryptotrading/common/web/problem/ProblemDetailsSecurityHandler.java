@@ -1,11 +1,15 @@
 package com.cryptotrading.common.web.problem;
 
 import com.cryptotrading.common.core.error.CommonErrorCode;
+import com.cryptotrading.common.web.security.AccessDeniedListener;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URI;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -30,10 +34,22 @@ public class ProblemDetailsSecurityHandler implements AuthenticationEntryPoint, 
 
     private final AuthenticationEntryPoint bearerEntryPoint = new BearerTokenAuthenticationEntryPoint();
     private final AccessDeniedHandler bearerAccessDenied = new BearerTokenAccessDeniedHandler();
+    private static final Logger log = LoggerFactory.getLogger(ProblemDetailsSecurityHandler.class);
+
     private final JsonMapper jsonMapper;
+    private final List<AccessDeniedListener> deniedListeners;
 
     public ProblemDetailsSecurityHandler(JsonMapper jsonMapper) {
+        this(jsonMapper, List.of());
+    }
+
+    /**
+     * @param deniedListeners told about every 403 before the response is written (e.g. common-audit's {@code DENIED}
+     *     records)
+     */
+    public ProblemDetailsSecurityHandler(JsonMapper jsonMapper, List<AccessDeniedListener> deniedListeners) {
         this.jsonMapper = jsonMapper;
+        this.deniedListeners = List.copyOf(deniedListeners);
     }
 
     @Override
@@ -48,6 +64,14 @@ public class ProblemDetailsSecurityHandler implements AuthenticationEntryPoint, 
     public void handle(
             HttpServletRequest request, HttpServletResponse response, AccessDeniedException accessDeniedException)
             throws IOException, ServletException {
+        for (AccessDeniedListener listener : deniedListeners) {
+            try {
+                listener.accessDenied(request, accessDeniedException);
+            } catch (RuntimeException e) {
+                log.error(
+                        "Access denied listener {} failed", listener.getClass().getName(), e);
+            }
+        }
         bearerAccessDenied.handle(request, response, accessDeniedException);
         write(request, response, CommonErrorCode.FORBIDDEN, "Access is denied");
     }

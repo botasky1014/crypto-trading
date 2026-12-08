@@ -45,8 +45,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * over the instances. Messages of one key are sent one after another; after a failure the rest of that key waits
  * for the retry.
  *
- * <p>Starts only when the service has the {@code outbox} table and {@code crypto-trading.outbox.enabled} is not
- * {@code false}.
+ * <p>Starts only when the service has the store's table ({@code outbox}, or {@code audit_outbox} for common-audit)
+ * and {@code crypto-trading.outbox.enabled} is not {@code false}. One dispatcher per table.
  */
 public class OutboxDispatcher implements SmartLifecycle, DisposableBean {
 
@@ -90,11 +90,11 @@ public class OutboxDispatcher implements SmartLifecycle, DisposableBean {
                 return;
             }
             if (!properties.enabled()) {
-                log.info("Outbox dispatcher disabled ({}.enabled=false)", OutboxProperties.PREFIX);
+                log.info("Outbox dispatcher of {} disabled ({}.enabled=false)", store.table(), OutboxProperties.PREFIX);
                 return;
             }
             if (!store.tableExists()) {
-                log.info("No outbox table in this service, outbox dispatcher not started");
+                log.info("No table {} in this service, its outbox dispatcher not started", store.table());
                 return;
             }
             long now = System.nanoTime();
@@ -102,7 +102,7 @@ public class OutboxDispatcher implements SmartLifecycle, DisposableBean {
             nextCleanupNanos = now + Duration.ofMinutes(1).toNanos();
             nextStatsNanos = now;
             ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
-                Thread thread = new Thread(runnable, "outbox-dispatcher");
+                Thread thread = new Thread(runnable, "outbox-dispatcher-" + store.table());
                 thread.setDaemon(true);
                 return thread;
             });
@@ -111,7 +111,10 @@ public class OutboxDispatcher implements SmartLifecycle, DisposableBean {
             var _ = scheduler.scheduleWithFixedDelay(
                     this::poll, 0, properties.pollInterval().toMillis(), TimeUnit.MILLISECONDS);
             log.info(
-                    "Outbox dispatcher started (poll {}, batch {})", properties.pollInterval(), properties.batchSize());
+                    "Outbox dispatcher of {} started (poll {}, batch {})",
+                    store.table(),
+                    properties.pollInterval(),
+                    properties.batchSize());
         }
     }
 
@@ -135,7 +138,7 @@ public class OutboxDispatcher implements SmartLifecycle, DisposableBean {
                 scheduler.shutdownNow();
                 Thread.currentThread().interrupt();
             }
-            log.info("Outbox dispatcher stopped");
+            log.info("Outbox dispatcher of {} stopped", store.table());
         }
     }
 
@@ -167,7 +170,7 @@ public class OutboxDispatcher implements SmartLifecycle, DisposableBean {
             }
         } catch (RuntimeException e) {
             // Database or Kafka unavailable: try again at the next poll.
-            log.warn("Outbox poll failed: {}", e.toString());
+            log.warn("Outbox poll of {} failed: {}", store.table(), e.toString());
         }
     }
 
@@ -180,7 +183,7 @@ public class OutboxDispatcher implements SmartLifecycle, DisposableBean {
             total += deleted;
         } while (deleted == CLEANUP_CHUNK && running);
         if (total > 0) {
-            log.info("Deleted {} delivered outbox messages older than {}", total, properties.retention());
+            log.info("Deleted {} delivered messages of {} older than {}", total, store.table(), properties.retention());
         }
         return total;
     }

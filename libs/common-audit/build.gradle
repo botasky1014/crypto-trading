@@ -1,0 +1,42 @@
+// Audit records written in the business transaction (design.md 5.9.3, P6-T02): @Audited on service.impl
+// methods, before / after snapshots from AuditSnapshotProvider beans, actor and request context, masking of
+// secrets, FAILURE / DENIED records in a separate transaction, and delivery of table audit_outbox to topic
+// audit.events through the outbox of common-kafka. The table comes from the service's Flyway migration
+// (db/fragments/audit_outbox.sql of this library). Activated through Spring Boot auto-configuration; a
+// service only needs the dependency (it already has common-web, common-mybatis and common-kafka).
+plugins {
+    id 'java-library'
+    id 'crypto-trading.java-conventions'
+    id 'crypto-trading.test-conventions'
+}
+
+dependencies {
+    api project(':libs:common-core')
+    implementation project(':libs:common-kafka')
+    implementation project(':libs:common-mybatis')
+    // Actor from the Keycloak JWT, request context, and the 403 hook of the security filter chain.
+    implementation project(':libs:common-web')
+    compileOnly 'org.springframework.boot:spring-boot-starter-webmvc'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    testImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
+
+    // Scenario 8 (P6-T02): a small service with PostgreSQL, MyBatis, Flyway and the default security setup.
+    integrationTestImplementation project(':libs:common-mybatis')
+    integrationTestImplementation project(':libs:common-kafka')
+    integrationTestImplementation project(':libs:common-web')
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-flyway'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-kafka-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    integrationTestImplementation 'org.testcontainers:testcontainers-postgresql'
+    integrationTestImplementation 'org.testcontainers:testcontainers-kafka'
+    integrationTestImplementation 'org.awaitility:awaitility'
+    integrationTestRuntimeOnly 'org.flywaydb:flyway-database-postgresql'
+    integrationTestRuntimeOnly 'org.postgresql:postgresql'
+}

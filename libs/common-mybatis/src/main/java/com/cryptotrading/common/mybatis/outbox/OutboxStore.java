@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import org.apache.ibatis.session.Configuration;
 import org.jspecify.annotations.Nullable;
 import org.mybatis.spring.SqlSessionTemplate;
@@ -14,8 +15,9 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * MyBatis access to table {@code outbox} (SQL in {@code db/fragments/outbox.sql} of this library). Joins the
- * caller's Spring transaction through {@link SqlSessionTemplate}.
+ * MyBatis access to table {@code outbox} (SQL in {@code db/fragments/outbox.sql} of this library), or to another
+ * table with the same structure (common-audit's {@code audit_outbox}, P6-T02). Joins the caller's Spring
+ * transaction through {@link SqlSessionTemplate}.
  *
  * <p>Services write through {@link OutboxWriter} (or common-kafka's {@code EventOutbox}); the other methods are
  * for the dispatcher of common-kafka.
@@ -28,9 +30,28 @@ public class OutboxStore {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final TypeReference<Map<String, String>> HEADERS = new TypeReference<>() {};
 
-    private final OutboxMapper mapper;
+    /** Table of the default outbox. */
+    public static final String DEFAULT_TABLE = "outbox";
 
+    /** Table names are inserted into the SQL as text, so only plain lower-case identifiers are accepted. */
+    private static final Pattern TABLE_NAME = Pattern.compile("[a-z_][a-z0-9_]{0,62}");
+
+    private final OutboxMapper mapper;
+    private final String table;
+
+    /** The default table {@code outbox}. */
     public OutboxStore(SqlSessionTemplate sqlSessionTemplate) {
+        this(sqlSessionTemplate, DEFAULT_TABLE);
+    }
+
+    /**
+     * @param table table with the structure of {@code db/fragments/outbox.sql} (lower-case identifier)
+     */
+    public OutboxStore(SqlSessionTemplate sqlSessionTemplate, String table) {
+        if (!TABLE_NAME.matcher(table).matches()) {
+            throw new IllegalArgumentException("Not a plain table name: " + table);
+        }
+        this.table = table;
         // Added to MyBatis directly: a @MapperScan or MapperFactoryBean in a library would switch off the
         // service's own automatic @Mapper scan.
         Configuration configuration = sqlSessionTemplate.getConfiguration();
@@ -40,9 +61,15 @@ public class OutboxStore {
         this.mapper = sqlSessionTemplate.getMapper(OutboxMapper.class);
     }
 
+    /** The table this store works on. */
+    public String table() {
+        return table;
+    }
+
     /** Inserts a pending message (in the caller's transaction). */
     public void insert(OutboxMessage message) {
         mapper.insert(
+                table,
                 message.topic(),
                 message.key(),
                 message.payloadType(),
@@ -57,10 +84,10 @@ public class OutboxStore {
      * Must run in a transaction, which holds the locks while the messages are sent.
      */
     public List<OutboxRecord> claim(int limit) {
-        List<OutboxRow> heads = mapper.claimHeads(limit);
+        List<OutboxRow> heads = mapper.claimHeads(table, limit);
         List<OutboxRow> rows = new ArrayList<>(heads);
         if (!heads.isEmpty() && heads.size() < limit) {
-            rows.addAll(mapper.claimFollowers(heads, limit - heads.size()));
+            rows.addAll(mapper.claimFollowers(table, heads, limit - heads.size()));
         }
         return rows.stream()
                 .sorted(Comparator.comparingLong(OutboxRow::getId))
@@ -70,14 +97,14 @@ public class OutboxStore {
 
     public void markSent(List<Long> ids) {
         if (!ids.isEmpty()) {
-            mapper.markSent(ids);
+            mapper.markSent(table, ids);
         }
     }
 
     /** Counts a failed attempt; the message is due again after {@code delay}. */
     public void markFailed(long id, Duration delay, String error) {
         String text = error.length() > MAX_ERROR_LENGTH ? error.substring(0, MAX_ERROR_LENGTH) : error;
-        mapper.markFailed(id, delay.toMillis(), text);
+        mapper.markFailed(table, id, delay.toMillis(), text);
     }
 
     /**
@@ -86,12 +113,12 @@ public class OutboxStore {
      * @return rows deleted
      */
     public int deleteSent(Duration retention, int limit) {
-        return mapper.deleteSent(retention.toMillis(), limit);
+        return mapper.deleteSent(table, retention.toMillis(), limit);
     }
 
     /** Pending messages, those that failed at least {@code stuckAttempts} times, and the oldest one's age. */
     public OutboxStats stats(int stuckAttempts) {
-        OutboxStatsRow row = mapper.stats(stuckAttempts);
+        OutboxStatsRow row = mapper.stats(table, stuckAttempts);
         Long oldest = row.getOldestAgeMillis();
         return new OutboxStats(
                 row.getPending(), row.getStuck(), Optional.ofNullable(oldest).map(Duration::ofMillis));
@@ -99,7 +126,7 @@ public class OutboxStore {
 
     /** Whether the service created the table (the dispatcher only runs then). */
     public boolean tableExists() {
-        return mapper.tableExists();
+        return mapper.tableExists(table);
     }
 
     private static OutboxRecord toRecord(OutboxRow row) {

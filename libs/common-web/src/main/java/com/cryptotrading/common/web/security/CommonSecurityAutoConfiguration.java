@@ -7,6 +7,7 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -94,8 +95,10 @@ public class CommonSecurityAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    ProblemDetailsSecurityHandler problemDetailsSecurityHandler(JsonMapper jsonMapper) {
-        return new ProblemDetailsSecurityHandler(jsonMapper);
+    ProblemDetailsSecurityHandler problemDetailsSecurityHandler(
+            JsonMapper jsonMapper, ObjectProvider<AccessDeniedListener> deniedListeners) {
+        return new ProblemDetailsSecurityHandler(
+                jsonMapper, deniedListeners.orderedStream().toList());
     }
 
     @Bean

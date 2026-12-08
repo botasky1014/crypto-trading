@@ -1,6 +1,6 @@
 package com.cryptotrading.architecture.samples.bad.auditedoutsideimpl.listener;
 
-import com.cryptotrading.architecture.samples.Audited;
+import com.cryptotrading.common.audit.Audited;
 
 /** Violates AUDITED_ONLY_IN_SERVICE_IMPL. */
 public class ResetListener {
