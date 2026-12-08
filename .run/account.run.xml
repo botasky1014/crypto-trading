@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
   <!-- Runs `:services:account:bootRun` through Gradle, so local secrets are read from .env.local
-       (see the crypto-trading.spring-service convention plugin). Needs `scripts/dev.sh up core` (Nacos, PostgreSQL, Keycloak). -->
+       (see the crypto-trading.spring-service convention plugin). Needs `scripts/dev.sh up core mq` (Nacos, PostgreSQL, Keycloak, Vault for its client secret; Kafka and Apicurio for ledger events) and the ledger service for provisioning. -->
   <configuration default="false" name="account" type="GradleRunConfiguration" factoryName="Gradle">
     <ExternalSystemSettings>
       <option name="executionName" />

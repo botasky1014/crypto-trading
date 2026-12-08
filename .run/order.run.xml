@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
   <!-- Runs `:services:order:bootRun` through Gradle, so local secrets are read from .env.local
-       (see the crypto-trading.spring-service convention plugin). Needs `scripts/dev.sh up core` (Nacos, PostgreSQL); the Saga adds risk, ledger, Kafka and alpaca-mock from P5-T03. -->
+       (see the crypto-trading.spring-service convention plugin). Needs `scripts/dev.sh up core mq mock` (Nacos, PostgreSQL, Redis, Vault, Keycloak; Kafka and Apicurio for order events; alpaca-mock by default, ALPACA_TARGET=paper only when a task says so) and the services risk and ledger. -->
   <configuration default="false" name="order" type="GradleRunConfiguration" factoryName="Gradle">
     <ExternalSystemSettings>
       <option name="executionName" />

@@ -7,11 +7,29 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、关键场景、进度（当前：P5 交易主链路已完成，下一步 P6 审计、配置管理与重置） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P5 交易主链路已完成，下一步 P6 审计、配置管理与重置） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
-| [docs/verification/](docs/verification/) | 验证记录（版本兼容性、内存实测等） |
+| [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
+| [docs/verification/](docs/verification/) | 验证记录（版本兼容性、内存实测、Alpaca 模拟盘实测结论） |
+| [deploy/keycloak/README.md](deploy/keycloak/README.md) | Keycloak realm、开发账号、client 与服务间认证 |
 | [CLAUDE.md](CLAUDE.md) | 给 AI 编码助手的工作规则 |
+
+## 服务一览
+
+| 服务 | 端口 | 职责 | 依赖的中间件（`scripts/dev.sh up …`） |
+| --- | --- | --- | --- |
+| `gateway` | 8080 | 所有浏览器请求的入口：JWT 校验、路由、限流，聚合各服务文档提供 Swagger UI | `core` |
+| `account` | 8081 | 用户档案与偏好（`/api/me`），首次登录开户（调用 ledger 内部接口划拨初始资金），管理员用户接口 | `core` `mq` |
+| `market-data` | 8082（第二个实例 8092） | 订阅 Alpaca 行情流（只有 Leader 持有连接）、维护订单簿、K 线聚合（Kafka Streams）与回补、行情写入 Redis 供风控使用、浏览器 WebSocket 推送（`/ws`，一次性票据认证） | `core` `mq` `mock` |
+| `risk` | 9095（gRPC）/ 8084（Actuator） | 下单前风控规则（参数在 Nacos `risk.yaml`，不重启刷新），读取 market-data 写入 Redis 的交易规则和价格 | `core` |
+| `order` | 8083 | 下单（Saga：风控 → 冻结 → 提交 Alpaca）、撤单、订单查询；成交回报处理（只有 Leader 持有回报连接）；UNKNOWN 恢复与未完结订单轮询 | `core` `mq` `mock`，并需要 risk、ledger |
+| `ledger` | 8085 | 账本：PLATFORM 资金池、开户划拨、冻结 / 解冻、成交入账、分录、与 Alpaca 对账；余额与分录查询，资金池管理接口 | `core` `mq` `mock` |
+
+- Profile：`core` = PostgreSQL、Redis、Nacos、Vault、Keycloak；`mq` = Kafka、Apicurio Registry、Kafka UI（需要 `core`）；`obs` = Prometheus、Grafana；`mock` = alpaca-mock。
+- 每个服务的配置来自 Nacos（命名空间 `dev`，`common.yaml` + `<服务名>.yaml`，初始内容在 `deploy/nacos/dev/`），密钥来自 Vault（AppRole，role-id / secret-id 在 `.env.local`）和 `.env.local`；数据库是同一个 PostgreSQL 中各自的 schema 和登录角色。
+- 服务之间：order → risk 走 gRPC（`libs/risk-proto`）；account、order → ledger 走内部 HTTP 接口 `/internal/**`（`libs/ledger-api`，Keycloak client_credentials 令牌）；事件经 Outbox 写入 Kafka（Avro，`libs/events-schema`）。
+- 连接 Alpaca 的服务（market-data、order、ledger）默认连 alpaca-mock（Spring profile `mock`）。只有任务明确要求连真实模拟盘时，才用 `ALPACA_TARGET=paper` 启动，且同一时间只能有一个环境连接真实模拟盘。
 
 ## 快速开始
 
@@ -22,7 +40,7 @@
    scripts/doctor.sh
    ```
 
-3. 构建，并启动本地中间件（PostgreSQL、Redis、Nacos、Vault、Keycloak）：
+3. 构建，并启动本地中间件：
 
    ```bash
    ./gradlew build
@@ -31,7 +49,22 @@
 
    首次运行会在 `.env.local` 中生成本地密码。Nacos 控制台：http://localhost:8849（用户 `nacos`，密码见 `.env.local` 的 `NACOS_ADMIN_PASSWORD`）。
 
-   Keycloak：http://localhost:8180（管理员 `kc-admin`，密码见 `.env.local` 的 `KEYCLOAK_ADMIN_PASSWORD`），realm `crypto-trading` 自动导入，开发账号见 [deploy/keycloak/README.md](deploy/keycloak/README.md)。`up core` 同时会创建 Nacos 命名空间 `dev`，发布 `deploy/nacos/` 中的初始配置（已存在的不覆盖），并创建服务用的 Nacos 账号 `svc-dev`、`config-admin`（密码同样在 `.env.local`），最后执行 `scripts/vault-init.sh` 初始化 Vault（见下面的"密钥"一节）。
+   Keycloak：http://localhost:8180（管理员 `kc-admin`，密码见 `.env.local` 的 `KEYCLOAK_ADMIN_PASSWORD`），realm `crypto-trading` 自动导入，开发账号见 [deploy/keycloak/README.md](deploy/keycloak/README.md)。`up core` 同时会创建 Nacos 命名空间 `dev`，发布 `deploy/nacos/` 中的初始配置（已存在的不覆盖），并创建服务用的 Nacos 账号 `svc-dev`、`config-admin`（密码同样在 `.env.local`），创建 / 更新 Keycloak 服务 client（`scripts/keycloak-service-clients.sh`），最后执行 `scripts/vault-init.sh` 初始化 Vault（见下面的"密钥"一节）。
+
+   需要完整交易链路时，一次启动全部（不含可观测性）：
+
+   ```bash
+   scripts/dev.sh up core mq mock
+   ```
+
+   `up mock` 会先用 Jib 构建 alpaca-mock 镜像。Kafka 不自动建 Topic，首次启动 `mq`（或删除数据卷后）要创建 Topic 并注册 Avro Schema，两个脚本都可以重复执行：
+
+   ```bash
+   scripts/kafka-topics.sh
+   scripts/schema-register.sh
+   ```
+
+   Kafka UI：http://localhost:8089；Apicurio Registry：http://localhost:8088。
 
 4. 启动 account 服务（用户档案与偏好，端口 8081），`bootRun` 会读取 `.env.local` 中的密钥，IntelliJ 里也可以用运行配置 `account`（`.run/account.run.xml`）：
 
@@ -49,7 +82,23 @@
 
    `http/gateway.http` 经网关调用接口；Swagger UI：http://localhost:8080/swagger-ui.html（点 Authorize 用 Keycloak 登录）。
 
-6. 启动前端（http://localhost:5173，需要 gateway 和 account 同时运行）：
+6. 启动其余服务（需要 `scripts/dev.sh up core mq mock`），每个服务一个终端，或用 IntelliJ 中同名的运行配置。建议顺序：
+
+   ```bash
+   ./gradlew :services:ledger:bootRun
+   ./gradlew :services:market-data:bootRun
+   ./gradlew :services:risk:bootRun
+   ./gradlew :services:order:bootRun
+   ```
+
+   - **ledger**（8085）：新用户首次登录时由 account 调用它开户（PLATFORM 资金池划拨 1,000 USD），所以要在用户登录前启动。`http/ledger.http` 查询余额、分录、资金池和对账差异。
+   - **market-data**（8082）：启动后从 alpaca-mock 接收行情。`http/market-data.http` 查询交易对、快照和 K 线。故障切换演练时再用运行配置 `market-data-2` 启动第二个实例（8092），两个实例选举 Leader，杀掉 Leader 后另一个接管。
+   - **risk**（gRPC 9095）：没有 HTTP 接口，8084 只有 Actuator；依赖 market-data 写入 Redis 的交易规则和价格。
+   - **order**（8083）：下单需要 risk、ledger 已在运行。`http/order.http` 下单、撤单、查询。
+
+   连真实模拟盘（仅在任务要求时）：`ALPACA_TARGET=paper ./gradlew :services:<name>:bootRun`。
+
+7. 启动前端（http://localhost:5173，需要 gateway 和 account 同时运行）：
 
    ```bash
    pnpm -C web install
@@ -58,40 +107,75 @@
 
    点"登录"跳到 Keycloak，可以自助注册，也可以用开发账号 `alice`。前端检查：`pnpm -C web test`、`pnpm -C web lint`、`pnpm -C web build`（`./gradlew build` 也会全部执行）。后端接口变化后，在服务运行时用 `pnpm -C web gen:api` 重新生成 `web/src/shared/api/types.ts`。
 
-   交易页（`/trade/BTC-USD`）可以下市价 / 限价单、在当前委托里撤单，`/orders` 查看订单历史和成交明细；需要 order、risk、ledger、market-data 也在运行。
+   | 页面 | 内容 | 需要的服务 |
+   | --- | --- | --- |
+   | `/` | 行情列表（实时推送） | market-data |
+   | `/trade/BTC-USD` | K 线、订单簿、下市价 / 限价单、当前委托与撤单 | market-data、order、risk、ledger |
+   | `/orders` | 订单历史和成交明细 | order |
+   | `/portfolio` | 资产页 v0：各币种余额 | ledger |
+   | `/admin/platform` | 资金池管理：PLATFORM 余额、可开户人数、对账结果与差异确认（需要 `admin` 角色，开发账号 `admin`） | ledger |
+   | `/strategies`、`/settings` | 占位页（P6、P7 实现） | |
 
-   E2E 测试（`smoke.spec.ts` 需要 gateway、account、market-data；`trading.spec.ts` 还需要 order、risk、ledger，连 alpaca-mock）：首次先 `pnpm -C web exec playwright install chromium`，之后 `pnpm -C web e2e`。失败时截图、录像在 `web/test-results/`，报告用 `pnpm -C web e2e:report` 打开。
+   页面支持中英文切换。
 
-7. 查看指标：
+   E2E 测试（需要 `core mq mock` 和 gateway、account、ledger、market-data、order、risk 全部在运行，启动前会逐个检查；`smoke.spec.ts` 覆盖注册登录、开户、行情、语言切换，`trading.spec.ts` 覆盖下单、撤单、订单历史）：首次先 `pnpm -C web exec playwright install chromium`，之后 `pnpm -C web e2e`。失败时截图、录像在 `web/test-results/`，报告用 `pnpm -C web e2e:report` 打开。
+
+8. 查看指标：
 
    ```bash
    scripts/dev.sh up core obs
    ```
 
-   Prometheus：http://localhost:9090/targets；Grafana：http://localhost:3000，点 "Sign in with Keycloak"，用 Keycloak 中有 `admin` 角色的账号登录（开发账号 `admin`），首页就是 `Service Instances` 大盘；没有 `admin` 角色的用户会被拒绝。Grafana 内置管理员 `grafana-admin`（密码是 `.env.local` 的 `GRAFANA_ADMIN_PASSWORD`）只在应急时用，用法见 [P1 计划](docs/plans/P1-auth-gateway-frontend.md) 中 P1-T08 的说明。
+   Prometheus：http://localhost:9090/targets；Grafana：http://localhost:3000，点 "Sign in with Keycloak"，用 Keycloak 中有 `admin` 角色的账号登录（开发账号 `admin`），首页就是 `Service Instances` 大盘；另有 `Market Data`、`Platform Funds`、`Trading` 大盘。没有 `admin` 角色的用户会被拒绝。Grafana 内置管理员 `grafana-admin`（密码是 `.env.local` 的 `GRAFANA_ADMIN_PASSWORD`）只在应急时用，用法见 [P1 计划](docs/plans/P1-auth-gateway-frontend.md) 中 P1-T08 的说明。新服务要在 `deploy/compose/prometheus/targets/*.json` 中加抓取目标。
 
-8. 其他命令见 [docs/plan.md](docs/plan.md) 第 5 节。
+9. 停止中间件：`scripts/dev.sh down`（保留数据卷）；`scripts/dev.sh stats` 查看容器内存；`scripts/dev.sh reset` 删除全部数据卷（会先确认）。其他命令见 [docs/plan.md](docs/plan.md) 第 5 节。
+
+## Alpaca 工具
+
+- **alpaca-mock**（`tools/alpaca-mock`，REST 8099 / WebSocket 8098）：在内存中模拟 Alpaca 的交易 API、行情 API 和两个 WebSocket 流，回放录制的行情并撮合订单；测试和本地开发默认连它。`/admin` 下有重置、故障注入（429、延迟、成交回报丢失 / 重复 / 乱序、拒单、断开连接）、设置订单簿等接口。启动：`scripts/dev.sh up mock` 或 `./gradlew :tools:alpaca-mock:bootRun`。详见 [docs/alpaca-mock/README.md](docs/alpaca-mock/README.md)。
+- **alpaca-probe**（`tools/alpaca-probe`）：命令行查看账户、行情，下单、撤单，订阅流。下单前总会要求输入 `yes`。
+
+  ```bash
+  scripts/alpaca-probe.sh --target=mock            # 交互式，help 列出命令
+  scripts/alpaca-probe.sh --target=mock account    # 执行一条命令后退出
+  ```
+
+  `--target=paper` 连真实模拟盘（Key 从 Vault 读取，需要 `core`；先停掉 market-data、order）。详见 [docs/alpaca-mock/alpaca-probe.md](docs/alpaca-mock/alpaca-probe.md)。
 
 ## 目录
 
 | 目录 | 用途 |
 | --- | --- |
-| `docs/` | 设计、计划、环境准备、验证记录 |
-| `scripts/` | 开发脚本（`doctor.sh`、`dev.sh`、`vault-init.sh`、`kafka-topics.sh`、`schema-register.sh` 等） |
+| `docs/` | 设计、计划、环境准备、alpaca-mock 文档、验证记录 |
+| `scripts/` | 开发脚本，见下表 |
 | `build-logic/`、`platform/` | Gradle 约定插件、版本平台 |
-| `libs/` | 公共库：`common-core`、`common-web`、`common-mybatis`、`common-observability`、`common-kafka`（Kafka / Avro / Outbox）、`common-leader`（Leader 选举）、`architecture-rules`、`alpaca-spring-boot-starter`；服务间契约 `events-schema`（Avro 事件）、`risk-proto`（gRPC）、`ledger-api`（内部 HTTP 接口） |
-| `services/` | 微服务：`gateway`（入口，8080）、`account`（用户档案与开户，8081）、`market-data`（行情、K 线、浏览器推送，8082）、`order`（下单、撤单、订单查询、提交 Alpaca、成交回报、UNKNOWN 恢复与未完结订单轮询，8083）、`risk`（风控，gRPC 9095）、`ledger`（账本、冻结与成交入账、对账，8085） |
-| `tools/` | `alpaca-mock`（Alpaca 模拟服务，测试和本地开发默认连它，REST 8099 / WebSocket 8098）、`alpaca-probe`（Alpaca 命令行） |
-| `web/` | Vue 前端（Vite、pnpm） |
-| `deploy/compose/` | 本地 Docker Compose 中间件 |
+| `libs/` | 公共库：`common-core`、`common-web`、`common-mybatis`、`common-observability`、`common-kafka`（Kafka / Avro / Outbox）、`common-leader`（Leader 选举）、`architecture-rules`（ArchUnit 规则）、`alpaca-spring-boot-starter`（Alpaca 客户端、两级令牌桶限流、WebSocket 客户端、live 环境保护）；服务间契约 `events-schema`（Avro 事件）、`risk-proto`（gRPC）、`ledger-api`（内部 HTTP 接口） |
+| `services/` | 微服务：`gateway`、`account`、`market-data`、`order`、`risk`、`ledger`，见"服务一览" |
+| `tools/` | `alpaca-mock`（Alpaca 模拟服务）、`alpaca-probe`（Alpaca 命令行） |
+| `web/` | Vue 前端（Vite、pnpm）；`src/modules/` 按页面分模块，`e2e/` 是 Playwright 测试 |
+| `deploy/compose/` | 本地 Docker Compose 中间件（`docker-compose.yml`，PostgreSQL 初始化脚本、Prometheus 抓取目标、Apicurio 配置） |
 | `deploy/keycloak/` | Keycloak realm 配置（启动时自动导入） |
-| `deploy/nacos/` | Nacos 初始配置（`<命名空间>/<Data ID>`） |
+| `deploy/nacos/` | Nacos 初始配置（`<命名空间>/<Data ID>`，各服务一个 `<服务名>.yaml`，公共的 `common.yaml`） |
 | `deploy/grafana/` | Grafana 数据源与大盘（启动时自动导入） |
-| `http/` | IntelliJ HTTP Client 请求文件（`*.http`） |
-| `.run/` | 共享的 IntelliJ 运行配置 |
+| `http/` | IntelliJ HTTP Client 请求文件：`account`、`gateway`、`ledger`、`market-data`、`order`（环境在 `http-client.env.json`） |
+| `.run/` | 共享的 IntelliJ 运行配置：每个服务一个，另有 `market-data-2`（第二个实例，8092） |
+
+### 脚本
+
+| 脚本 | 用途 |
+| --- | --- |
+| `scripts/doctor.sh` | 本机环境自检 |
+| `scripts/dev.sh` | 中间件：`up <profile...>`、`down`、`stats`、`reset` |
+| `scripts/vault-init.sh` | 把 Alpaca Key 和服务 client 密钥写入 Vault，创建只读策略和 AppRole（`up core` 自动执行） |
+| `scripts/keycloak-service-clients.sh` | 在运行中的 Keycloak 里创建 / 更新服务 client 和 internal scope（`up core` 自动执行） |
+| `scripts/keycloak-export.sh` | 把控制台中改过的 realm 导出回 `deploy/keycloak/`（去掉密钥） |
+| `scripts/kafka-topics.sh` | 创建 / 校正 Kafka Topic 及死信 Topic（`--check` 只比较） |
+| `scripts/schema-register.sh` | 向 Apicurio 注册 Avro Schema 并设置 `BACKWARD` 兼容规则（`--dry-run` 只检查） |
+| `scripts/alpaca-probe.sh` | 运行 alpaca-probe |
+| `scripts/check-no-chinese.sh` | 检查代码中没有中文（Markdown 和前端中文语言包除外；`./gradlew build` 会执行） |
 
 ## 密钥
 
 密钥只放在 `.env.local`（已被 git 忽略）或 Vault，不要提交到仓库。
 
-平台的 Alpaca 模拟盘 Key 需要自己填进 `.env.local` 的 `ALPACA_KEY_ID`、`ALPACA_SECRET_KEY`（`dev.sh` 不会为它们生成值）。`scripts/vault-init.sh` 把它写入 Vault `secret/crypto-trading/alpaca`，并为服务创建只读策略和 AppRole（role-id / secret-id 也在 `.env.local`）。Vault 是 dev 模式，重启会丢数据，`scripts/dev.sh up core` 每次都会重新执行这个脚本，填好 Key 后也可以单独执行。
+平台的 Alpaca 模拟盘 Key 需要自己填进 `.env.local` 的 `ALPACA_KEY_ID`、`ALPACA_SECRET_KEY`（`dev.sh` 不会为它们生成值）。`scripts/vault-init.sh` 把它写入 Vault `secret/crypto-trading/alpaca`，把服务 client 的密钥写入 `secret/crypto-trading/keycloak/<client>`，并为每个服务创建只读策略和 AppRole（role-id / secret-id 也在 `.env.local`）。Vault 是 dev 模式，重启会丢数据，`scripts/dev.sh up core` 每次都会重新执行这个脚本，填好 Key 后也可以单独执行。连 alpaca-mock 时 mock 不检查 Key，但服务启动时仍要从 Vault 读到它。

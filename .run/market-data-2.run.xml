@@ -3,7 +3,7 @@
        `server.port` passed to bootRun. Both instances take part in the leader election; only the leader holds
        Alpaca's market data stream (design.md 5.2.2). Prometheus scrapes it (deploy/compose/prometheus/targets).
        Runs `:services:market-data:bootRun` through Gradle, so local secrets are read from .env.local
-       (see the crypto-trading.spring-service convention plugin). Needs `scripts/dev.sh up core mock` (Nacos, PostgreSQL, Redis, Vault, Keycloak; alpaca-mock by default, ALPACA_TARGET=paper only when a task says so). -->
+       (see the crypto-trading.spring-service convention plugin). Needs `scripts/dev.sh up core mq mock` (Nacos, PostgreSQL, Redis, Vault, Keycloak; Kafka and Apicurio for market data, bars and pushes; alpaca-mock by default, ALPACA_TARGET=paper only when a task says so). -->
   <configuration default="false" name="market-data-2" type="GradleRunConfiguration" factoryName="Gradle">
     <ExternalSystemSettings>
       <option name="executionName" />
