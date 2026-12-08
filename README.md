@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、关键场景、进度 |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、关键场景、进度（当前：P5 交易主链路，已完成到 P5-T08） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/verification/](docs/verification/) | 验证记录（版本兼容性、内存实测等） |
@@ -75,10 +75,11 @@
 | 目录 | 用途 |
 | --- | --- |
 | `docs/` | 设计、计划、环境准备、验证记录 |
-| `scripts/` | 开发脚本（`doctor.sh`、`dev.sh`） |
+| `scripts/` | 开发脚本（`doctor.sh`、`dev.sh`、`vault-init.sh`、`kafka-topics.sh`、`schema-register.sh` 等） |
 | `build-logic/`、`platform/` | Gradle 约定插件、版本平台 |
-| `libs/` | 公共库（`common-core`、`common-web`、`common-mybatis`、`common-observability`、`architecture-rules`、`alpaca-spring-boot-starter`） |
-| `services/` | 微服务：`gateway`（入口，8080）、`account`（用户档案与偏好，8081） |
+| `libs/` | 公共库：`common-core`、`common-web`、`common-mybatis`、`common-observability`、`common-kafka`（Kafka / Avro / Outbox）、`common-leader`（Leader 选举）、`architecture-rules`、`alpaca-spring-boot-starter`；服务间契约 `events-schema`（Avro 事件）、`risk-proto`（gRPC）、`ledger-api`（内部 HTTP 接口） |
+| `services/` | 微服务：`gateway`（入口，8080）、`account`（用户档案与开户，8081）、`market-data`（行情、K 线、浏览器推送，8082）、`order`（下单、撤单、订单查询、提交 Alpaca、成交回报、UNKNOWN 恢复与未完结订单轮询，8083）、`risk`（风控，gRPC 9095）、`ledger`（账本、冻结与成交入账、对账，8085） |
+| `tools/` | `alpaca-mock`（Alpaca 模拟服务，测试和本地开发默认连它，REST 8099 / WebSocket 8098）、`alpaca-probe`（Alpaca 命令行） |
 | `web/` | Vue 前端（Vite、pnpm） |
 | `deploy/compose/` | 本地 Docker Compose 中间件 |
 | `deploy/keycloak/` | Keycloak realm 配置（启动时自动导入） |

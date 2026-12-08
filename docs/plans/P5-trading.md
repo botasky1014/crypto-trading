@@ -268,8 +268,17 @@ grpcurl -plaintext -d '{"user_id":"1","symbol":"BTC/USD","side":"BUY","type":"LI
 **验证：** 下一笔远离市价的限价单 → 撤单 → 状态变为 `CANCELED`，冻结释放；撤别人的订单返回 404。
 
 **Checklist：**
-- [ ] 撤单与成交竞争时以回报为准（测试）
-- [ ] 用户隔离
+- [x] 撤单与成交竞争时以回报为准（测试）
+- [x] 用户隔离
+
+**完成说明（2026-12-08）：**
+- 用户决定（2026-12-08）：
+  - 撤单调用没送到 Alpaca（超时、5xx、429、熔断）时，订单留在 `CANCEL_REQUESTED`，由未完结订单轮询在 Alpaca 仍显示未完结时补发撤单（全局 `ORDER` 令牌）；用户令牌不足时直接 429，不改状态。
+  - `NEW` / `FUNDS_FROZEN` / `SUBMITTING` / `UNKNOWN` 和终态返回 409 `ORDER_NOT_CANCELABLE`，状态机不变；`CANCEL_REQUESTED` 再撤返回 202 和当前订单。
+  - design.md 5.3.6、9.3 已同步。
+- 实现：`OrderController` 增加 `DELETE /api/orders/{id}`（202）、`GET /api/orders`（`status` 可重复、`symbol`、`page`、`size`）、`GET /api/orders/{id}`（`OrderDetailResponse{order, fills}`，`OrderFillResponse` 带 `recovered`）。`CancelServiceImpl`（`// AUDIT: ORDER_CANCEL` 标在 `REQUEST_CANCEL` 上；并发修改时重新读取，最多 3 次）、`OrderQueryServiceImpl`（所有查询带 `user_id`，按 ID 倒序）。`RecoveryServiceImpl.pollOpenOrders` 对 `CANCEL_REQUESTED` 且 Alpaca 仍未完结的订单调 `CancelService.resend`。错误码 `ORDER_NOT_CANCELABLE`（409）；无令牌用公共的 `TOO_MANY_REQUESTS`。指标 `order_cancel_total{result}`。没有新增配置和表。
+- 测试：单元 `CancelServiceImplTest`（16 个：先置 `CANCEL_REQUESTED` 再调 Alpaca、别人的订单 404、7 种不可撤状态 409、重复撤单不再调用、无令牌不改状态、调用失败留给轮询、Alpaca 422 留给回报、并发部分成交后重新读取再撤、期间已成交 409、补发用全局令牌）、`OrderControllerTest` 增加 7 个（撤单 202、404 / 409 的 Problem Details、列表参数、默认参数、非法参数 400、详情含成交、未登录 401）、`RecoveryServiceImplTest` 增加补发用例；集成 `OrderCancelIntegrationTest`（7 个，alpaca-mock 独立进程、Leader 连成交回报流、轮询间隔缩短）：挂单撤单 → `CANCELED` 并发 `OrderCanceled`、用户隔离（别人撤单 / 查询 404、列表为空、订单不变）、`UNKNOWN` 不可撤、**成交先到 Alpaca 且回报丢失时撤单被 422 拒绝，轮询补记后 `FILLED`、没有 `OrderCanceled`**、**撤单请求后到达的成交回报把 `CANCEL_REQUESTED` 推进到 `FILLED`**、`rate429` 时撤单没发出，故障解除后轮询补发 → `CANCELED`、列表按状态 / 交易对筛选与分页。
+- 联调（alpaca-mock，6 个服务，alice 和 admin）：alice 下 0.001 BTC @ 42000 限价买（市价约 44,900）→ `ACCEPTED`，冻结 42.105 USD；admin 撤这笔订单、查询这笔订单都返回 404 `ORDER_NOT_FOUND`，admin 的列表为空；alice 撤单返回 202 `CANCEL_REQUESTED`，约 1 秒后 `CANCELED`（mock 中 `canceled`），ledger 冻结单 `CLOSED`、释放 42.105，USD 回到 871.1 / 冻结 0；再撤返回 409 `ORDER_NOT_CANCELABLE`；`GET /api/orders?status=CANCELED&symbol=BTC/USD` 返回这一笔；`GET /api/orders/10`（P5-T07 补记的订单）的成交带 `recovered: true`。
 
 ---
 

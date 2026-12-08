@@ -2,6 +2,7 @@ package com.cryptotrading.order.service.impl;
 
 import com.cryptotrading.alpaca.model.stream.TradeUpdate;
 import com.cryptotrading.common.core.money.Decimals;
+import com.cryptotrading.order.converter.OrderConverter;
 import com.cryptotrading.order.mapper.OrderFillMapper;
 import com.cryptotrading.order.mapper.OrderMapper;
 import com.cryptotrading.order.model.dto.StatusChange;
@@ -38,7 +39,7 @@ class TradeUpdateRecords {
     static final String STREAM_REJECT_REASON = "ALPACA_REJECTED";
 
     /** execution_id prefix of a fill recorded from Alpaca's cumulative fill instead of a trade update. */
-    static final String RECOVERED_PREFIX = "recovered-";
+    static final String RECOVERED_PREFIX = OrderConverter.RECOVERED_PREFIX;
 
     private static final Logger log = LoggerFactory.getLogger(TradeUpdateRecords.class);
 

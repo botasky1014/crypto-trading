@@ -12,14 +12,17 @@ import com.cryptotrading.order.mapper.OrderMapper;
 import com.cryptotrading.order.model.entity.Order;
 import com.cryptotrading.order.model.enums.RejectReason;
 import com.cryptotrading.order.model.enums.TradeUpdateOutcome;
+import com.cryptotrading.order.service.CancelService;
 import com.cryptotrading.order.service.RecoveryService;
 import com.cryptotrading.order.service.SubmitService;
 import com.cryptotrading.order.statemachine.OrderStatus;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,12 +44,22 @@ class RecoveryServiceImpl implements RecoveryService {
     private static final List<OrderStatus> OPEN =
             List.of(OrderStatus.ACCEPTED, OrderStatus.PARTIALLY_FILLED, OrderStatus.CANCEL_REQUESTED);
 
+    /** Alpaca statuses of an order that a cancel has not reached (pending_cancel has, final ones are done). */
+    private static final Set<com.cryptotrading.alpaca.model.trading.OrderStatus> STILL_OPEN = EnumSet.of(
+            com.cryptotrading.alpaca.model.trading.OrderStatus.PENDING_NEW,
+            com.cryptotrading.alpaca.model.trading.OrderStatus.NEW,
+            com.cryptotrading.alpaca.model.trading.OrderStatus.ACCEPTED,
+            com.cryptotrading.alpaca.model.trading.OrderStatus.ACCEPTED_FOR_BIDDING,
+            com.cryptotrading.alpaca.model.trading.OrderStatus.PARTIALLY_FILLED,
+            com.cryptotrading.alpaca.model.trading.OrderStatus.HELD);
+
     private static final Logger log = LoggerFactory.getLogger(RecoveryServiceImpl.class);
 
     private final OrderMapper orders;
     private final TradeUpdateRecords snapshots;
     private final OrderRecords orderRecords;
     private final SubmitService submitService;
+    private final CancelService cancels;
     private final AlpacaTradingApi alpaca;
     private final AlpacaRateLimiter rateLimiter;
     private final LedgerClient ledger;
@@ -62,6 +75,7 @@ class RecoveryServiceImpl implements RecoveryService {
             TradeUpdateRecords snapshots,
             OrderRecords orderRecords,
             SubmitService submitService,
+            CancelService cancels,
             AlpacaTradingApi alpaca,
             AlpacaRateLimiter rateLimiter,
             LedgerClient ledger,
@@ -72,6 +86,7 @@ class RecoveryServiceImpl implements RecoveryService {
         this.snapshots = snapshots;
         this.orderRecords = orderRecords;
         this.submitService = submitService;
+        this.cancels = cancels;
         this.alpaca = alpaca;
         this.rateLimiter = rateLimiter;
         this.ledger = ledger;
@@ -138,6 +153,11 @@ class RecoveryServiceImpl implements RecoveryService {
                     log.info("Open order {} caught up with Alpaca ({})", orderId, reported.status());
                 }
                 metrics.recovery(JOB_POLL, outcome.name().toLowerCase(Locale.ROOT));
+                // A cancel Alpaca did not get (P5-T08): CANCEL_REQUESTED here, still open there.
+                if (order.getStatus() == OrderStatus.CANCEL_REQUESTED && STILL_OPEN.contains(reported.status())) {
+                    boolean sent = cancels.resend(order);
+                    metrics.recovery(JOB_POLL, sent ? "cancel_resent" : "cancel_not_resent");
+                }
             } catch (AlpacaNotFoundException e) {
                 log.error("Open order {} ({}) is not at Alpaca", orderId, order.getClientOrderId());
                 metrics.recovery(JOB_POLL, "not_found");

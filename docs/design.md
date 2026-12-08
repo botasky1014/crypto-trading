@@ -402,6 +402,14 @@ sequenceDiagram
 #### 5.3.6 撤单
 
 - `DELETE /api/orders/{id}` → 状态置 `CANCEL_REQUESTED` → 调用 Alpaca 撤单接口；最终状态以回报为准（可能是 `CANCELED`，也可能已 `FILLED`）。
+- **实现（P5-T08）：** `CancelServiceImpl`。
+  - 只能撤自己的订单，别人的订单一律 404 `ORDER_NOT_FOUND`（与不存在相同）。
+  - 只有 `ACCEPTED` / `PARTIALLY_FILLED` 有 `REQUEST_CANCEL` 转换。**还没到 Alpaca 或在途的订单（`NEW` / `FUNDS_FROZEN` / `SUBMITTING` / `UNKNOWN`）和终态返回 409 `ORDER_NOT_CANCELABLE`（用户决定，2026-12-08）**：它们几秒内就会变成 `ACCEPTED` 或终态，状态机不变。已经是 `CANCEL_REQUESTED` 时直接返回订单（202，不再调用 Alpaca）。
+  - 先申请用户令牌（重置订单用全局 `ORDER` 令牌），拿不到返回 429 `TOO_MANY_REQUESTS`，什么都不改；然后带保护地置 `CANCEL_REQUESTED`（被并发的成交改了版本就重新读取，最多 3 次）；最后调用 Alpaca 撤单，一律 202 返回订单。`CANCEL_REQUESTED` 不发事件（只发 Alpaca 报告的变化）。
+  - Alpaca 拒绝撤单（如 422，已经成交）：订单停在 `CANCEL_REQUESTED`，由回报或轮询推进到 `FILLED`（`CANCEL_REQUESTED → FILLED`）。
+  - **撤单没送到 Alpaca（超时、5xx、429、熔断）时由未完结订单轮询补发（用户决定，2026-12-08）：** 订单停在 `CANCEL_REQUESTED`；轮询（5.3.5）发现本地是 `CANCEL_REQUESTED`、Alpaca 仍是未完结状态（`pending_new` / `new` / `accepted` / `accepted_for_bidding` / `partially_filled` / `held`）时，用全局 `ORDER` 令牌再发一次撤单。
+  - 指标 `order_cancel_total{result}`。
+- **查询（P5-T08）：** `GET /api/orders?status&symbol&page&size`（`status` 可重复，如当前委托传多个未完结状态；`symbol` 形如 `BTC/USD`，不区分大小写；按订单 ID 倒序，`PageResponse`），`GET /api/orders/{id}` 返回 `{order, fills}`，成交按时间正序，`recovered = true` 表示由 Alpaca 累计成交量补记的成交（5.3.5）。所有查询都带 `user_id = sub`，别人的订单 404。
 
 ### 5.4 账本（ledger）
 
@@ -991,6 +999,7 @@ flowchart LR
 | `trade_order_rejected_total` | Counter | reason | 拒单数（本地拒绝的 `rejectReason` 与 Alpaca 拒单 `ALPACA_<状态码>`） |
 | `order_submit_latency_seconds` | Histogram | type | SUBMITTING → ACCEPTED（下单调用耗时，只统计被受理的） |
 | `order_unknown_current` | Gauge | — | 当前 UNKNOWN 订单数（每个实例每 15 秒从数据库读取，取 `max`） |
+| `order_cancel_total` | Counter | result | 撤单结果：`requested`、`resent`（轮询补发）、`not_cancelable_at_alpaca`、`alpaca_failed`、`no_token`、`resend_no_token`（P5-T08） |
 | `order_recovery_total` | Counter | job, result | 恢复任务的处理结果：`job` 为 `unknown` / `poll` / `stuck_new`，`result` 如 `found_applied`、`resubmitted`、`query_failed`、`no_token`、`not_found`、`rejected`（P5-T07） |
 | `order_trade_updates_total` | Counter | event, outcome | Leader 收到的成交回报，按 Alpaca 事件类型和处理结果（`applied` / `stale` / `ignored` / `foreign` / `unknown_order` / `failed`）计数（P5-T06） |
 | `alpaca_ratelimit_rejected_total` | Counter | bucket, priority | 令牌桶拒绝次数 |

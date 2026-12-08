@@ -23,6 +23,7 @@ import com.cryptotrading.order.config.OrderProperties;
 import com.cryptotrading.order.mapper.OrderMapper;
 import com.cryptotrading.order.model.entity.Order;
 import com.cryptotrading.order.model.enums.TradeUpdateOutcome;
+import com.cryptotrading.order.service.CancelService;
 import com.cryptotrading.order.service.SubmitService;
 import com.cryptotrading.order.statemachine.OrderStatus;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -46,6 +47,7 @@ class RecoveryServiceImplTest {
     final TradeUpdateRecords snapshots = mock(TradeUpdateRecords.class);
     final OrderRecords orderRecords = mock(OrderRecords.class);
     final SubmitService submitService = mock(SubmitService.class);
+    final CancelService cancels = mock(CancelService.class);
     final AlpacaTradingApi alpaca = mock(AlpacaTradingApi.class);
     final AlpacaRateLimiter limiter = mock(AlpacaRateLimiter.class);
     final LedgerClient ledger = mock(LedgerClient.class);
@@ -62,6 +64,7 @@ class RecoveryServiceImplTest {
                 snapshots,
                 orderRecords,
                 submitService,
+                cancels,
                 alpaca,
                 limiter,
                 ledger,
@@ -199,6 +202,27 @@ class RecoveryServiceImplTest {
                 .should(never())
                 .rejectLocally(org.mockito.ArgumentMatchers.argThat(o -> o.getId() == 31), anyString());
         then(alpaca).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void aCancelAlpacaDidNotGetIsSentAgain() {
+        Order requested = order(40, OrderStatus.CANCEL_REQUESTED);
+        Order pending = order(41, OrderStatus.CANCEL_REQUESTED);
+        Order accepted = order(42, OrderStatus.ACCEPTED);
+        given(orders.selectUnchangedSince(any(), any(), eq(0L), anyInt()))
+                .willReturn(List.of(requested, pending, accepted));
+        given(alpaca.getOrderByClientOrderId("ct-40")).willReturn(reported(40));
+        given(alpaca.getOrderByClientOrderId("ct-41"))
+                .willReturn(AlpacaOrders.of(
+                        "ct-41", com.cryptotrading.alpaca.model.trading.OrderStatus.PENDING_CANCEL, "0", null));
+        given(alpaca.getOrderByClientOrderId("ct-42")).willReturn(reported(42));
+        given(cancels.resend(any())).willReturn(true);
+
+        service.pollOpenOrders();
+
+        then(cancels).should().resend(requested);
+        then(cancels).should(never()).resend(pending);
+        then(cancels).should(never()).resend(accepted);
     }
 
     @Test

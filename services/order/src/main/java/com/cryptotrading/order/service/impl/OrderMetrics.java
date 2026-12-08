@@ -31,6 +31,15 @@ class OrderMetrics {
         unknownOrders.set(count);
     }
 
+    /** {@code order_cancel_total}: cancel requests to Alpaca by result (P5-T08). */
+    void cancel(String result) {
+        Counter.builder("order.cancel")
+                .description("Order cancels, by result")
+                .tag("result", result)
+                .register(registry)
+                .increment();
+    }
+
     /** {@code order_recovery_total}: what the recovery jobs did, by job and result. */
     void recovery(String job, String result) {
         Counter.builder("order.recovery")
