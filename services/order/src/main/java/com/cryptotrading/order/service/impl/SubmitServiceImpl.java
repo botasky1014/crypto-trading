@@ -155,16 +155,17 @@ class SubmitServiceImpl implements SubmitService {
             records.uncertain(order, e.getClass().getSimpleName() + ": " + e.getMessage());
             return;
         }
-        Duration latency = Duration.ofNanos(System.nanoTime() - started);
+        // Alpaca accepted the order: the call counts, whoever writes ACCEPTED. The leader often does first (the
+        // trade update pending_new / new arrives before the response), so this is not tied to records.accept (P5-T11).
+        metrics.submitted(order, Duration.ofNanos(System.nanoTime() - started));
         String alpacaOrderId = placed.id().toString();
         if (records.accept(order, alpacaOrderId)) {
-            metrics.submitted(order, latency);
             return;
         }
         // Changed while the call ran, e.g. taken for UNKNOWN by another instance: accept it from there.
         Order current = orders.selectById(orderId);
-        if (current != null && current.getStatus() == OrderStatus.UNKNOWN && records.accept(current, alpacaOrderId)) {
-            metrics.submitted(current, latency);
+        if (current != null && current.getStatus() == OrderStatus.UNKNOWN) {
+            records.accept(current, alpacaOrderId);
         }
     }
 

@@ -32,6 +32,8 @@ public class ObservabilityDefaults implements EnvironmentPostProcessor {
         map.put("management.metrics.tags.instance", "${spring.cloud.client.hostname:localhost}:${server.port:8080}");
         // Histogram buckets for HTTP latency, so dashboards can compute P50 / P99 across instances.
         map.put("management.metrics.distribution.percentiles-histogram.http.server.requests", "true");
+        // Same for the Alpaca REST calls (alpaca_http_requests_seconds, Trading dashboard, P5-T11).
+        map.put("management.metrics.distribution.percentiles-histogram.alpaca.http.requests", "true");
         // Structured JSON logs in ECS format; service.name comes from spring.application.name.
         map.put("logging.structured.format.console", "ecs");
         return Map.copyOf(map);

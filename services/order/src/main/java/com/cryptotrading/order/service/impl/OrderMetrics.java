@@ -2,15 +2,21 @@ package com.cryptotrading.order.service.impl;
 
 import com.cryptotrading.order.model.entity.Order;
 import com.cryptotrading.order.model.enums.TradeUpdateOutcome;
+import com.cryptotrading.order.statemachine.OrderStatus;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.EnumMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Trading metrics of design.md 9.3. */
 @Component
@@ -18,17 +24,66 @@ class OrderMetrics {
 
     private final MeterRegistry registry;
     private final AtomicLong unknownOrders = new AtomicLong();
+    private final Map<OrderStatus, AtomicLong> ordersByStatus = new EnumMap<>(OrderStatus.class);
 
     OrderMetrics(MeterRegistry registry) {
         this.registry = registry;
         Gauge.builder("order.unknown.current", unknownOrders, AtomicLong::get)
                 .description("Orders in UNKNOWN (refreshed from the database)")
                 .register(registry);
+        for (OrderStatus status : OrderStatus.values()) {
+            AtomicLong count = new AtomicLong();
+            ordersByStatus.put(status, count);
+            Gauge.builder("order.status.current", count, AtomicLong::get)
+                    .description("Orders per status (refreshed from the database)")
+                    .tag("status", status.name())
+                    .register(registry);
+        }
     }
 
-    /** {@code order_unknown_current}: every instance reports the count it read last. */
-    void unknownOrders(long count) {
-        unknownOrders.set(count);
+    /**
+     * {@code order_unknown_current} and {@code order_status_current{status}} (P5-T11): every instance reports the
+     * counts it read last; a status without orders is 0.
+     */
+    void orderStatuses(Map<OrderStatus, Long> counts) {
+        ordersByStatus.forEach((status, gauge) -> gauge.set(counts.getOrDefault(status, 0L)));
+        unknownOrders.set(counts.getOrDefault(OrderStatus.UNKNOWN, 0L));
+    }
+
+    /**
+     * {@code trade_fills_total} and {@code trade_volume_usd_total} (P5-T11), labels symbol, side, type, source: a
+     * new execution was recorded. Counted once the transaction commits, so a rolled back fill is not counted. Volume
+     * is {@code qty x price} for pairs quoted in USD (all the platform trades); other quotes are not converted.
+     */
+    void fill(Order order, BigDecimal qty, BigDecimal price) {
+        String symbol = Objects.requireNonNull(order.getSymbol());
+        String side = Objects.requireNonNull(order.getSide()).name();
+        String type = Objects.requireNonNull(order.getType()).name();
+        String source = Objects.requireNonNull(order.getSource()).name();
+        Runnable count = () -> {
+            Counter.builder("trade.fills")
+                    .description("Executions (fills) recorded")
+                    .tags("symbol", symbol, "side", side, "type", type, "source", source)
+                    .register(registry)
+                    .increment();
+            if (symbol.endsWith("/USD")) {
+                Counter.builder("trade.volume.usd")
+                        .description("Traded value in USD (qty x price of every execution)")
+                        .tags("symbol", symbol, "side", side, "type", type, "source", source)
+                        .register(registry)
+                        .increment(qty.multiply(price).doubleValue());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    count.run();
+                }
+            });
+        } else {
+            count.run();
+        }
     }
 
     /** {@code order_cancel_total}: cancel requests to Alpaca by result (P5-T08). */

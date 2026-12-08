@@ -123,6 +123,11 @@ class OrderMapperTest {
         assertThat(mapper.countByStatus(OrderStatus.CANCEL_REQUESTED))
                 .isEqualTo(jdbc.queryForObject(
                         "SELECT count(*) FROM orders WHERE status = 'CANCEL_REQUESTED'", Long.class));
+        assertThat(mapper.countGroupByStatus())
+                .filteredOn(row -> "CANCEL_REQUESTED".equals(row.get("status")))
+                .singleElement()
+                .satisfies(row -> assertThat(((Number) row.get("orders")).longValue())
+                        .isEqualTo(mapper.countByStatus(OrderStatus.CANCEL_REQUESTED)));
         assertThat(recent.getId()).isNotNull();
     }
 

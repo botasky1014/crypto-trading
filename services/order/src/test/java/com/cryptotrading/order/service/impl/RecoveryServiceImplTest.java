@@ -226,11 +226,29 @@ class RecoveryServiceImplTest {
     }
 
     @Test
-    void theUnknownGaugeShowsTheCount() {
-        given(orders.countByStatus(OrderStatus.UNKNOWN)).willReturn(3L);
+    void theGaugesShowTheOrdersPerStatus() {
+        given(orders.countGroupByStatus())
+                .willReturn(java.util.List.of(
+                        java.util.Map.of("status", "UNKNOWN", "orders", 3L),
+                        java.util.Map.of("status", "FILLED", "orders", 12L)));
 
-        service.refreshUnknownGauge();
+        service.refreshGauges();
 
         assertThat(meters.get("order.unknown.current").gauge().value()).isEqualTo(3.0);
+        assertThat(meters.get("order.status.current")
+                        .tag("status", "FILLED")
+                        .gauge()
+                        .value())
+                .isEqualTo(12.0);
+        // Statuses without orders are 0, not missing.
+        assertThat(meters.get("order.status.current")
+                        .tag("status", "ACCEPTED")
+                        .gauge()
+                        .value())
+                .isZero();
+
+        given(orders.countGroupByStatus()).willReturn(java.util.List.of());
+        service.refreshGauges();
+        assertThat(meters.get("order.unknown.current").gauge().value()).isZero();
     }
 }

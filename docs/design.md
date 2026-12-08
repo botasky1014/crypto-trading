@@ -378,7 +378,7 @@ sequenceDiagram
   - 查到：交给 `TradeUpdateRecords.applySnapshot`，与成交回报同一套规则（锁行、按转换表推进、`raiseFilledQty`、补记成交，见 5.3.5）。Alpaca 状态为 `rejected` 时，`UNKNOWN` 没有 `REJECT` 转换，只记错误日志，留给告警和人工处理。
   - 404：`SubmitService.resubmit` 先申请全局 `ORDER` 令牌（用户令牌在第一次提交时已经扣过），再按 `EXACT_STATUS` 把 `UNKNOWN` 置为 `SUBMITTING`（期间被回报推进了就不生效），然后用同一个 `client_order_id` POST，结果处理与第一次提交相同。如果返回 422 且说明里含 `client_order_id`（订单在 404 之后才到达 Alpaca），就回到 `UNKNOWN`，下一轮查询。
   - 其他错误（超时、5xx、429、熔断打开）：什么都不改，下一轮再查。
-  - 指标 `order_unknown_current`：每个实例每 15 秒从数据库读一次（`order.recovery.gauge-interval`）；`order_recovery_total{job, result}` 记录每次处理的结果。
+  - 指标 `order_unknown_current`（P5-T11 起还有按状态的 `order_status_current{status}`）：每个实例每 15 秒从数据库读一次（`order.recovery.gauge-interval`）；`order_recovery_total{job, result}` 记录每次处理的结果。
   - 停在 `NEW` 的订单（P5-T03：冻结结果未知、释放也失败）随 UNKNOWN 任务一起处理：超过 `stuck-new-after` 就调 ledger 释放（404 视为没有冻结），成功后置 `REJECTED_LOCAL`（`LEDGER_UNAVAILABLE`），失败就下一轮再试。`LedgerClient` 遇到任何异常都不抛出（包括负载均衡找不到 ledger 实例、取不到服务令牌）：冻结返回 UNKNOWN，释放返回失败。
 
 #### 5.3.5 成交回报连接
@@ -995,16 +995,17 @@ flowchart LR
 | `http_server_requests_seconds` | Histogram | application, uri, method, status | 请求量与延迟 |
 | `grpc_server_processing_duration_seconds` | Histogram | method, status | gRPC 请求量与延迟（Spring Boot 4.1 的 gRPC 观测实际导出 `grpc_server_seconds`，标签 `rpc_service`、`rpc_method`、`grpc_status_code`，P5-T01） |
 | `trade_orders_total` | Counter | symbol, side, type, source | 下单数（订单创建时计数，之后被拒的也算） |
-| `trade_fills_total` | Counter | symbol, side | 成交笔数 |
-| `trade_volume_usd_total` | Counter | symbol, side | 成交额（折算 USD） |
+| `trade_fills_total` | Counter | symbol, side, type, source | 成交笔数（每条新成交计一次，含恢复补记的差额成交；事务提交后才计数）。**标签与 `trade_orders_total` 一致（用户决定，2026-12-08，P5-T11）** |
+| `trade_volume_usd_total` | Counter | symbol, side, type, source | 成交额（数量 × 成交价）。只统计以 USD 计价的交易对，其他交易对不计（P5-T11） |
 | `trade_order_rejected_total` | Counter | reason | 拒单数（本地拒绝的 `rejectReason` 与 Alpaca 拒单 `ALPACA_<状态码>`） |
-| `order_submit_latency_seconds` | Histogram | type | SUBMITTING → ACCEPTED（下单调用耗时，只统计被受理的） |
+| `order_submit_latency_seconds` | Histogram | type | SUBMITTING → ACCEPTED（下单调用耗时，只统计被受理的；POST 成功就记录，不管是提交方还是 Leader 的成交回报先写入 `ACCEPTED`，P5-T11） |
 | `order_unknown_current` | Gauge | — | 当前 UNKNOWN 订单数（每个实例每 15 秒从数据库读取，取 `max`） |
+| `order_status_current` | Gauge | status | 各状态的订单数，与 `order_unknown_current` 同时从数据库读取（每 15 秒，没有订单的状态为 0），取 `max`。**用户决定，2026-12-08（P5-T11）** |
 | `order_cancel_total` | Counter | result | 撤单结果：`requested`、`resent`（轮询补发）、`not_cancelable_at_alpaca`、`alpaca_failed`、`no_token`、`resend_no_token`（P5-T08） |
 | `order_recovery_total` | Counter | job, result | 恢复任务的处理结果：`job` 为 `unknown` / `poll` / `stuck_new`，`result` 如 `found_applied`、`resubmitted`、`query_failed`、`no_token`、`not_found`、`rejected`（P5-T07） |
 | `order_trade_updates_total` | Counter | event, outcome | Leader 收到的成交回报，按 Alpaca 事件类型和处理结果（`applied` / `stale` / `ignored` / `foreign` / `unknown_order` / `failed`）计数（P5-T06） |
 | `alpaca_ratelimit_rejected_total` | Counter | bucket, priority | 令牌桶拒绝次数 |
-| `alpaca_http_requests_seconds` | Histogram | endpoint, status | Alpaca 调用耗时 |
+| `alpaca_http_requests_seconds` | Histogram | endpoint, status | Alpaca 调用耗时（common-observability 打开了百分位直方图，P5-T11） |
 | `platform_funds_available` | Gauge | asset | PLATFORM 资金池余额 |
 | `platform_funds_allocated` | Gauge | asset | 用户持有的总额（除 PLATFORM 外所有账户的 `available + frozen`，P4-T10） |
 | `platform_openings_left` | Gauge | — | 资金池可用 USD 按当前开户金额还能开户的人数（P4-T10） |

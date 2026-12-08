@@ -96,7 +96,10 @@ public class OrderProperties {
         /** Orders handled per round and kind. */
         private int batchSize = 50;
 
-        /** How often every instance reads the UNKNOWN count for {@code order_unknown_current} (read at startup). */
+        /**
+         * How often every instance reads the orders per status for {@code order_status_current} and
+         * {@code order_unknown_current} (read at startup).
+         */
         private Duration gaugeInterval = Duration.ofSeconds(15);
     }
 }

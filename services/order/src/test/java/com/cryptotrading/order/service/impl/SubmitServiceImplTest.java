@@ -130,6 +130,18 @@ class SubmitServiceImplTest {
     }
 
     @Test
+    void theCallIsTimedEvenWhenTheLeaderAcceptedTheOrderFirst() {
+        // The trade update (pending_new / new) moved it to ACCEPTED before the POST returned (P5-T11).
+        Order order = order(OrderStatus.FUNDS_FROZEN);
+        stored(order);
+        org.mockito.BDDMockito.willReturn(false).given(records).accept(any(), any());
+
+        service.dispatchDue();
+
+        assertThat(meters.get("order.submit.latency").timer().count()).isEqualTo(1);
+    }
+
+    @Test
     void withoutATokenTheMessageWaitsAndNothingChanges() {
         stored(order(OrderStatus.FUNDS_FROZEN));
         given(limiter.tryAcquireUserOrder(USER))

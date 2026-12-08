@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
@@ -134,4 +135,9 @@ public interface OrderMapper extends BaseMapper<Order> {
     @Select("SELECT count(*) FROM orders WHERE status = #{status}")
     @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
     long countByStatus(@Param("status") OrderStatus status);
+
+    /** Orders per status, statuses without orders left out ({@code order_status_current}, P5-T11). */
+    @Select("SELECT status, count(*) AS orders FROM orders GROUP BY status")
+    @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
+    List<Map<String, Object>> countGroupByStatus();
 }

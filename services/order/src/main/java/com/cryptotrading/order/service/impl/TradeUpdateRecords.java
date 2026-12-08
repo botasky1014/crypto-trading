@@ -167,6 +167,7 @@ class TradeUpdateRecords {
         boolean newExecution = fills.insertIfAbsent(fill(order, executionId, qty, price, update.timestamp())) == 1;
         if (newExecution) {
             events.publishFill(order, qty, price);
+            metrics.fill(order, qty, price);
         }
         return moved || newExecution;
     }
@@ -254,6 +255,7 @@ class TradeUpdateRecords {
                 gap.toPlainString(),
                 price.toPlainString());
         events.publishFill(order, gap, price);
+        metrics.fill(order, gap, price);
         return true;
     }
 

@@ -376,7 +376,31 @@ grpcurl -plaintext -d '{"user_id":"1","symbol":"BTC/USD","side":"BUY","type":"LI
 **实现要点：** 面板：下单数 / 成交笔数 / 成交额（按交易对、类型、来源）、订单状态分布、拒单原因 Top、下单延迟、UNKNOWN 订单数、Alpaca 调用耗时、令牌桶拒绝次数。
 
 **Checklist：**
-- [ ] 大盘以文件形式提交，下单后数据可见
+- [x] 大盘以文件形式提交，下单后数据可见
+
+**完成说明（2026-12-08）：**
+- 用户决定（2026-12-08）：
+  - `trade_fills_total` / `trade_volume_usd_total` 的标签改为 symbol、side、type、source（与 `trade_orders_total` 一致），面板可以按这四个维度切换。
+  - 状态分布用数据库按状态计数的 Gauge `order_status_current{status}`，与 `order_unknown_current` 一起每 15 秒刷新，面板取 `max`。
+  - design.md 9.3、5.3.5 已同步。
+- 指标：
+  - `OrderMetrics.fill` 在 `TradeUpdateRecords` 记录新成交（包括恢复补记的差额成交）时计数；有事务时注册 `afterCommit`，回滚不计。成交额 = 数量 × 成交价，只统计 `/USD` 交易对。
+  - `OrderMapper.countGroupByStatus` + `RecoveryService.refreshGauges`（原 `refreshUnknownGauge`）刷新各状态和 UNKNOWN 的 Gauge。
+  - common-observability 为 `alpaca.http.requests` 打开百分位直方图，Alpaca P99 才能用 `histogram_quantile` 计算。
+- 修复：`order_submit_latency_seconds` 原来只在提交方自己把订单置为 `ACCEPTED` 时记录，而联调中 Leader 的成交回报几乎总是先写入，所以一直没有数据。现在 POST 成功就记录（`SubmitServiceImpl`）。
+- 大盘：`deploy/grafana/dashboards/trading.json`（uid `trading`，标题 Trading，每 30 秒刷新，默认 6 小时），变量 `group`（symbol / side / type / source）。共 4 行：
+  - Overview：区间内下单数、成交笔数、成交额、拒单数，以及当前 UNKNOWN 订单数（≥1 变红）；
+  - Orders and fills by $group：下单数、成交笔数、成交额（USD），均为堆叠柱状图；
+  - Order states：状态分布、拒单原因 Top 10、UNKNOWN 订单数曲线；
+  - Latency and Alpaca：下单延迟 P50 / P99、按服务和接口的 Alpaca P99、令牌桶拒绝次数（按 bucket / priority）。
+- 测试：
+  - 新增 `OrderMetricsTest`（4 个）：事务外立即计数、提交后计数、回滚不计、非 USD 交易对不计成交额。
+  - `RecoveryServiceImplTest` 改为检查各状态的 Gauge；`SubmitServiceImplTest` 增加"Leader 先受理时也记录延迟"；`OrderMapperTest` 检查 `countGroupByStatus`。
+- 联调（alpaca-mock，6 个服务，alice）：
+  - 下 BTC / ETH 市价单、限价单和撤单，以及被拒的订单；Grafana 通过 provisioning 导入了大盘（API 查到 18 个面板）。
+  - 每个面板的查询都在 Prometheus 上执行过：按交易对的成交笔数和成交额（BTC 约 28.25 / ETH 约 11.52 USD，30 分钟）、状态分布 12 个状态、拒单原因（R03）、下单延迟 P50 约 6 ms / P99 约 22 ms、Alpaca P99（按接口）、UNKNOWN 为 0。
+  - 令牌桶拒绝没有发生，所以面板为空。
+  - 某个拒单原因在服务启动后第一次出现时，计数器从 1 开始，`increase` 看不到这一次，第二次起才显示（Prometheus 的已知行为）。
 
 ---
 

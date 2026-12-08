@@ -30,6 +30,6 @@ public interface RecoveryService {
      */
     int releaseStuckNew();
 
-    /** Reads the number of UNKNOWN orders into {@code order_unknown_current}. */
-    void refreshUnknownGauge();
+    /** Reads the orders per status into {@code order_status_current} and {@code order_unknown_current}. */
+    void refreshGauges();
 }

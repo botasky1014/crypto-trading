@@ -63,9 +63,9 @@ class OrderRecoveryJob {
     @Scheduled(fixedDelayString = "${order.recovery.gauge-interval:15s}")
     void refreshGauge() {
         try {
-            recovery.refreshUnknownGauge();
+            recovery.refreshGauges();
         } catch (RuntimeException e) {
-            log.warn("Refreshing order_unknown_current failed: {}", e.toString());
+            log.warn("Refreshing the order status gauges failed: {}", e.toString());
         }
     }
 

@@ -18,9 +18,11 @@ import com.cryptotrading.order.service.SubmitService;
 import com.cryptotrading.order.statemachine.OrderStatus;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
@@ -202,8 +204,14 @@ class RecoveryServiceImpl implements RecoveryService {
     }
 
     @Override
-    public void refreshUnknownGauge() {
-        metrics.unknownOrders(orders.countByStatus(OrderStatus.UNKNOWN));
+    public void refreshGauges() {
+        Map<OrderStatus, Long> counts = new EnumMap<>(OrderStatus.class);
+        for (Map<String, Object> row : orders.countGroupByStatus()) {
+            counts.put(
+                    OrderStatus.valueOf(Objects.toString(row.get("status"))),
+                    ((Number) Objects.requireNonNull(row.get("orders"))).longValue());
+        }
+        metrics.orderStatuses(counts);
     }
 
     private List<Order> unchangedFor(List<OrderStatus> statuses, Duration quiet, long afterId) {

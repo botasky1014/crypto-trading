@@ -95,6 +95,10 @@ class TradeUpdateRecordsTest {
         Order order = new Order();
         order.setId(ID);
         order.setClientOrderId("ct-7");
+        order.setSymbol("BTC/USD");
+        order.setSide(com.cryptotrading.order.model.enums.OrderSide.BUY);
+        order.setType(com.cryptotrading.order.model.enums.OrderType.LIMIT);
+        order.setSource(com.cryptotrading.order.model.enums.OrderSource.MANUAL);
         order.setStatus(orderStatus);
         order.setFilledQty(new BigDecimal(filledQty));
         order.setVersion(1L);
