@@ -796,6 +796,14 @@ sequenceDiagram
 
 - 只有 Alpaca 报告或决定的变化发事件：`REJECTED_LOCAL`（冻结已在本地释放或从未发生）和 `UNKNOWN` 不发。事件经 Outbox 写入，与状态变化同一事务。
 
+审计事件（P6-T01，字段即 5.9.2 的审计记录）：
+
+| 事件 | Topic | 字段 |
+| --- | --- | --- |
+| `AuditEvent` | `audit.events`（key = `resourceType:resourceId`） | `service`（与 `producer` 相同）、`action`、`resourceType`、`resourceId`、`actorType`（`USER` / `ADMIN` / `SYSTEM`）、`actorId`、`result`（`SUCCESS` / `FAILURE` / `DENIED`）必填；`onBehalfOf`、`clientIp`、`userAgent`、`traceId`、`errorCode`、`before` / `after`（脱敏后的 JSON 字符串）、`reason` 可空 |
+
+- 5.9.2 中的 `eventId`、`occurredAt` 就是公共字段；`occurredAt` 是操作发生、生产者创建事件的时间。枚举类字段（`actorType`、`result`）与订单事件一样用字符串，便于以后增加取值。
+
 ### 6.3 Redis Key
 
 | Key | 类型 | 用途 | TTL |

@@ -28,6 +28,7 @@ TOPIC_SCHEMAS=(
   "md.bars.agg|marketdata/Bar.avsc"
   "ledger.events|ledger/BalanceChanged.avsc"
   "order.events|order/OrderEvent.avsc"
+  "audit.events|audit/AuditEvent.avsc"
 )
 
 die() { echo "error: $*" >&2; exit 2; }

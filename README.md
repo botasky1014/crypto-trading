@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P5 交易主链路已完成，下一步 P6 审计、配置管理与重置） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P6 审计、配置管理与重置进行中，已完成 P6-T01 审计事件契约） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
@@ -149,7 +149,7 @@
 | `docs/` | 设计、计划、环境准备、alpaca-mock 文档、验证记录 |
 | `scripts/` | 开发脚本，见下表 |
 | `build-logic/`、`platform/` | Gradle 约定插件、版本平台 |
-| `libs/` | 公共库：`common-core`、`common-web`、`common-mybatis`、`common-observability`、`common-kafka`（Kafka / Avro / Outbox）、`common-leader`（Leader 选举）、`architecture-rules`（ArchUnit 规则）、`alpaca-spring-boot-starter`（Alpaca 客户端、两级令牌桶限流、WebSocket 客户端、live 环境保护）；服务间契约 `events-schema`（Avro 事件）、`risk-proto`（gRPC）、`ledger-api`（内部 HTTP 接口） |
+| `libs/` | 公共库：`common-core`、`common-web`、`common-mybatis`、`common-observability`、`common-kafka`（Kafka / Avro / Outbox）、`common-leader`（Leader 选举）、`architecture-rules`（ArchUnit 规则）、`alpaca-spring-boot-starter`（Alpaca 客户端、两级令牌桶限流、WebSocket 客户端、live 环境保护）；服务间契约 `events-schema`（Avro 事件：行情、余额、订单、审计）、`risk-proto`（gRPC）、`ledger-api`（内部 HTTP 接口） |
 | `services/` | 微服务：`gateway`、`account`、`market-data`、`order`、`risk`、`ledger`，见"服务一览" |
 | `tools/` | `alpaca-mock`（Alpaca 模拟服务）、`alpaca-probe`（Alpaca 命令行） |
 | `web/` | Vue 前端（Vite、pnpm）；`src/modules/` 按页面分模块，`e2e/` 是 Playwright 测试 |

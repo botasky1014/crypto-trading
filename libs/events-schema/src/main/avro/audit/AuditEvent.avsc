@@ -1,0 +1,193 @@
+{
+  "type": "record",
+  "name": "AuditEvent",
+  "namespace": "com.cryptotrading.events.audit",
+  "doc": "One audited operation (design.md 5.9.2; topic audit.events, key = resourceType:resourceId), written to the producer's audit_outbox in the same transaction as the change. Secrets, tokens and ciphertexts never appear in before / after.",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": {
+        "type": "string",
+        "logicalType": "uuid"
+      },
+      "doc": "Unique id of this event (UUID); audit-service deduplicates on it."
+    },
+    {
+      "name": "eventType",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Name of the event type, always \"AuditEvent\".",
+      "default": "AuditEvent"
+    },
+    {
+      "name": "occurredAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-micros"
+      },
+      "doc": "When the audited operation happened and the producer created the event (UTC)."
+    },
+    {
+      "name": "producer",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Application that produced the event, e.g. order."
+    },
+    {
+      "name": "service",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Service that performed the operation (design.md 5.9.2); the same value as producer."
+    },
+    {
+      "name": "action",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Action code of design.md 5.9.1, e.g. ORDER_CREATE, FUNDS_ALLOCATE, CONFIG_UPDATE."
+    },
+    {
+      "name": "resourceType",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Type of the changed resource, e.g. ORDER, ACCOUNT, BALANCE, CONFIG; the key is resourceType:resourceId."
+    },
+    {
+      "name": "resourceId",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Id of the changed resource, e.g. the order id or the Nacos Data ID."
+    },
+    {
+      "name": "actorType",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Who performed the operation: USER, ADMIN or SYSTEM."
+    },
+    {
+      "name": "actorId",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Keycloak sub of the user or admin, or the system task name (e.g. system:ledger-reconcile)."
+    },
+    {
+      "name": "onBehalfOf",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "avro.java.string": "String"
+        }
+      ],
+      "doc": "Keycloak sub of the user the operation was done for (strategy orders, reset sell orders); null when the actor acted for itself.",
+      "default": null
+    },
+    {
+      "name": "clientIp",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "avro.java.string": "String"
+        }
+      ],
+      "doc": "Client IP passed on by the gateway (first X-Forwarded-For value); null for system tasks.",
+      "default": null
+    },
+    {
+      "name": "userAgent",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "avro.java.string": "String"
+        }
+      ],
+      "doc": "User-Agent of the client; null for system tasks.",
+      "default": null
+    },
+    {
+      "name": "traceId",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "avro.java.string": "String"
+        }
+      ],
+      "doc": "Trace id of the operation (W3C, 32 hex digits), links to Tempo; null when there was no trace.",
+      "default": null
+    },
+    {
+      "name": "result",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Outcome: SUCCESS, FAILURE or DENIED."
+    },
+    {
+      "name": "errorCode",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "avro.java.string": "String"
+        }
+      ],
+      "doc": "Error code of a FAILURE or DENIED operation (e.g. the Problem Details code); null on SUCCESS.",
+      "default": null
+    },
+    {
+      "name": "before",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "avro.java.string": "String"
+        }
+      ],
+      "doc": "Masked snapshot of the resource before the operation, as a JSON document; null when the resource did not exist or no snapshot applies.",
+      "default": null
+    },
+    {
+      "name": "after",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "avro.java.string": "String"
+        }
+      ],
+      "doc": "Masked snapshot of the resource after the operation, as a JSON document; null when the resource no longer exists or the operation did not succeed.",
+      "default": null
+    },
+    {
+      "name": "reason",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "avro.java.string": "String"
+        }
+      ],
+      "doc": "Remark of the operator; required for admin adjustments and fund grants, null otherwise.",
+      "default": null
+    }
+  ]
+}

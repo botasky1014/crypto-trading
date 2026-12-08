@@ -23,7 +23,13 @@
 **验证：** Schema 注册成功，兼容规则为 `BACKWARD`。
 
 **Checklist：**
-- [ ] 字段与 design.md 一致
+- [x] 字段与 design.md 一致
+
+**完成说明（2026-12-08）：**
+- Schema：`libs/events-schema/src/main/avro/audit/AuditEvent.avsc`（生成类 `com.cryptotrading.events.audit.AuditEvent`），公共字段 `eventId`、`eventType`（默认 `AuditEvent`）、`occurredAt`、`producer` 之后依次是 design.md 5.9.2 的字段。`service` 与公共字段 `producer` 取值相同，两者都保留（5.9.2 与 6.2 各自要求）。必填：`service`、`action`、`resourceType`、`resourceId`、`actorType`、`actorId`、`result`；可空（默认 `null`）：`onBehalfOf`、`clientIp`、`userAgent`、`traceId`、`errorCode`、`before`、`after`、`reason`。`actorType`、`result` 用字符串（与 `OrderEvent` 的 `side`、`status` 一致）。字段说明同步到 design.md 6.2。
+- Topic 常量 `Topics.AUDIT_EVENTS`；`scripts/schema-register.sh` 的 `TOPIC_SCHEMAS` 加了 `audit.events|audit/AuditEvent.avsc`。`audit.events` 已由 `scripts/kafka-topics.sh` 建好（6 个分区，保留 30 天）。
+- 测试：`audit/SchemaFilesTest`（`.avsc` 与生成类逐字一致）、`audit/AuditEventSchemaTest`（字段顺序与 design.md 一致、只有上述 8 个字段可空且都有默认值、缺必填字段时构建失败、二进制往返保留全部字段）。
+- 验证：`scripts/schema-register.sh --dry-run` 8 个 Topic 全部兼容；正式注册 `audit.events-value` version 1，`GET .../artifacts/audit.events-value/rules/COMPATIBILITY` 返回 `BACKWARD`；再执行一次版本不变；`kafka-topics.sh --check` 无问题，`audit.events` `PartitionCount: 6`。
 
 ---
 

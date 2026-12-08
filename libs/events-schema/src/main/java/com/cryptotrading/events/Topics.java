@@ -24,5 +24,11 @@ public final class Topics {
     /** {@code OrderEvent}, key = userId (design.md 6.2), published through the outbox (P5-T04). */
     public static final String ORDER_EVENTS = "order.events";
 
+    /**
+     * {@code AuditEvent}, key = {@code resourceType:resourceId} (design.md 5.9.4), published through each service's
+     * {@code audit_outbox} (P6-T02) and consumed by audit-service.
+     */
+    public static final String AUDIT_EVENTS = "audit.events";
+
     private Topics() {}
 }
