@@ -19,7 +19,7 @@ import { useAuthStore } from '@/shared/stores/auth'
  *   the first user subscribes and the last one unsubscribes.
  * - Messages go into a plain (non-reactive) buffer; once per animation frame the latest message
  *   of each channel is written to that channel's `shallowRef`, so a burst costs one render.
- *   List channels (`trades:`, `user:balances`) are the exception: their items are joined, so the ref gets every
+ *   List channels (`trades:`, `user:balances`, `user:orders`) are the exception: their items are joined, so the ref gets every
  *   item that arrived since the previous frame.
  * - The connection opens when a channel is needed and the user is signed in, and closes a while
  *   after the last channel is released or at sign-out. When it drops, it reconnects with a new
@@ -53,6 +53,25 @@ export interface BalanceData {
   asset: string
   available: string
   frozen: string
+  ts: number
+}
+
+/**
+ * One item of `user:orders`: an order change from `order.events` (P5-T09). `fill*` only for
+ * `OrderFilled`, `rejectReason` only for `OrderRejected`; `ts` is when order produced the event.
+ */
+export interface OrderData {
+  orderId: number
+  symbol: string
+  side: 'BUY' | 'SELL'
+  type: 'MARKET' | 'LIMIT'
+  eventType: 'OrderAccepted' | 'OrderRejected' | 'OrderFilled' | 'OrderCanceled' | 'OrderExpired'
+  status: string
+  filledQty: string
+  avgFillPrice: string | null
+  fillQty: string | null
+  fillPrice: string | null
+  rejectReason: string | null
   ts: number
 }
 
@@ -310,10 +329,11 @@ export class MarketStream {
 
 /**
  * Channels whose messages are new items rather than a latest value: a `trades:` message is a batch,
- * a `user:balances` message is one changed asset (P4-T09); the ref gets every item of the frame.
+ * a `user:balances` message is one changed asset (P4-T09), a `user:orders` message one order change
+ * (P5-T09); the ref gets every item of the frame.
  */
 export function isListChannel(channel: string): boolean {
-  return channel.startsWith('trades:') || channel === 'user:balances'
+  return channel.startsWith('trades:') || channel === 'user:balances' || channel === 'user:orders'
 }
 
 /** The user's private channels: every connection gets them without subscribing (design.md 7.3). */

@@ -76,8 +76,47 @@
       "empty": "No trades yet"
     },
     "orderPanel": {
-      "title": "Place order",
-      "description": "Market and limit orders will be available here soon."
+      "title": "Place order"
+    },
+    "orderForm": {
+      "side": "Side",
+      "type": "Order type",
+      "sizeMode": "Order by",
+      "modes": {
+        "QTY": "Quantity ({asset})",
+        "NOTIONAL": "Amount (USD)"
+      },
+      "tif": "Time in force",
+      "tifs": {
+        "GTC": "Good till canceled",
+        "IOC": "Immediate or cancel"
+      },
+      "limitPrice": "Price ({asset})",
+      "qty": "Quantity ({asset})",
+      "notional": "Amount ({asset})",
+      "available": "Available",
+      "estimatedQty": "Est. quantity",
+      "estimatedAmount": "Est. amount",
+      "estimatedFee": "Est. fee",
+      "submitBuy": "Buy {asset}",
+      "submitSell": "Sell {asset}",
+      "feeNote": "The fee is an estimate (0.25%) and is taken from the asset you receive.",
+      "failed": "The order could not be placed",
+      "rejected": "Order rejected: {reason}",
+      "errors": {
+        "qtyRequired": "Enter a quantity.",
+        "notionalRequired": "Enter an amount.",
+        "priceRequired": "Enter a price.",
+        "positive": "Enter a number greater than 0.",
+        "qtyIncrement": "The quantity must be a multiple of {increment}.",
+        "priceIncrement": "The price must be a multiple of {increment}.",
+        "notionalDigits": "At most {digits} decimal places.",
+        "minQty": "The minimum order size is {min} {asset}.",
+        "minNotional": "A buy must be worth at least {min} USD.",
+        "maxNotional": "An order can be worth at most {max} USD.",
+        "insufficient": "Not enough available {asset}.",
+        "noReferencePrice": "There is no market price yet; a market order cannot be placed."
+      }
     }
   },
   "pages": {
@@ -224,7 +263,8 @@
     "cancel": "Cancel",
     "previous": "Previous",
     "next": "Next",
-    "pageOf": "Page {page} of {pages}"
+    "pageOf": "Page {page} of {pages}",
+    "notifications": "Notifications"
   },
   "errors": {
     "title": "Something went wrong",
@@ -252,5 +292,104 @@
     "RECONCILE_RUNNING": "A reconciliation is already running. Try again in a moment.",
     "RECONCILE_DIFF_NOT_FOUND": "This difference was not found.",
     "RECONCILE_DIFF_NOT_OPEN": "This difference is no longer open."
+  },
+  "orders": {
+    "side": {
+      "BUY": "Buy",
+      "SELL": "Sell"
+    },
+    "type": {
+      "MARKET": "Market",
+      "LIMIT": "Limit"
+    },
+    "status": {
+      "NEW": "New",
+      "FUNDS_FROZEN": "Funds frozen",
+      "SUBMITTING": "Submitting",
+      "UNKNOWN": "Confirming",
+      "ACCEPTED": "Open",
+      "PARTIALLY_FILLED": "Partially filled",
+      "CANCEL_REQUESTED": "Canceling",
+      "REJECTED_LOCAL": "Rejected",
+      "REJECTED": "Rejected",
+      "FILLED": "Filled",
+      "CANCELED": "Canceled",
+      "EXPIRED": "Expired"
+    },
+    "marketPrice": "Market",
+    "cancel": "Cancel",
+    "details": "Details",
+    "columns": {
+      "time": "Time",
+      "symbol": "Pair",
+      "side": "Side",
+      "type": "Type",
+      "price": "Price",
+      "size": "Amount",
+      "filled": "Filled",
+      "avgPrice": "Avg. price",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "open": {
+      "title": "Open orders",
+      "empty": "No open orders",
+      "history": "Order history"
+    },
+    "history": {
+      "title": "All orders",
+      "status": "Status",
+      "groups": {
+        "all": "All",
+        "open": "Open",
+        "filled": "Filled",
+        "canceled": "Canceled",
+        "rejected": "Rejected"
+      },
+      "allSymbols": "All pairs",
+      "empty": "No orders",
+      "page": "Page {page} of {pages} · {total} orders"
+    },
+    "detail": {
+      "title": "Order {id}",
+      "description": "Order details and fills",
+      "rejectReason": "Reason",
+      "clientOrderId": "Client order ID",
+      "fills": "Fills",
+      "noFills": "No fills yet",
+      "recovered": "Recovered"
+    },
+    "toast": {
+      "submitted": "Order {id} submitted: {side} {symbol}",
+      "filled": "Order {id} filled: {side} {symbol}",
+      "partiallyFilled": "Order {id} partially filled: {side} {symbol}",
+      "fill": "{qty} {asset} at {price}",
+      "rejected": "Order {id} rejected: {side} {symbol}",
+      "canceled": "Order {id} canceled: {side} {symbol}",
+      "expired": "Order {id} expired: {side} {symbol}",
+      "cancelRequested": "Canceling order {id}…",
+      "cancelFailed": "The order could not be canceled"
+    },
+    "rejectReasons": {
+      "R01": "This pair cannot be traded right now.",
+      "R02": "The quantity, price or amount does not meet the pair's precision or minimum order size.",
+      "R03": "The order amount exceeds the per-order limit.",
+      "R04": "The limit price is too far from the latest price.",
+      "R05": "Too many orders in the last minute. Please wait a moment.",
+      "R06": "The daily loss limit has been reached.",
+      "R07": "This order would put too much of your assets in one coin.",
+      "R08": "The limit price would cross an open order on the opposite side on this platform.",
+      "RISK_REJECTED": "The risk check rejected the order.",
+      "TRADING_BLOCKED": "Your account cannot trade right now.",
+      "RISK_UNAVAILABLE": "The risk check is unavailable. Nothing was frozen; please try again.",
+      "NO_REFERENCE_PRICE": "There is no market price for this pair right now.",
+      "LEDGER_UNAVAILABLE": "Funds could not be frozen right now. Please try again.",
+      "INSUFFICIENT_BALANCE": "Not enough available balance.",
+      "ACCOUNT_NOT_FOUND": "Your account has not been opened yet.",
+      "INVALID_AMOUNT": "The amount is not valid.",
+      "ALPACA_REJECTED": "The exchange rejected the order.",
+      "alpacaStatus": "The exchange rejected the order (HTTP {status}).",
+      "unknown": "The order was rejected ({code})."
+    }
   }
 }

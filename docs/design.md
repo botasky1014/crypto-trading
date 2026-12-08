@@ -900,6 +900,7 @@ sequenceDiagram
 - **频道：** `ticker:<symbol>`、`book:<symbol>`、`trades:<symbol>`（P3-T10 用户决定新增）、`bars:<symbol>:<tf>`，symbol 用 Alpaca 格式（`BTC/USD`），只能是 Nacos `market-data.subscriptions` 中的交易对；`tf` 为 `1m` / `5m` / `15m` / `1h`。`1d` 不推送（日 K 线是数据库里的连续聚合），前端用历史接口加载，当天的日 K 线由前端按实时数据更新。每个连接最多 50 个频道。
 - **字段：** 金额、价格、数量都是去掉末尾零的十进制字符串；时间是毫秒时间戳。`ticker.chg24h` 是 24 小时涨跌**百分比**（4 位小数，与快照接口的 `changePercent24h` 相同），参考价未知时为 `null`；`ts` 是 Alpaca 成交时间。`book` 是前 20 档，最优价在前，`ts` 是 Alpaca 订单簿时间。`trades` 每 250ms 把这段时间内的全部成交作为一个列表发出（旧的在前，`side` 是主动方 `BUY` / `SELL`，Alpaca 没给时为 `null`），每批最多 50 笔（客户端读得慢时丢掉更早的）；各实例在内存里保留每个交易对最近 50 笔，订阅时先发这些（成交不落库，没有 REST 接口）。`bars.t` 是 K 线开始时间，当前周期的 K 线每次变化都会再推一次（同一 `t` 覆盖），不会推送比已推送的更早的 K 线。
 - **订阅：** 订阅后立即收到该频道的最新值（如果有）。不合法的频道返回 `{"op":"error","code":"INVALID_CHANNEL","channels":[...]}`，超出数量返回 `TOO_MANY_CHANNELS`，无法解析的消息返回 `INVALID_MESSAGE`；合法的频道照常生效，成功不单独回复。
+- **订单推送（P5-T09，用户决定 2026-12-08）：** market-data 的 `push/OrderPushListener` 与余额推送同样处理：所有实例共用消费组 `market-data-order-push` 读 `order.events`（从末尾开始，失败只记日志），按 userId 发布到 Redis `push:user:{userId}`。每个订单事件一条 `user:orders` 消息：`{"orderId":42,"symbol":"BTC/USD","side":"BUY","type":"LIMIT","eventType":"OrderFilled","status":"PARTIALLY_FILLED","filledQty":"0.001","avgFillPrice":"97000","fillQty":"0.001","fillPrice":"97000","rejectReason":null,"ts":...}`（`orderId` 是数字；`fill*` 只有 `OrderFilled` 有，`rejectReason` 只有 `OrderRejected` 有，其余为 `null`；`ts` 是 order 产生事件的时间）。本地拒绝（`REJECTED_LOCAL`）没有事件，前端从下单的响应中得知。前端把 `user:orders` 当列表型频道（每条一个变化）。
 - **关闭码：** 实例停机时以 1001（going away）关闭，客户端应立即重连（重新取票据）；待发送的私有消息积压超过上限时以 1013 关闭，客户端重连后用 REST 重新加载状态。
 
 ## 8. 安全设计
@@ -1349,6 +1350,8 @@ services/order/
 | `/admin/platform` | 资金池、已分配总额、对账差异、补发资金（admin） | — |
 
 - **实现（P4-T09）：** `/portfolio` v0 只有余额表（资产、可用、冻结；USD 在前，USD 显示 2 位小数，加密资产按 `<资产>/USD` 的 `qtyIncrement` 截断、最多 8 位），由 `user:balances` 推送直接更新查询缓存，不重新请求。管理员页面的路由带 `meta.requiresAdmin`：前端从访问令牌的 `realm_access.roles` 判断 `admin`（只决定界面显示，权限仍由服务端检查），非 admin 在原地址看到"页面不存在"，导航中的"管理"入口也只对 admin 显示。`/admin/platform`：开户金额、可开户人数、对账状态（最近一次运行的时间与结果、未处理差异数、"立即对账"）、各资产资金表、对账差异列表（默认只看 `OPEN`，可切换全部，每页 10 条）、"确认差异"对话框和"补发资金"表单（用户 ID 即用户设置页显示的 ID；金额为正、最多 2 位小数；原因必填，前端先校验，空原因不发请求）。资金不足的用户收到 USD 余额推送后，前端重新获取 `/api/me`（account 异步更新状态，每 2 秒重试，最多 5 次），提示随之消失。
+
+- **实现（P5-T09）：** 交易页的下单面板：买 / 卖、限价 / 市价、GTC / IOC，市价买可按数量或按金额（USD）；限价默认填最新价。前端按交易对规则先校验（与 risk R02 / R03 一致：数量、限价是 `qtyIncrement` / `priceIncrement` 的整数倍，数量不低于 `minOrderSize`，买单金额不低于 `minOrderNotional`（没有时 10 USD），单笔不超过 200,000 USD；按数量下单时估算数量 = 金额 ÷ 参考价；可用余额要够 5.4.3 的冻结金额），离开输入框时按精度向下截断；R04 的偏离阈值是服务端配置，交给 risk。参考价：买取卖一、卖取买一，没有时取最新价。显示可用余额、预估金额和预估手续费。**预估手续费用前端常量 0.25%（用户决定，2026-12-08）**，从收到的资产中扣（与 5.4.5 一致），只用于显示；冻结金额估算也用服务端默认参数（最高费率 0.25%、滑点缓冲 1%）。`Idempotency-Key` 每笔订单一个：请求进行中按钮禁用，收到响应后才换新 Key，没收到响应（网络错误）时再点用同一个 Key，修改订单内容也会换 Key。交易页下方是当前委托（所有交易对的未完结订单，最多 50 条，`ACCEPTED` / `PARTIALLY_FILLED` 可撤单）。`/orders` 订单历史：状态分组（全部 / 未完成 / 已成交 / 已撤单（含过期）/ 已拒绝）、交易对筛选、每页 20 条，详情抽屉显示成交明细（补记的成交标"补记"）。两个页面都监听 `user:orders`：收到变化就重新查询订单，成交、拒单、撤单、过期弹出提示。拒单原因按码取文案（`orders.rejectReasons.<码>`，`ALPACA_<状态码>` 显示 HTTP 状态码，不认识的码原样显示）。
 
 前端同样按模块分目录：
 

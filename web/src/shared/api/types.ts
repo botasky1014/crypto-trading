@@ -790,3 +790,259 @@ export namespace marketData {
     }
   }
 }
+
+/** OpenAPI document of `order` (/api-docs/order). */
+export namespace order {
+  export interface paths {
+    '/api/orders': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      /**
+       * List my orders
+       * @description Newest first. status may be repeated (e.g. the open ones); symbol like BTC/USD.
+       */
+      get: operations['list']
+      put?: never
+      /**
+       * Place an order
+       * @description Always 202 with the order: FUNDS_FROZEN when it is queued for Alpaca, REJECTED_LOCAL with rejectReason when risk, R08 or the freeze refused it. A repeated Idempotency-Key returns the first request's order as it is now.
+       */
+      post: operations['place']
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/orders/{id}': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      /**
+       * One of my orders with its fills
+       * @description 404 ORDER_NOT_FOUND for someone else's.
+       */
+      get: operations['get']
+      put?: never
+      post?: never
+      /**
+       * Cancel an order
+       * @description 202 with the order in CANCEL_REQUESTED; the final status (CANCELED, or FILLED when the fills came first) follows from Alpaca's reports. Repeating it changes nothing. 404 ORDER_NOT_FOUND for an order of someone else, 409 ORDER_NOT_CANCELABLE before Alpaca accepted the order or once it is final, 429 TOO_MANY_REQUESTS without an order token.
+       */
+      delete: operations['cancel']
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+  }
+  export type webhooks = Record<string, never>
+  export interface components {
+    schemas: {
+      PlaceOrderRequest: {
+        symbol: string
+        /** @enum {string} */
+        side: 'BUY' | 'SELL'
+        /** @enum {string} */
+        type: 'MARKET' | 'LIMIT'
+        /** @enum {string} */
+        tif: 'GTC' | 'IOC'
+        /** Format: decimal */
+        qty: string | null
+        /** Format: decimal */
+        notional: string | null
+        /** Format: decimal */
+        limitPrice: string | null
+      }
+      OrderResponse: {
+        /** Format: int64 */
+        orderId: number
+        clientOrderId: string
+        symbol: string
+        /** @enum {string} */
+        side: 'BUY' | 'SELL'
+        /** @enum {string} */
+        type: 'MARKET' | 'LIMIT'
+        /** @enum {string} */
+        tif: 'GTC' | 'IOC'
+        /** @enum {string} */
+        source: 'MANUAL' | 'STRATEGY' | 'RESET'
+        /** Format: decimal */
+        qty: string | null
+        /** Format: decimal */
+        notional: string | null
+        /** Format: decimal */
+        limitPrice: string | null
+        /** @enum {string} */
+        status:
+          | 'NEW'
+          | 'FUNDS_FROZEN'
+          | 'SUBMITTING'
+          | 'UNKNOWN'
+          | 'ACCEPTED'
+          | 'PARTIALLY_FILLED'
+          | 'CANCEL_REQUESTED'
+          | 'REJECTED_LOCAL'
+          | 'REJECTED'
+          | 'FILLED'
+          | 'CANCELED'
+          | 'EXPIRED'
+        /** Format: decimal */
+        filledQty: string
+        /** Format: decimal */
+        avgFillPrice: string | null
+        rejectReason: string | null
+        /** Format: date-time */
+        createdAt: string
+      }
+      PageResponseOrderResponse: {
+        items: components['schemas']['OrderResponse'][]
+        /** Format: int64 */
+        page: number
+        /** Format: int64 */
+        size: number
+        /** Format: int64 */
+        total: number
+      }
+      OrderDetailResponse: {
+        order: components['schemas']['OrderResponse']
+        fills: components['schemas']['OrderFillResponse'][]
+      }
+      OrderFillResponse: {
+        /** Format: decimal */
+        qty: string
+        /** Format: decimal */
+        price: string
+        /** Format: date-time */
+        filledAt: string
+        recovered: boolean
+      }
+    }
+    responses: never
+    parameters: never
+    requestBodies: never
+    headers: never
+    pathItems: never
+  }
+  export type $defs = Record<string, never>
+  export interface operations {
+    list: {
+      parameters: {
+        query?: {
+          status?:
+            | (
+                | 'NEW'
+                | 'FUNDS_FROZEN'
+                | 'SUBMITTING'
+                | 'UNKNOWN'
+                | 'ACCEPTED'
+                | 'PARTIALLY_FILLED'
+                | 'CANCEL_REQUESTED'
+                | 'REJECTED_LOCAL'
+                | 'REJECTED'
+                | 'FILLED'
+                | 'CANCELED'
+                | 'EXPIRED'
+              )[]
+            | null
+          symbol?: string | null
+          page?: number
+          size?: number
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['PageResponseOrderResponse']
+          }
+        }
+      }
+    }
+    place: {
+      parameters: {
+        query?: never
+        header: {
+          /** @description UUID chosen by the client, the same for retries of one order */
+          'Idempotency-Key': string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': components['schemas']['PlaceOrderRequest']
+        }
+      }
+      responses: {
+        /** @description Accepted */
+        202: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['OrderResponse']
+          }
+        }
+      }
+    }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['OrderDetailResponse']
+          }
+        }
+      }
+    }
+    cancel: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Accepted */
+        202: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['OrderResponse']
+          }
+        }
+      }
+    }
+  }
+}

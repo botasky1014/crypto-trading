@@ -5,6 +5,7 @@ import com.cryptotrading.events.marketdata.Bar;
 import com.cryptotrading.events.marketdata.MarketTrade;
 import com.cryptotrading.events.marketdata.OrderBookSnapshot;
 import com.cryptotrading.events.marketdata.PriceLevel;
+import com.cryptotrading.events.order.OrderEvent;
 import com.cryptotrading.marketdata.model.enums.BarTimeframe;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -147,6 +148,30 @@ public class PushFrames {
         return message(Channels.USER_BALANCES, data);
     }
 
+    /**
+     * {@code {"ch":"user:orders","data":{"orderId":42,"symbol":"BTC/USD","side":"BUY","type":"LIMIT",
+     * "eventType":"OrderFilled","status":"FILLED","filledQty":"0.001","avgFillPrice":"97000","fillQty":"0.001",
+     * "fillPrice":"97000","rejectReason":null,"ts":...}}}: an order change from order.events (design.md 7.3, fields
+     * decided 2026-12-08, P5-T09). {@code fill*} only for OrderFilled, {@code rejectReason} only for OrderRejected;
+     * {@code ts} is when order produced the event.
+     */
+    String order(OrderEvent event) {
+        ObjectNode data = json.createObjectNode();
+        data.put("orderId", event.getOrderId());
+        data.put("symbol", event.getSymbol());
+        data.put("side", event.getSide());
+        data.put("type", event.getType());
+        data.put("eventType", event.getEventType());
+        data.put("status", event.getStatus());
+        data.put("filledQty", plain(event.getFilledQty()));
+        data.put("avgFillPrice", plainOrNull(event.getAvgFillPrice()));
+        data.put("fillQty", plainOrNull(event.getFillQty()));
+        data.put("fillPrice", plainOrNull(event.getFillPrice()));
+        data.put("rejectReason", event.getRejectReason());
+        data.put("ts", event.getOccurredAt().toEpochMilli());
+        return message(Channels.USER_ORDERS, data);
+    }
+
     private String message(String channel, ObjectNode data) {
         ObjectNode node = json.createObjectNode();
         node.put("ch", channel);
@@ -160,6 +185,10 @@ public class PushFrames {
             array.addArray().add(plain(level.getPrice())).add(plain(level.getSize()));
         }
         return array;
+    }
+
+    private static @Nullable String plainOrNull(@Nullable BigDecimal value) {
+        return value == null ? null : plain(value);
     }
 
     private static String plain(BigDecimal value) {

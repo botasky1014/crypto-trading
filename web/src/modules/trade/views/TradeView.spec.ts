@@ -112,6 +112,12 @@ function fakeMarketData() {
   server.use(
     http.get(`${API}/api/assets`, () => HttpResponse.json(['BTC/USD', 'ETH/USD'].map(asset))),
     http.get(`${API}/api/market/:symbol/snapshot`, () => HttpResponse.json(SNAPSHOT)),
+    http.get(`${API}/api/balances`, () =>
+      HttpResponse.json([{ asset: 'USD', available: '1000', frozen: '0' }]),
+    ),
+    http.get(`${API}/api/orders`, () =>
+      HttpResponse.json({ items: [], page: 1, size: 50, total: 0 }),
+    ),
     http.get(`${API}/api/market/:symbol/bars`, ({ request }) => {
       barRequests.push(new URL(request.url).searchParams.get('tf') ?? '')
       return HttpResponse.json(history(3))
@@ -166,7 +172,13 @@ describe('TradeView', () => {
     expect(wrapper.findAll('tr[data-side="ask"]')).toHaveLength(2)
     expect(wrapper.findAll('tr[data-side="bid"]')).toHaveLength(2)
     expect(wrapper.get('[data-testid="spread"]').text()).toBe('20.00')
-    expect(wrapper.get('[data-testid="order-panel"]').text()).toContain(enUS.comingSoon.badge)
+    expect(wrapper.get('[data-testid="order-panel"]').text()).toContain(
+      enUS.trade.orderForm.submitBuy.replace('{asset}', 'BTC'),
+    )
+    await vi.waitFor(async () => {
+      await flushPromises()
+      expect(wrapper.find('[data-testid="open-orders-empty"]').exists()).toBe(true)
+    })
   })
 
   it('subscribes the live channels of the pair', async () => {
@@ -221,6 +233,11 @@ describe('TradeView', () => {
     const market = fakeMarketData()
     const { wrapper, router } = await renderPage()
     await vi.waitFor(() => expect(market.subscribed).toContain('bars:BTC/USD:1m'))
+    // The page loads more than the chart (balances, open orders): wait until the 1m history went out.
+    await vi.waitFor(async () => {
+      await flushPromises()
+      expect(market.barRequests).toEqual(['1m'])
+    })
 
     await wrapper.get('[data-timeframe="5m"]').trigger('click')
     await vi.waitFor(async () => {
@@ -334,5 +351,7 @@ describe('TradeView', () => {
     expect(wrapper.text()).toContain(zhCN.trade.book.title)
     expect(wrapper.text()).toContain(zhCN.trade.trades.title)
     expect(wrapper.text()).toContain(zhCN.trade.timeframe['1d'])
+    expect(wrapper.text()).toContain(zhCN.trade.orderPanel.title)
+    expect(wrapper.text()).toContain(zhCN.orders.open.title)
   })
 })

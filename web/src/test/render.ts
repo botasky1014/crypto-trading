@@ -14,6 +14,8 @@ export interface RenderOptions {
   path?: string
   /** Sign in before navigating (pages with `requiresAuth`). */
   signedIn?: boolean
+  /** Props of the mounted component. */
+  props?: Record<string, unknown>
 }
 
 /** Mounts a component with the app's plugins (Pinia, vue-i18n, TanStack Query, router). */
@@ -29,6 +31,7 @@ export async function render(component: Component, options: RenderOptions = {}) 
   await router.isReady()
 
   const wrapper = mount(component, {
+    props: options.props,
     global: { plugins: [pinia, i18n, router, [VueQueryPlugin, { queryClient }]] },
     attachTo: document.body,
   })

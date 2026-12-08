@@ -76,8 +76,47 @@
       "empty": "暂无成交"
     },
     "orderPanel": {
-      "title": "下单",
-      "description": "市价单和限价单即将推出。"
+      "title": "下单"
+    },
+    "orderForm": {
+      "side": "方向",
+      "type": "订单类型",
+      "sizeMode": "下单方式",
+      "modes": {
+        "QTY": "按数量（{asset}）",
+        "NOTIONAL": "按金额（USD）"
+      },
+      "tif": "有效期",
+      "tifs": {
+        "GTC": "撤单前有效",
+        "IOC": "立即成交否则取消"
+      },
+      "limitPrice": "价格（{asset}）",
+      "qty": "数量（{asset}）",
+      "notional": "金额（{asset}）",
+      "available": "可用",
+      "estimatedQty": "预估数量",
+      "estimatedAmount": "预估金额",
+      "estimatedFee": "预估手续费",
+      "submitBuy": "买入 {asset}",
+      "submitSell": "卖出 {asset}",
+      "feeNote": "手续费为估算值（0.25%），从收到的资产中扣除。",
+      "failed": "下单失败",
+      "rejected": "订单被拒绝：{reason}",
+      "errors": {
+        "qtyRequired": "请输入数量。",
+        "notionalRequired": "请输入金额。",
+        "priceRequired": "请输入价格。",
+        "positive": "请输入大于 0 的数字。",
+        "qtyIncrement": "数量必须是 {increment} 的整数倍。",
+        "priceIncrement": "价格必须是 {increment} 的整数倍。",
+        "notionalDigits": "最多 {digits} 位小数。",
+        "minQty": "最小下单量为 {min} {asset}。",
+        "minNotional": "买单金额至少 {min} USD。",
+        "maxNotional": "单笔订单金额最多 {max} USD。",
+        "insufficient": "可用 {asset} 不足。",
+        "noReferencePrice": "当前没有市场价格，无法下市价单。"
+      }
     }
   },
   "pages": {
@@ -224,7 +263,8 @@
     "cancel": "取消",
     "previous": "上一页",
     "next": "下一页",
-    "pageOf": "第 {page} / {pages} 页"
+    "pageOf": "第 {page} / {pages} 页",
+    "notifications": "通知"
   },
   "errors": {
     "title": "出错了",
@@ -252,5 +292,104 @@
     "RECONCILE_RUNNING": "对账正在进行，请稍后再试。",
     "RECONCILE_DIFF_NOT_FOUND": "找不到这条差异。",
     "RECONCILE_DIFF_NOT_OPEN": "这条差异已经处理过了。"
+  },
+  "orders": {
+    "side": {
+      "BUY": "买入",
+      "SELL": "卖出"
+    },
+    "type": {
+      "MARKET": "市价",
+      "LIMIT": "限价"
+    },
+    "status": {
+      "NEW": "新建",
+      "FUNDS_FROZEN": "已冻结资金",
+      "SUBMITTING": "提交中",
+      "UNKNOWN": "确认中",
+      "ACCEPTED": "挂单中",
+      "PARTIALLY_FILLED": "部分成交",
+      "CANCEL_REQUESTED": "撤单中",
+      "REJECTED_LOCAL": "已拒绝",
+      "REJECTED": "已拒绝",
+      "FILLED": "全部成交",
+      "CANCELED": "已撤单",
+      "EXPIRED": "已过期"
+    },
+    "marketPrice": "市价",
+    "cancel": "撤单",
+    "details": "详情",
+    "columns": {
+      "time": "时间",
+      "symbol": "交易对",
+      "side": "方向",
+      "type": "类型",
+      "price": "价格",
+      "size": "数量",
+      "filled": "已成交",
+      "avgPrice": "成交均价",
+      "status": "状态",
+      "actions": "操作"
+    },
+    "open": {
+      "title": "当前委托",
+      "empty": "暂无委托",
+      "history": "订单历史"
+    },
+    "history": {
+      "title": "全部订单",
+      "status": "状态",
+      "groups": {
+        "all": "全部",
+        "open": "未完成",
+        "filled": "已成交",
+        "canceled": "已撤单",
+        "rejected": "已拒绝"
+      },
+      "allSymbols": "全部交易对",
+      "empty": "暂无订单",
+      "page": "第 {page} / {pages} 页，共 {total} 笔"
+    },
+    "detail": {
+      "title": "订单 {id}",
+      "description": "订单详情与成交明细",
+      "rejectReason": "原因",
+      "clientOrderId": "客户订单号",
+      "fills": "成交明细",
+      "noFills": "暂无成交",
+      "recovered": "补记"
+    },
+    "toast": {
+      "submitted": "订单 {id} 已提交：{side} {symbol}",
+      "filled": "订单 {id} 全部成交：{side} {symbol}",
+      "partiallyFilled": "订单 {id} 部分成交：{side} {symbol}",
+      "fill": "{qty} {asset}，价格 {price}",
+      "rejected": "订单 {id} 被拒绝：{side} {symbol}",
+      "canceled": "订单 {id} 已撤单：{side} {symbol}",
+      "expired": "订单 {id} 已过期：{side} {symbol}",
+      "cancelRequested": "正在撤销订单 {id}…",
+      "cancelFailed": "撤单失败"
+    },
+    "rejectReasons": {
+      "R01": "该交易对当前不可交易。",
+      "R02": "数量、价格或金额不符合交易对的精度或最小下单量。",
+      "R03": "订单金额超过单笔上限。",
+      "R04": "限价偏离最新价过多。",
+      "R05": "一分钟内下单次数过多，请稍后再试。",
+      "R06": "已达到当日亏损上限。",
+      "R07": "这笔订单会使单一币种占总资产的比例过高。",
+      "R08": "限价会与本平台同一交易对的反向挂单价格交叉。",
+      "RISK_REJECTED": "风控拒绝了这笔订单。",
+      "TRADING_BLOCKED": "你的账户当前不能交易。",
+      "RISK_UNAVAILABLE": "风控暂时不可用，资金未冻结，请重试。",
+      "NO_REFERENCE_PRICE": "该交易对当前没有市场价格。",
+      "LEDGER_UNAVAILABLE": "暂时无法冻结资金，请重试。",
+      "INSUFFICIENT_BALANCE": "可用余额不足。",
+      "ACCOUNT_NOT_FOUND": "你的账户尚未开通。",
+      "INVALID_AMOUNT": "金额无效。",
+      "ALPACA_REJECTED": "交易所拒绝了这笔订单。",
+      "alpacaStatus": "交易所拒绝了这笔订单（HTTP {status}）。",
+      "unknown": "订单被拒绝（{code}）。"
+    }
   }
 }

@@ -19,6 +19,16 @@ const REQUIRED = [
     start: './gradlew :services:account:bootRun',
   },
   {
+    name: 'order (through the gateway)',
+    url: 'http://localhost:8080/api-docs/order',
+    start: './gradlew :services:order:bootRun (with risk and ledger)',
+  },
+  {
+    name: 'ledger (through the gateway)',
+    url: 'http://localhost:8080/api-docs/ledger',
+    start: './gradlew :services:ledger:bootRun',
+  },
+  {
     name: 'market-data (through the gateway)',
     url: 'http://localhost:8080/api-docs/market-data',
     start: 'scripts/dev.sh up core mq mock && ./gradlew :services:market-data:bootRun',

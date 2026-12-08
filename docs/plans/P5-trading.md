@@ -295,9 +295,26 @@ grpcurl -plaintext -d '{"user_id":"1","symbol":"BTC/USD","side":"BUY","type":"LI
 **验证：** 浏览器中完成下单、成交、撤单全流程；中英文与涨跌颜色正确。
 
 **Checklist：**
-- [ ] 前端校验与后端规则一致
-- [ ] 重复点击提交不会产生两笔订单
-- [ ] E2E 通过
+- [x] 前端校验与后端规则一致
+- [x] 重复点击提交不会产生两笔订单
+- [x] E2E 通过
+
+**完成说明（2026-12-08）：**
+- 用户决定（2026-12-08）：
+  - `user:orders` 由 market-data 转发 `order.events`（`push/OrderPushListener`，消费组 `market-data-order-push`，写法同余额推送），消息字段见 design.md 7.3。
+  - 预估手续费用前端常量 0.25%（Alpaca 吃单费率），只用于显示。
+  - design.md 7.3、12.1 已同步。
+- 后端：market-data `OrderPushListener` + `PushFrames.order`（`Channels.USER_ORDERS`）。没有新配置；order 的 OpenAPI 已在 P5-T08 完成，`pnpm -C web gen:api` 重新生成了 `types.ts`（新增 `order` 命名空间）。
+- 前端：
+  - `modules/trade/components/OrderPanel.vue` + `utils/orderForm.ts`（校验、估算、按精度截断，规则与 risk R02 / R03 和 5.4.3 冻结金额一致）。
+  - `modules/orders`：`api/orders.ts`（列表、详情、下单、撤单的 TanStack Query hooks，所有订单查询共用前缀 `['orders']`）、`api/orderUpdates.ts`（`useOrderUpdates`：`user:orders` → 重新查询 + 提示）、`utils/rejectReason.ts`、`components/`（`OrderTable`、`OrderStatusBadge`、`OpenOrders`、`OrderDetailDrawer`）、`views/OrdersView.vue`。
+  - 公共：`request()` 增加 `headers` 选项；`user:orders` 加入列表型频道；`shared/stores/toasts.ts` + `shared/components/ToastViewport.vue`（挂在 `App.vue`）。
+  - 语言包新增 `trade.orderForm.*`、`orders.*`（状态、方向、类型、列名、提示、拒单原因 R01–R08 与 order / ledger / Alpaca 的原因码）、`common.notifications`。
+- 测试：
+  - market-data `OrderPushListenerTest`（3 个）。
+  - 前端：`orderForm.spec.ts`（10 个，含精度、最小量、最小金额、10 USD 兜底、上限、冻结金额与余额、无参考价、截断）、`OrderPanel.spec.ts`（6 个：限价买默认价与预估、**请求进行中多次提交只发一笔**、网络错误后重试用同一个 Key 而下一笔换 Key、发送前校验与截断、按金额市价买、`REJECTED_LOCAL` 中文原因）、`OpenOrders.spec.ts`（3 个）、`OrdersView.spec.ts`（4 个：分页、筛选回到第 1 页、详情抽屉、`user:orders` 推送重新查询并弹出中文提示）；`TradeView.spec.ts` 改为检查下单面板和当前委托（切换周期的用例等第一次 K 线请求发出后再切换，页面请求变多后原来的时序不稳）。前端共 25 个文件、137 个测试通过。
+  - E2E：`web/e2e/trading.spec.ts`（注册新用户 → 市价买 0.001 BTC → 收到成交提示、可用 USD 减少、资产页 BTC 到账且冻结为 0 → 限价买低于市价 5% → 挂单后撤单 → 订单历史两笔、详情有成交），注册辅助函数移到 `e2e/support.ts`，`global-setup.ts` 增加 order、ledger 检查。`pnpm -C web e2e` 2 个用例通过。
+- 浏览器验证（alpaca-mock，6 个服务，新注册用户）：中文界面下限价买 0.001 @ 42,838.81（市价约 45,093）→ 提示"订单 19 已提交"、当前委托出现、可用 USD 1,000 → 957.05；撤单后当前委托为空、可用回到 1,000；市价买 0.001 → 提示"订单 20 全部成交：买入 BTC/USD，0.00100000 BTC，价格 45,253.79"。切换到英文和绿涨红跌后：订单历史两笔（Filled / Canceled），买入为绿色，详情抽屉显示成交；交易页卖出按钮为红色，可用 0.0009975 BTC（扣了 0.25% 手续费）。控制台无错误。默认红涨绿跌时买入按钮为红色。
 
 ---
 

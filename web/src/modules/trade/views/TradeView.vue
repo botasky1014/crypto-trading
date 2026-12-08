@@ -3,8 +3,9 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { useAssetsQuery, useSnapshotQuery } from '@/modules/market/api/market'
+import { useOrderUpdates } from '@/modules/orders/api/orderUpdates'
+import OpenOrders from '@/modules/orders/components/OpenOrders.vue'
 import ErrorAlert from '@/shared/components/ErrorAlert.vue'
-import { Badge } from '@/shared/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card'
 import {
   type BookData,
@@ -16,6 +17,7 @@ import { priceDigits, sizeDigits } from '@/shared/utils/decimal'
 import CandleChart from '../components/CandleChart.vue'
 import DepthChart from '../components/DepthChart.vue'
 import OrderBook from '../components/OrderBook.vue'
+import OrderPanel from '../components/OrderPanel.vue'
 import RecentTrades from '../components/RecentTrades.vue'
 import TimeframeTabs from '../components/TimeframeTabs.vue'
 import TradeHeader from '../components/TradeHeader.vue'
@@ -23,8 +25,8 @@ import { fromPathSymbol, isTimeframe, type Timeframe } from '../types'
 import { depth } from '../utils/depth'
 
 /**
- * Trade page, market part (design.md 12.1, P3-T10): candles, order book with depth chart and the
- * latest trades, all live. The order panel comes in P5. `/trade/BTC-USD?tf=5m`.
+ * Trade page (design.md 12.1): candles, order book with depth chart and the latest trades, all
+ * live (P3-T10); the order panel and the open orders with cancel (P5-T09). `/trade/BTC-USD?tf=5m`.
  */
 const route = useRoute()
 const router = useRouter()
@@ -54,6 +56,16 @@ const digits = computed(() => {
   return reference && asset.value ? priceDigits(reference, asset.value.priceIncrement) : 2
 })
 const quantityDigits = computed(() => (asset.value ? sizeDigits(asset.value.qtyIncrement) : 8))
+
+useOrderUpdates()
+
+/** Best ask / bid for the order panel's estimates: pushed book, else the snapshot's. */
+const bestAsk = computed(
+  () => book.value?.asks[0]?.[0] ?? snapshot.data.value?.asks[0]?.price ?? null,
+)
+const bestBid = computed(
+  () => book.value?.bids[0]?.[0] ?? snapshot.data.value?.bids[0]?.price ?? null,
+)
 
 /** Pushed book, else the snapshot's until the first push. */
 const levels = computed(() => {
@@ -126,13 +138,31 @@ const levels = computed(() => {
           </div>
         </Card>
 
-        <Card class="gap-3 lg:col-span-12" data-testid="order-panel">
-          <CardHeader class="flex flex-row items-center justify-between">
+        <Card class="gap-3 lg:col-span-4" data-testid="order-panel">
+          <CardHeader>
             <CardTitle>{{ $t('trade.orderPanel.title') }}</CardTitle>
-            <Badge variant="secondary">{{ $t('comingSoon.badge') }}</Badge>
           </CardHeader>
-          <CardContent class="text-sm text-muted-foreground">
-            {{ $t('trade.orderPanel.description') }}
+          <CardContent>
+            <OrderPanel
+              :symbol="symbol"
+              :asset="asset"
+              :best-ask="bestAsk"
+              :best-bid="bestBid"
+              :last-price="price"
+              :price-digits="digits"
+            />
+          </CardContent>
+        </Card>
+
+        <Card class="gap-3 overflow-hidden lg:col-span-8" data-testid="open-orders-card">
+          <CardHeader class="flex flex-row items-center justify-between">
+            <CardTitle>{{ $t('orders.open.title') }}</CardTitle>
+            <RouterLink :to="{ name: 'orders' }" class="text-sm text-primary hover:underline">{{
+              $t('orders.open.history')
+            }}</RouterLink>
+          </CardHeader>
+          <CardContent class="overflow-x-auto">
+            <OpenOrders />
           </CardContent>
         </Card>
       </div>

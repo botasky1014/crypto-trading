@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、关键场景、进度（当前：P5 交易主链路，已完成到 P5-T08） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、关键场景、进度（当前：P5 交易主链路，已完成到 P5-T09） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/verification/](docs/verification/) | 验证记录（版本兼容性、内存实测等） |
@@ -58,7 +58,9 @@
 
    点"登录"跳到 Keycloak，可以自助注册，也可以用开发账号 `alice`。前端检查：`pnpm -C web test`、`pnpm -C web lint`、`pnpm -C web build`（`./gradlew build` 也会全部执行）。后端接口变化后，在服务运行时用 `pnpm -C web gen:api` 重新生成 `web/src/shared/api/types.ts`。
 
-   E2E 冒烟测试（gateway、account 在运行时）：首次先 `pnpm -C web exec playwright install chromium`，之后 `pnpm -C web e2e`。失败时截图、录像在 `web/test-results/`，报告用 `pnpm -C web e2e:report` 打开。
+   交易页（`/trade/BTC-USD`）可以下市价 / 限价单、在当前委托里撤单，`/orders` 查看订单历史和成交明细；需要 order、risk、ledger、market-data 也在运行。
+
+   E2E 测试（`smoke.spec.ts` 需要 gateway、account、market-data；`trading.spec.ts` 还需要 order、risk、ledger，连 alpaca-mock）：首次先 `pnpm -C web exec playwright install chromium`，之后 `pnpm -C web e2e`。失败时截图、录像在 `web/test-results/`，报告用 `pnpm -C web e2e:report` 打开。
 
 7. 查看指标：
 

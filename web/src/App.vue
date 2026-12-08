@@ -7,6 +7,7 @@ import { useRoute } from 'vue-router'
 import { useMeQuery } from '@/shared/api/me'
 import AppHeader from '@/shared/components/AppHeader.vue'
 import FundingNotice from '@/shared/components/FundingNotice.vue'
+import ToastViewport from '@/shared/components/ToastViewport.vue'
 import { useApplyPreferences } from '@/shared/composables/useApplyPreferences'
 import { useFundingRefresh } from '@/shared/composables/useFundingRefresh'
 import { useAuthStore } from '@/shared/stores/auth'
@@ -45,5 +46,6 @@ useTitle(
       <FundingNotice v-if="auth.isAuthenticated" :status="me.data.value?.fundingStatus" />
       <RouterView />
     </main>
+    <ToastViewport />
   </div>
 </template>
