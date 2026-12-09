@@ -10,3 +10,9 @@ datasources:
     editable: false
     jsonData:
       timeInterval: 15s
+      # Exemplars carry the trace ID in the label trace_id (Micrometer); a click opens the trace in Tempo
+      # (P8-T01, design.md 9.1). Prometheus stores them with --enable-feature=exemplar-storage.
+      exemplarTraceIdDestinations:
+        - name: trace_id
+          datasourceUid: tempo
+          urlDisplayLabel: View trace

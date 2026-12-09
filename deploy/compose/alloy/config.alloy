@@ -1,0 +1,68 @@
+// Grafana Alloy for the local Compose environment (profile `obs`).
+//
+// Services run on the host (IDE / bootRun), so their standard output cannot be collected. In the
+// `dev` profile they also write ECS JSON logs to ./logs/<service>.json (P8-T03, design.md 9.2);
+// the repository's logs/ directory is mounted at /var/log/crypto-trading. Keycloak container logs
+// are added in P8-T03; in k3d (P9) Alloy reads Pod standard output instead.
+
+logging {
+  level  = "warn"
+  format = "logfmt"
+}
+
+local.file_match "service_logs" {
+  path_targets = [{"__path__" = "/var/log/crypto-trading/*.json"}]
+  sync_period  = "10s"
+}
+
+// service_name = file name without .json, the same value as the span attribute service.name
+// (spring.application.name), so Tempo can jump to the logs of a span.
+discovery.relabel "service_logs" {
+  targets = local.file_match.service_logs.targets
+
+  rule {
+    source_labels = ["__path__"]
+    regex         = ".*/([^/]+)\\.json"
+    target_label  = "service_name"
+  }
+}
+
+loki.source.file "service_logs" {
+  targets    = discovery.relabel.service_logs.output
+  forward_to = [loki.process.service_logs.receiver]
+}
+
+loki.process "service_logs" {
+  // Event time from the ECS field @timestamp.
+  stage.json {
+    expressions = {timestamp = "\"@timestamp\""}
+  }
+
+  stage.timestamp {
+    source = "timestamp"
+    format = "RFC3339Nano"
+  }
+
+  // The trace ID becomes structured metadata (Grafana's Loki data source links it to Tempo).
+  // Matched on the raw line so both a flat key (trace.id / traceId / trace_id) and the nested
+  // ECS form {"trace":{"id":...}} work.
+  stage.regex {
+    expression = "\"trace(?:\\.id|Id|_id)\"\\s*:\\s*\"(?P<trace_id>[0-9a-f]{32})\""
+  }
+
+  stage.regex {
+    expression = "\"trace\"\\s*:\\s*\\{\\s*\"id\"\\s*:\\s*\"(?P<trace_id>[0-9a-f]{32})\""
+  }
+
+  stage.structured_metadata {
+    values = {trace_id = ""}
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

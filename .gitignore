@@ -71,3 +71,6 @@ recordings/
 
 # ---- Operations output (scripts/audit-archive.sh dumps) ----
 backups/
+
+# Service JSON logs of the `dev` profile, collected by Alloy (P8-T01 / P8-T03)
+logs/

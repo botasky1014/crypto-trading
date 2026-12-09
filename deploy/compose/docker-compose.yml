@@ -4,7 +4,7 @@
 # Profiles (design.md 10.2):
 #   core  PostgreSQL + TimescaleDB, Redis, Nacos, Vault, Keycloak (P1-T01)
 #   mq    Kafka, Apicurio (API + console), Kafka UI       (P3-T01)
-#   obs   Prometheus, Grafana (P0-T07); OTel Collector, Tempo, Loki, Alloy in P8
+#   obs   Prometheus, Grafana (P0-T07); OTel Collector, Tempo, Loki, Alloy (P8-T01)
 #   mock  alpaca-mock                                     (P2)
 #
 # All images are pinned and support linux/arm64. Ports are published on 127.0.0.1 only.
@@ -330,6 +330,8 @@ services:
       - --storage.tsdb.path=/prometheus
       # Short retention for the 16GB machine (design.md 10.1).
       - --storage.tsdb.retention.time=2d
+      # Exemplars (trace IDs on histogram buckets) for the jump from a panel to Tempo (design.md 9.1).
+      - --enable-feature=exemplar-storage
     environment:
       # Soft limit for the Go runtime, below the container limit.
       GOMEMLIMIT: 320MiB
@@ -406,12 +408,136 @@ services:
     depends_on:
       prometheus:
         condition: service_healthy
+      loki:
+        condition: service_healthy
+      tempo:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
       interval: 10s
       timeout: 3s
       retries: 30
       start_period: 20s
+
+  obs-healthcheck-tools:
+    # One-shot: copies a static busybox into a volume. Loki and the OTel Collector images have no shell,
+    # wget or health subcommand, so their healthchecks run /hc/busybox wget against their own endpoints.
+    image: busybox:1.38.0-musl
+    profiles: [obs]
+    command: ["cp", "/bin/busybox", "/hc/busybox"]
+    volumes:
+      - obs-healthcheck-tools:/hc
+    mem_limit: 32m
+
+  otel-collector:
+    # OTLP from the services on the host (design.md 9.1) -> Tempo. Contrib distribution: the tail sampling
+    # processor (P8-T02) is only in contrib.
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    profiles: [obs]
+    command: ["--config=/etc/otelcol-contrib/config.yml"]
+    environment:
+      # Soft limit for the Go runtime, below the container limit (memory_limiter refuses data at 140 MiB).
+      GOMEMLIMIT: 150MiB
+    ports:
+      - "127.0.0.1:4317:4317"   # OTLP gRPC
+      - "127.0.0.1:4318:4318"   # OTLP HTTP
+    volumes:
+      - ./otel-collector/config.yml:/etc/otelcol-contrib/config.yml:ro
+      - obs-healthcheck-tools:/hc:ro
+    mem_limit: 192m
+    depends_on:
+      obs-healthcheck-tools:
+        condition: service_completed_successfully
+      tempo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/hc/busybox", "wget", "-q", "-O", "/dev/null", "http://localhost:13133/"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+  tempo:
+    image: grafana/tempo:3.1.1
+    profiles: [obs]
+    command: ["-target=all", "-config.file=/etc/tempo/tempo.yml"]
+    environment:
+      GOMEMLIMIT: 200MiB
+    # 3200: HTTP API for Grafana. OTLP (4317) is only reachable inside the Compose network (from the Collector).
+    ports:
+      - "127.0.0.1:3200:3200"
+    volumes:
+      - ./tempo/tempo.yml:/etc/tempo/tempo.yml:ro
+      - tempo-data:/var/tempo
+    mem_limit: 256m
+    healthcheck:
+      # The image has no shell; the binary itself can probe /ready.
+      test: ["CMD", "/tempo", "-health"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  loki:
+    image: grafana/loki:3.7.11
+    profiles: [obs]
+    command: ["-config.file=/etc/loki/loki.yml"]
+    environment:
+      GOMEMLIMIT: 200MiB
+    ports:
+      - "127.0.0.1:3100:3100"
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+      - obs-healthcheck-tools:/hc:ro
+    mem_limit: 256m
+    depends_on:
+      obs-healthcheck-tools:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/hc/busybox", "wget", "-q", "-O", "/dev/null", "http://localhost:3100/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  alloy:
+    # Ships the services' JSON log files (./logs/<service>.json, written in the `dev` profile, P8-T03) to Loki.
+    image: grafana/alloy:v1.22.0
+    profiles: [obs]
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+      # Debug UI (component graph, live targets): http://localhost:12345
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --disable-reporting
+    environment:
+      GOMEMLIMIT: 150MiB
+    ports:
+      - "127.0.0.1:12345:12345"
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # Created by scripts/dev.sh before `up obs` (git-ignored).
+      - ../../logs:/var/log/crypto-trading:ro
+      - alloy-data:/var/lib/alloy/data
+    mem_limit: 192m
+    depends_on:
+      loki:
+        condition: service_healthy
+    healthcheck:
+      # The image has bash but no curl / wget.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/12345 &&
+          printf 'GET /-/ready HTTP/1.0\r\n\r\n' >&3 &&
+          grep -q ' 200 ' <&3
+      interval: 10s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
 
   alpaca-mock:
     # Built from tools/alpaca-mock with Jib by `scripts/dev.sh up mock` (linux/arm64), never pulled.
@@ -453,3 +579,7 @@ volumes:
   prometheus-data:
   kafka-data:
   grafana-data:
+  tempo-data:
+  loki-data:
+  alloy-data:
+  obs-healthcheck-tools:

@@ -27,7 +27,7 @@
 | `ledger` | 8085 | 账本：PLATFORM 资金池、开户划拨、冻结 / 解冻、成交入账、分录、与 Alpaca 对账；余额与分录查询，资金池管理接口 | `core` `mq` `mock` |
 | `audit-service` | 8087 | 汇总各服务的审计事件（`audit.events`），只追加存储，每个 Kafka 分区一条 SHA-256 哈希链，每日校验；管理员审计查询 `/api/admin/audit-logs`、立即校验 `/api/admin/audit-chain/check`，用户的操作记录 `/api/me/activity` | `core` `mq` |
 
-- Profile：`core` = PostgreSQL、Redis、Nacos、Vault、Keycloak；`mq` = Kafka、Apicurio Registry、Kafka UI（需要 `core`）；`obs` = Prometheus、Grafana；`mock` = alpaca-mock。
+- Profile：`core` = PostgreSQL、Redis、Nacos、Vault、Keycloak；`mq` = Kafka、Apicurio Registry、Kafka UI（需要 `core`）；`obs` = Prometheus、Grafana、Loki、Tempo、Alloy、OTel Collector；`mock` = alpaca-mock。
 - 每个服务的配置来自 Nacos（命名空间 `dev`，`common.yaml` + `<服务名>.yaml`，初始内容在 `deploy/nacos/dev/`），密钥来自 Vault（AppRole，role-id / secret-id 在 `.env.local`）和 `.env.local`；数据库是同一个 PostgreSQL 中各自的 schema 和登录角色。
 - 服务之间：order → risk 走 gRPC（`libs/risk-proto`）；account、order → ledger 走内部 HTTP 接口 `/internal/**`（`libs/ledger-api`，Keycloak client_credentials 令牌）；事件经 Outbox 写入 Kafka（Avro，`libs/events-schema`）。
 - 连接 Alpaca 的服务（market-data、order、ledger）默认连 alpaca-mock（Spring profile `mock`）。只有任务明确要求连真实模拟盘时，才用 `ALPACA_TARGET=paper` 启动，且同一时间只能有一个环境连接真实模拟盘。
@@ -133,6 +133,8 @@
 
    Prometheus：http://localhost:9090/targets；Grafana：http://localhost:3000，点 "Sign in with Keycloak"，用 Keycloak 中有 `admin` 角色的账号登录（开发账号 `admin`），首页就是 `Service Instances` 大盘；另有 `Market Data`、`Platform Funds`、`Trading`、`Audit` 大盘（`Audit` 直接查审计库，需要 audit-service 至少启动过一次以完成授权）。没有 `admin` 角色的用户会被拒绝。Grafana 内置管理员 `grafana-admin`（密码是 `.env.local` 的 `GRAFANA_ADMIN_PASSWORD`）只在应急时用，用法见 [P1 计划](docs/plans/P1-auth-gateway-frontend.md) 中 P1-T08 的说明。新服务要在 `deploy/compose/prometheus/targets/*.json` 中加抓取目标。
 
+   链路与日志（P8 起）：服务把 Trace 用 OTLP 发到 OTel Collector（`localhost:4317` / `4318`），Collector 转给 Tempo（http://localhost:3200）；Alloy 把仓库根目录 `logs/*.json`（服务在 `dev` profile 下写的 JSON 日志，已忽略）送进 Loki（http://localhost:3100），Alloy 调试界面 http://localhost:12345。在 Grafana Explore 中，日志行的 "View trace" 跳到 Tempo，Trace 的 "Logs for this trace" 跳回 Loki，指标面板的 Exemplar 跳到 Trace。内存紧张时可以停掉不用的组件，见 [docs/verification/memory.md](docs/verification/memory.md) P8-T01。
+
 9. 停止中间件：`scripts/dev.sh down`（保留数据卷）；`scripts/dev.sh stats` 查看容器内存；`scripts/dev.sh reset` 删除全部数据卷（会先确认）。其他命令见 [docs/plan.md](docs/plan.md) 第 5 节。
 
 ## Alpaca 工具
@@ -158,7 +160,7 @@
 | `services/` | 微服务：`gateway`、`account`、`market-data`、`order`、`risk`、`ledger`，见"服务一览" |
 | `tools/` | `alpaca-mock`（Alpaca 模拟服务）、`alpaca-probe`（Alpaca 命令行） |
 | `web/` | Vue 前端（Vite、pnpm）；`src/modules/` 按页面分模块，`e2e/` 是 Playwright 测试 |
-| `deploy/compose/` | 本地 Docker Compose 中间件（`docker-compose.yml`，PostgreSQL 初始化脚本、Prometheus 抓取目标、Apicurio 配置） |
+| `deploy/compose/` | 本地 Docker Compose 中间件（`docker-compose.yml`，PostgreSQL 初始化脚本、Prometheus 抓取目标、Apicurio 配置，Loki / Tempo / Alloy / OTel Collector 配置） |
 | `deploy/keycloak/` | Keycloak realm 配置（启动时自动导入） |
 | `deploy/nacos/` | Nacos 初始配置（`<命名空间>/<Data ID>`，各服务一个 `<服务名>.yaml`，公共的 `common.yaml`） |
 | `deploy/grafana/` | Grafana 数据源与大盘（启动时自动导入） |

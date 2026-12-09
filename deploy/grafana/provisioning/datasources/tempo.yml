@@ -1,0 +1,28 @@
+apiVersion: 1
+
+# Traces (P8-T01). From a span to its logs: Loki stream {service_name="<span service.name>"} filtered by
+# the trace ID, +/- 5 minutes around the span (Alloy names the stream after the log file, which is the
+# service name, so it equals the span's service.name).
+datasources:
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: false
+    jsonData:
+      streamingEnabled:
+        search: true
+      nodeGraph:
+        enabled: true
+      lokiSearch:
+        datasourceUid: loki
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: -5m
+        spanEndTimeShift: 5m
+        filterByTraceID: true
+        filterBySpanID: false
+        tags:
+          - key: service.name
+            value: service_name

@@ -492,3 +492,18 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **消息契约不需要消息中间件**：生成的测试注入 `ContractVerifierMessaging`、`ContractVerifierObjectMapper`。自动配置里的 NoOp 实现只在缺 bean 时生效，自己提供这两个 bean，`receive` 返回 `ContractVerifierMessage`（覆盖 `convert`，原样返回）即可。
 - 消费方不需要 Spring：JUnit 5 的 `StubRunnerExtension` 可以设置 `messageVerifierSender(...)`，`trigger(label)` 时把 stub 消息交给它；REST stub 用 `findStubUrl("<artifact>")` 取 WireMock 地址。
 
+
+## P8-T01：Loki 3.7、Tempo 3.1、Alloy 1.22、OTel Collector 0.166（2026-12-10）
+
+版本来源：各项目 GitHub Releases 的最新稳定版（Loki v3.7.11 2026-11-27、Tempo v3.1.1 2026-10-21、Alloy v1.22.0 2026-11-13），OTel Collector 用 Docker Hub `otel/opentelemetry-collector-contrib` 的最新标签 0.166.0（2026-11-25）。四个镜像都有 `linux/arm64`（`docker manifest inspect` 确认）。Collector 用 contrib 发行版，因为 P8-T02 的尾部采样处理器只在 contrib 里。
+
+- **Tempo 3 单进程模式**：`-target=all`，不需要 Kafka（3.x 的分布式部署才要 `ingest.kafka`）。2.x 的 `ingester`、`compactor` 配置块已删除，保留期改写在 `backend_scheduler.provider.compaction.compaction.block_retention` 和 `backend_worker.compaction.block_retention`。空闲时后台任务每 15 秒记一条 `no jobs found`（warn / error 级别），是正常现象。没有配置 `metrics_generator.storage.path` 时启动日志提示 metrics generator 未启用，也是预期（P8-T01 不开，省内存）。
+- **镜像里没有 shell**：Loki、Tempo、Collector 的镜像都没有 `sh` / `wget` / `curl`。Tempo 二进制自带 `-health`（探测 `/ready`），健康检查直接用它；Loki 和 Collector 没有健康检查子命令，所以 `obs` 里加了一个一次性容器 `obs-healthcheck-tools`（`busybox:1.38.0-musl`，静态链接），把 busybox 复制到数据卷，两者挂载后用 `/hc/busybox wget` 检查。`docker compose up --wait` 把正常退出的一次性容器当作成功。Alloy 镜像是 Ubuntu，有 bash，用 `/dev/tcp` 检查 `/-/ready`。
+- **Collector 0.166**：`otlp` 导出器改名为 `otlp_grpc`（旧名仍可用，但启动时报 deprecated 警告）；自身指标用 `service.telemetry.metrics.readers[].pull.exporter.prometheus`（8888）。配置可以先用 `otelcol-contrib validate --config=...` 检查。
+- **Prometheus 3.16**：Exemplar 仍要 `--enable-feature=exemplar-storage`（启动日志 `Experimental in-memory exemplar storage enabled`）。
+- **Loki 3.7**：结构化元数据默认开启（schema v13 + tsdb）。`trace_id` 放结构化元数据而不是标签（每个请求一个值，做标签会让流数爆炸），查询写 `{service_name="x"} | trace_id="..."`。保留期要同时设 `limits_config.retention_period` 和 `compactor.retention_enabled` + `delete_request_store: filesystem`。`-verify-config` 可以离线检查配置。
+- **Grafana 13 数据源关联**：
+  - Loki 派生字段用 `matcherType: label`、`matcherRegex: trace_id`（按结构化元数据匹配），`url: "$${__value.raw}"`——provisioning 文件里 `$` 会被当作环境变量展开，必须写成 `$$`。派生字段由前端处理，经 `/api/ds/query` 查询时返回的字段上看不到链接，要在 Explore 里看。
+  - Tempo `tracesToLogsV2` 用 `tags: [{key: service.name, value: service_name}]` + `filterByTraceID`，生成的查询是 `{service_name="<服务>"} | ... contains "<traceId>" ... or trace_id="<traceId>"`，所以 Loki 的 `service_name` 标签必须等于 span 的 `service.name`（`spring.application.name`）。
+  - 经 `/api/ds/query` 按 ID 查 Trace 时 `queryType` 要写 `traceId`；写 `traceql` 会把 ID 当成 TraceQL 解析，返回 400。
+- **Alloy 1.22**：`local.file_match` → `discovery.relabel`（从 `__path__` 取文件名作为 `service_name`）→ `loki.source.file`。不要设 `tail_from_end = true`：新出现的文件会从末尾开始读，丢掉文件创建到被发现之间（最多一个 `sync_period`）写入的行；读取位置存在 `--storage.path`（数据卷 `alloy-data`），重启不会重复发送。`alloy fmt` 用制表符缩进，仓库文件用空格，内容一致即可。

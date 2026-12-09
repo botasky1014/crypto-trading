@@ -18,3 +18,15 @@ scrape_configs:
     file_sd_configs:
       - files: ["/etc/prometheus/targets/*.json"]
         refresh_interval: 30s
+
+  # The observability components themselves (profile `obs`, P8-T01), inside the Compose network.
+  - job_name: observability
+    static_configs:
+      - targets: ["otel-collector:8888"]
+        labels: {application: otel-collector}
+      - targets: ["tempo:3200"]
+        labels: {application: tempo}
+      - targets: ["loki:3100"]
+        labels: {application: loki}
+      - targets: ["alloy:12345"]
+        labels: {application: alloy}

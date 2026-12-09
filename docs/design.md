@@ -1223,7 +1223,7 @@ flowchart LR
 
 ### 10.1 内存预算（本地 16GB）
 
-16GB 机器无法同时运行全部组件，按"**分阶段启动 + 低内存配置**"运行。以下为估算值，已按 P0 实测修正（2026-11-24），P3 加入 Kafka UI（2026-12-06），详见 `docs/verification/memory.md`，后续阶段继续复测：
+16GB 机器无法同时运行全部组件，按"**分阶段启动 + 低内存配置**"运行。以下为估算值，已按 P0 实测修正（2026-11-24），P3 加入 Kafka UI（2026-12-06），P8-T01 补测完整可观测性（2026-12-10），详见 `docs/verification/memory.md`，后续阶段继续复测：
 
 | 组件 | 配置 | 估算内存 | P0 实测（进程实际占用） |
 | --- | --- | --- | --- |
@@ -1235,7 +1235,7 @@ flowchart LR
 | Nacos（单机模式） | 堆 384MB，限制非堆与 malloc arena | **0.75 GB**（原估 0.6 GB） | 712 MiB，运行中缓慢上涨 |
 | Keycloak（开发模式） | 堆 384MB | 0.6 GB | — |
 | Vault（dev 模式） | — | 0.1 GB | 8 MiB |
-| 可观测性（Prometheus、Grafana、Loki、Tempo、Alloy、Collector，均单实例、短保留期） | Prometheus 保留 2 天 | 1.3 GB | Prometheus 54 MiB + Grafana 380 MiB（6 个中的 2 个；Grafana 13 约 0.4 GB，P8 复测） |
+| 可观测性（Prometheus、Grafana、Loki、Tempo、Alloy、Collector，均单实例、短保留期） | Prometheus 保留 2 天，Loki 48 小时，Tempo 24 小时 | 1.3 GB | P8-T01 实测 6 个合计 726 MiB：Grafana 254、Tempo 173、Prometheus 89、Loki 89、Alloy 62、Collector 59 MiB（合成数据，服务接入链路后复测） |
 | 8 个 Java 服务（每个 1 副本） | 堆 192–256MB，`-XX:+UseSerialGC`，虚拟线程 | 约 3.2 GB | 示例服务 hello RSS 234 MiB |
 | alpaca-mock | 堆 128MB | 0.25 GB | — |
 | 合计（中间件 + 服务） | | 约 8.3 GB | |
@@ -1678,7 +1678,7 @@ web/src/
 | Q7 | MyBatis-Plus 在 Boot 4 下的测试切片注解名称 | 低 | P1 确认。**已确认（P1-T02）：** `@MybatisPlusTest`（`mybatis-plus-spring-boot4-starter-test`），配合 Testcontainers PostgreSQL，见 `docs/verification/compatibility.md` |
 | Q8 | 成交回报事件类型完整列表与字段 | 中 | P2 以官方文档为准补全映射表。**已完成（P2-T06 / T09）：** 文档列出的 17 种全部映射；实测受理时先 `pending_new` 再 `new` |
 | Q9 | Keycloak 无 LTS，需跟随升级 | 低 | realm 配置代码化，升级走 Renovate |
-| Q10 | 16GB 内存下各模式的实际占用 | 中 | P0 实测并修正 10.1；不够时先关闭 Tempo 和 Kafka UI，仍不够再转到备用 EC2（10.6）。**P0 已实测（2026-11-24）：** 合计低于估算，Nacos 上调为 0.75 GB；Keycloak、Kafka 和完整可观测性在 P1、P3、P8 复测 |
+| Q10 | 16GB 内存下各模式的实际占用 | 中 | P0 实测并修正 10.1；不够时先关闭 Tempo 和 Kafka UI，仍不够再转到备用 EC2（10.6）。**P0 已实测（2026-11-24）：** 合计低于估算，Nacos 上调为 0.75 GB；Keycloak、Kafka 和完整可观测性在 P1、P3、P8 复测。**P8-T01 已复测（2026-12-10）：** 可观测性 6 个组件 anon 合计 726 MiB，低于 1.3 GB 估算 |
 | Q11 | 共享 Alpaca 账户后，同一币种多个用户的挂单在 Alpaca 侧属于同一账户，Alpaca 是否会因"自成交防护"拒绝本账户买卖单相互成交 | 中 | P2 实测（同时挂同价位买单和卖单）；如被拒，风控增加"同一交易对不允许平台内买卖价交叉"规则（届时另行决策）。**已实测（P2-T09）：被拒**（403 `potential wash trade detected`）：限价单与本账户反向挂单价格交叉时被拒，市价单不受影响。**决定（用户，2026-12-06）：** 风控在下单前检查平台内价格交叉，同一交易对上新买单限价 ≥ 平台内最低卖挂单价（卖单反之）时拒绝并返回明确错误码；Alpaca 仍返回该 403 时订单置为 REJECTED 兜底（P5 实现）。见 `docs/verification/alpaca-findings.md` |
 
 ---

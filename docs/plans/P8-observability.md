@@ -20,10 +20,25 @@
 - Grafana 数据源关联：Prometheus Exemplar → Tempo；Tempo → Loki（按 traceId 查日志）；Loki → Tempo（日志中的 traceId 可点击）。
 - 更新 `docs/verification/memory.md`；如总内存接近上限，记录哪些组件可按需关闭。
 
+**实现记录（2026-12-10）：**
+- 配置文件：`deploy/compose/otel-collector/config.yml`、`tempo/tempo.yml`、`loki/loki.yml`、`alloy/config.alloy`；Grafana 数据源 `deploy/grafana/provisioning/datasources/{prometheus,tempo,loki}.yml`。版本与兼容性要点见 `docs/verification/compatibility.md` P8-T01。
+- Collector（contrib 0.166.0）：OTLP 4317 / 4318 发布到宿主机，只有 traces 管道（`memory_limiter` → `batch` → Tempo），尾部采样在 P8-T02 加。
+- Tempo 3.1.1 单进程（`-target=all`），保留 24 小时，没开 metrics generator；Loki 3.7.11 保留 48 小时；Alloy 1.22.0 采集仓库根目录 `logs/*.json`（已加入 `.gitignore`，`dev.sh up obs` 会先创建），文件名即 `service_name` 标签，`trace_id` 作为结构化元数据。Keycloak 容器日志在 P8-T03 加。
+- 关联：Prometheus `exemplarTraceIdDestinations`（标签 `trace_id` → Tempo，Prometheus 加 `--enable-feature=exemplar-storage`）；Tempo `tracesToLogsV2`（`service.name` → `service_name`，按 traceId 过滤）；Loki 派生字段（结构化元数据 `trace_id` → Tempo）。
+- Loki、Collector 镜像没有 shell，健康检查用一次性容器 `obs-healthcheck-tools` 放进数据卷的静态 busybox；Tempo 用自带的 `-health`；Alloy 用 bash `/dev/tcp`。
+- Prometheus 新增抓取任务 `observability`（四个组件的自身指标，Compose 网络内地址）。
+
+**验证结果（2026-12-10）：**
+- `scripts/dev.sh up obs`：`otel-collector`、`tempo`、`loki`、`alloy` 均为 `healthy`；Prometheus 的 `observability` 任务 4 个目标都是 `up`。
+- 服务还没有链路和日志文件，用合成数据验证：经 OTLP/HTTP 向 Collector 发一条 `service.name=obs-check` 的 Trace，并向 `logs/obs-check.json` 写一行带相同 `trace.id` 的 ECS 日志。Tempo `GET /api/v2/traces/<id>` 查到该 span；Loki `{service_name="obs-check"} | trace_id="<id>"` 查到该行，结构化元数据带 `trace_id`。
+- Grafana：三个数据源的健康检查都是 OK。Explore 中 Loki 日志行展开后有 `TraceID` 字段和 "View trace" 链接，点开在右侧打开 Tempo 中的该 Trace（Loki → Tempo）；在 Trace 上点 "Logs for this trace" 打开 Loki，查询为 `{service_name="obs-check"}` 加该 traceId 过滤，查到同一行（Tempo → Loki）。
+- Prometheus → Tempo 的 Exemplar 链接只验证了配置（数据源 `exemplarTraceIdDestinations` 已生效、Prometheus 已开 Exemplar 存储）：服务在 P8-T02 才产生 Exemplar，到时按该任务的验证步骤从面板点 Exemplar 打开 Trace。
+- 内存：可观测性 6 个组件 anon 合计 726 MiB（估算 1.3 GB），记录在 `docs/verification/memory.md` P8-T01，含可按需关闭的组件清单。
+
 **Checklist：**
-- [ ] 四个组件 healthy
-- [ ] 数据源之间可互相跳转
-- [ ] 内存记录已更新
+- [x] 四个组件 healthy
+- [x] 数据源之间可互相跳转（Loki ↔ Tempo 已在 Explore 中点击验证；Exemplar → Tempo 待 P8-T02 有数据后点击验证）
+- [x] 内存记录已更新
 
 ---
 

@@ -1,0 +1,20 @@
+apiVersion: 1
+
+# Logs (P8-T01). Alloy attaches the trace ID as structured metadata `trace_id`; the derived field turns it
+# into a link to Tempo. `$$` escapes Grafana's environment variable expansion in provisioning files.
+datasources:
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      maxLines: 1000
+      derivedFields:
+        - name: TraceID
+          matcherType: label
+          matcherRegex: trace_id
+          datasourceUid: tempo
+          url: "$${__value.raw}"
+          urlDisplayLabel: View trace

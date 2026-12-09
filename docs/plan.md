@@ -84,8 +84,9 @@
 | Prometheus | 9090 |
 | Grafana | 3000 |
 | Loki | 3100 |
-| Tempo | 3200 |
+| Tempo | 3200（只发布 HTTP；Tempo 的 OTLP 端口只在 Compose 网络内，服务把 OTLP 发给 Collector） |
 | OTel Collector | 4317（gRPC）/ 4318（HTTP） |
+| Alloy（调试界面） | 12345 |
 
 Prometheus 的抓取目标写在 `deploy/compose/prometheus/targets/*.json`（`file_sd`），新增服务时加一行。
 

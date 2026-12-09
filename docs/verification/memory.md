@@ -242,3 +242,29 @@ hello 的 JVM：堆已用 81 MiB、已提交 249 MiB（SerialGC 的初始堆按�
 | order（宿主机进程，下单 + 提交） | RSS 170 MiB | 每个服务约 0.4 GB | 约 −58% |
 
 - 比 P5-T03 的读数（313 MiB）低：那次是刚启动、连续下了 6 笔单后立即读取，这次是启动约 1 分钟、处理完请求后读取（堆回收后 RSS 下降）。RSS 波动较大，P5 结束时在稳定负载下再测一次。
+
+## P8-T01：`obs` 补齐 Loki、Tempo、Alloy、OTel Collector（2026-12-10）
+
+`scripts/dev.sh up obs`（`core`、`mq`、`mock` 已在运行；本次宿主机上没有运行 Java 服务）。服务还没有接入链路追踪和日志文件（P8-T02 / P8-T03），所以用脚本经 OTLP/HTTP 向 Collector 发了 2,000 个 span（100 条 Trace），并向 `logs/obs-check.json` 写了 2,000 行 ECS JSON 日志（Alloy 采集进 Loki），之后在启动约 3 分钟和约 5 分钟时各读一次，两次读数相差不超过 5 MiB，下表取第二次。anon 从 cgroup `memory.stat` 读取（这几个镜像里没有 `cat`，用一个 `--cgroupns=host` 的 busybox 容器读 `/sys/fs/cgroup/docker/<容器 ID>/memory.stat`）。
+
+| 组件 | 镜像 | 主要配置 | `docker stats` | anon（实际） | 容器上限 |
+| --- | --- | --- | --- | --- | --- |
+| otel-collector | `otel/opentelemetry-collector-contrib:0.166.0` | `memory_limiter` 140 MiB，`GOMEMLIMIT=150MiB` | 61 MiB | 59 MiB | 192 MiB |
+| tempo | `grafana/tempo:3.1.1` | 单进程，本地磁盘，保留 24 小时，`GOMEMLIMIT=200MiB` | 175 MiB | 173 MiB | 256 MiB |
+| loki | `grafana/loki:3.7.11` | 单进程，文件系统，保留 48 小时，`GOMEMLIMIT=200MiB` | 92 MiB | 89 MiB | 256 MiB |
+| alloy | `grafana/alloy:v1.22.0` | 只采集 `logs/*.json`，`GOMEMLIMIT=150MiB` | 64 MiB | 62 MiB | 192 MiB |
+| prometheus | `prom/prometheus:v3.16.0` | 保留 2 天，新开 Exemplar 存储，多了 4 个抓取目标 | 95 MiB | 89 MiB | 384 MiB |
+| grafana | `grafana/grafana:13.3.1` | 新增 Loki、Tempo 数据源 | 285 MiB | 254 MiB | 512 MiB |
+| **可观测性合计（6 个组件）** | | | **772 MiB** | **726 MiB** | 1,792 MiB |
+
+design.md 10.1 对可观测性 6 个组件的估算是 1.3 GB：实测 `docker stats` −42%、anon −44%，**低于估算**，不需要调整。
+
+全部运行中的容器（`core mq obs mock`，共 16 个，不含已退出的一次性容器 `obs-healthcheck-tools`）：`docker stats` 合计约 4.4 GiB，anon 合计约 3.8 GiB，Docker Desktop 分配 10 GiB；宿主机 `memory_pressure` 显示空闲内存 55%。
+
+- **Tempo 是新增组件里最大的**（173 MiB，容器上限的 68%）：活跃 Trace 和 WAL 都在内存里。P8-T02 服务接入、本地采样临时调到 100% 后流量会比这次的合成数据大，届时复测；如果接近上限，先缩短 `tempo.yml` 的保留期或提高上限到 384 MiB。
+- 新增的 4 个组件合计 anon 383 MiB（Collector、Loki、Alloy 都在 100 MiB 以内）；Prometheus 比 P0-T10 多了约 35 MiB（目标更多，开了 Exemplar 存储）。
+- **内存紧张时可以按需关闭的组件**（总量目前没有接近上限，只作记录）：
+  1. Kafka UI（anon 395 MiB，Q10 已写明最先关）；
+  2. Tempo（173 MiB）和 OTel Collector（59 MiB）：不看链路时停掉，`docker stop crypto-trading-tempo-1 crypto-trading-otel-collector-1`；服务的 OTLP 导出失败只会记日志，不影响业务（P8-T02 接入后核实）；
+  3. Loki + Alloy（151 MiB）：不看集中日志时停掉；
+  4. 整个 `obs`（726 MiB）：不看大盘时不启动。
