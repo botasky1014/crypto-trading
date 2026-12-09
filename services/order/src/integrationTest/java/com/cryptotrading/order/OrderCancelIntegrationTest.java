@@ -10,6 +10,7 @@ import com.cryptotrading.alpaca.stream.TradeUpdatesStream;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.leader.LeaderState;
 import com.cryptotrading.common.web.paging.PageResponse;
+import com.cryptotrading.events.audit.AuditEvent;
 import com.cryptotrading.events.order.OrderEvent;
 import com.cryptotrading.order.exception.OrderErrorCode;
 import com.cryptotrading.order.mapper.OrderMapper;
@@ -115,7 +116,7 @@ class OrderCancelIntegrationTest {
     @BeforeEach
     void setUp() {
         AlpacaMockProcess.reset();
-        jdbc.execute("TRUNCATE submit_outbox, order_idempotency, order_fill, outbox, orders CASCADE");
+        jdbc.execute("TRUNCATE submit_outbox, order_idempotency, order_fill, outbox, audit_outbox, orders CASCADE");
         jdbc.update("UPDATE shedlock SET lock_until = locked_at");
         redis.getConnectionFactory().getConnection().serverCommands().flushAll();
         await().atMost(WAIT).until(() -> leader.isLeader() && stream.state() == StreamState.CONNECTED);
@@ -197,6 +198,19 @@ class OrderCancelIntegrationTest {
         // Canceling again: final now.
         assertThatThrownBy(() -> cancels.cancel("alice", id))
                 .satisfies(e -> assertThat(code(e)).isEqualTo(OrderErrorCode.ORDER_NOT_CANCELABLE));
+        // P6-T04: both attempts audited; the refused one with the error code.
+        List<AuditEvent> audit = cancelRecords(id);
+        assertThat(audit)
+                .extracting(e -> e.getResult() + ":" + e.getErrorCode())
+                .containsExactly("SUCCESS:null", "FAILURE:ORDER_NOT_CANCELABLE");
+        assertThat(audit.get(0).getBefore()).contains("\"status\":\"ACCEPTED\"");
+        assertThat(audit.get(0).getAfter()).contains("\"status\":\"CANCEL_REQUESTED\"");
+    }
+
+    private List<AuditEvent> cancelRecords(long id) {
+        return AuditRecords.of(jdbc, "ORDER", Long.toString(id)).stream()
+                .filter(e -> e.getAction().equals("ORDER_CANCEL"))
+                .toList();
     }
 
     @Test
@@ -215,6 +229,10 @@ class OrderCancelIntegrationTest {
         assertThat(queries.list("alice", List.of(), null, 1, 20).items())
                 .extracting(OrderResponse::orderId)
                 .containsExactly(id);
+        // The attempt on someone else's order is audited as a failure.
+        assertThat(cancelRecords(id))
+                .extracting(e -> e.getResult() + ":" + e.getErrorCode())
+                .containsExactly("FAILURE:ORDER_NOT_FOUND");
     }
 
     @Test

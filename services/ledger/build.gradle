@@ -14,6 +14,8 @@ dependencies {
     implementation project(':libs:alpaca-spring-boot-starter')
     // Outbox (ledger.events, P4-T03) and consumers of order.events (P5).
     implementation project(':libs:common-kafka')
+    // Audit records of fund movements, freezes, PLATFORM initialization and adjustments (P6-T04).
+    implementation project(':libs:common-audit')
     // Records of the internal API (shared with its callers).
     implementation project(':libs:ledger-api')
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
@@ -52,6 +54,7 @@ dependencies {
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
     integrationTestImplementation project(':libs:common-kafka')
+    integrationTestImplementation project(':libs:common-audit')
     // Holding a job's lock like another instance would (P4-T08).
     integrationTestImplementation 'net.javacrumbs.shedlock:shedlock-spring'
 

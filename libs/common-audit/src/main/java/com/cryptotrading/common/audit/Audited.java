@@ -18,6 +18,9 @@ import java.lang.annotation.Target;
  *   <li>Exception: the business transaction rolls back as usual and a {@code FAILURE} record (or {@code DENIED} for
  *       Spring Security's {@code AccessDeniedException}) is written in a separate transaction, with the {@code
  *       before} snapshot and the error code ({@code BusinessException}'s code, otherwise {@code INTERNAL_ERROR}).
+ *   <li>Handled failure: when {@link #failedWhen()} is true after the call, the record is {@code FAILURE} with the
+ *       {@link #errorCode()}, still written in the business transaction (for outcomes that are stored, not thrown,
+ *       such as an order rejected locally; P6-T04).
  * </ul>
  *
  * <p>The expressions are SpEL over the method's parameters by name ({@code #orderId}, {@code #request.userId}) and
@@ -56,4 +59,16 @@ public @interface Audited {
 
     /** SpEL for the operator's remark (required by design.md for admin adjustments and fund grants). */
     String reason() default "";
+
+    /**
+     * SpEL evaluated after a successful call ({@code #result} available): when true the record is {@code FAILURE}
+     * instead of {@code SUCCESS}, written in the business transaction, which commits as usual. Empty: never.
+     */
+    String failedWhen() default "";
+
+    /**
+     * SpEL for the error code of a {@link #failedWhen()} failure, e.g. {@code #reason}; empty or null gives {@code
+     * FAILED}.
+     */
+    String errorCode() default "";
 }

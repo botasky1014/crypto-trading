@@ -64,6 +64,23 @@ public class WalletServiceImpl implements WalletService {
         return change(walletId, amount);
     }
 
+    @Override
+    @Transactional
+    @Audited(
+            action = "FUNDS_WITHDRAW",
+            resourceType = "WALLET",
+            resourceId = "#walletId",
+            failedWhen = "!#result",
+            errorCode = "'INSUFFICIENT_BALANCE'")
+    public boolean withdraw(long walletId, BigDecimal amount) {
+        if (find(walletId).balance().compareTo(amount) < 0) {
+            jdbc.update("UPDATE wallet SET note = 'withdrawal refused' WHERE id = ?", walletId);
+            return false;
+        }
+        jdbc.update("UPDATE wallet SET balance = balance - ? WHERE id = ?", amount, walletId);
+        return true;
+    }
+
     private Wallet change(long walletId, BigDecimal amount) {
         jdbc.update("UPDATE wallet SET balance = balance + ? WHERE id = ?", amount, walletId);
         if (amount.signum() < 0) {

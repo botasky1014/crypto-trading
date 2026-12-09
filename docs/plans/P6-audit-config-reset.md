@@ -163,8 +163,55 @@
 **验证：** 浏览器中下单、撤单、修改偏好后，`/api/admin/audit-logs` 中都能查到对应记录，修改前后内容正确。
 
 **Checklist：**
-- [ ] 表中每个动作都有集成测试断言审计记录
-- [ ] 源码中不再有 `// AUDIT:`
+- [x] 表中每个动作都有集成测试断言审计记录
+- [x] 源码中不再有 `// AUDIT:`
+
+**完成说明（2026-12-09）：**
+- 用户决定：
+  1. ledger 的审计记在业务入口：管理员补发、对账确认记在 `AdminFundsServiceImpl.allocate` / `ReconcileServiceImpl.confirm`（带管理员填写的理由）；开户划拨单独一步 `OpeningAllocation`，只有真的划拨时才记。底层的 `LedgerServiceImpl.allocate` / `reconcileAdjust` 不加注解。
+  2. 本地拒单记为 `ORDER_CREATE` 的 `FAILURE`：`@Audited` 新增 `failedWhen` / `errorCode`，拒单原因作为错误码，订单照常保存。
+- 各动作的资源类型、记录位置和执行者见 design.md 5.9.1 的实现表；`failedWhen` 和失败记录的写入时机见 5.9.3 的补充。
+- common-audit：
+  - `failedWhen` / `errorCode`。
+  - `PendingFailures`：被注解的方法自己开启事务时，失败记录在事务结束、连接归还后再写。
+    - 起因：ledger 的并发冻结测试里，50 个被拒的冻结每个占一个连接、再要一个连接写失败记录，连接池耗尽。
+    - 新增 `concurrentFailuresDoNotExhaustThePool`（连接池 4，16 个线程同时失败）；去掉修复后这个测试失败。
+  - 新增 `failureInsideTheCallersTransactionIsStillRecorded`。
+- account：
+  - 加入 common-audit、迁移 `V4__audit_outbox.sql`、快照 `ProfileSnapshots`（`USER_PROFILE`）。
+  - `FundingRecords` 记 `ACCOUNT_PROVISION`；`updatePreferences` 记 `PROFILE_UPDATE`。
+- order：
+  - 快照 `OrderSnapshots`（`ORDER`，即接口返回的订单，含来源）。
+  - `OrderRecords`：
+    - `markFrozen` / `rejectNew` 记 `ORDER_CREATE`；
+    - `rejectStuck` 记 `ORDER_RECOVER`；
+    - `requestCancel` 在行锁下检查归属和状态并记 `ORDER_CANCEL`。
+  - 撤单：
+    - 令牌只为加锁前读到的可撤订单申请。
+    - 加锁前不可撤、加锁后已变成可撤的订单（刚被接受），置 `CANCEL_REQUESTED`，撤单由轮询补发（指标 `order.cancel{result="deferred_to_poll"}`）。
+  - `SubmitRecords.markResubmitting`、`TradeUpdateRecords.recoverUnknown` 记 `ORDER_RECOVER`；恢复任务以 `system:order-recovery` 执行。
+- ledger：
+  - 快照 `LedgerSnapshots`：`BALANCE` / `FREEZE` / `RECONCILE_DIFF`。
+  - 加注解的方法：
+    - `LedgerServiceImpl` 的 freeze / unfreeze / reclaim / dust / adjustFee；
+    - `AdminFundsServiceImpl.allocate`、`ReconcileServiceImpl.confirm`；
+    - `OpeningAllocation`；
+    - `PlatformRecords`（由 `PlatformServiceImpl` 拆出，执行者 `system:ledger-platform-init`）。
+  - 订单事件监听器以 `system:ledger-order-events` 执行。
+- 检查：根项目 `checkNoAuditMarkers`（`scripts/check-no-audit-markers.sh`，属于 `check`）扫描 git 管理的文件（Markdown 除外），出现 `// AUDIT:` 即失败。
+- 测试：
+  - account `FirstVisitIntegrationTest`：`PROFILE_UPDATE` 前后内容；`ACCOUNT_PROVISION` 成功、PLATFORM 不足、ledger 不可用后重试。
+  - order：
+    - `OrderPlacementIntegrationTest`：成功、风控拒绝、余额不足；
+    - `OrderCancelIntegrationTest`：撤单成功、重复撤单 409、别人的订单 404；
+    - `OrderRecoveryIntegrationTest`：查到后接受、重新提交、`NEW` 卡住后拒绝。
+  - ledger：
+    - `InternalApiIntegrationTest`：开户划拨只记一次；冻结、重复冻结、冲突、余额不足、解冻、重复解冻、不存在；
+    - `PlatformShortOfFundsScenarioTest`：管理员补发失败与成功；
+    - `ReconcileIntegrationTest`：确认与重复确认；
+    - `PlatformInitIntegrationTest`：`BALANCE_INIT`；
+    - `OrderEventsIntegrationTest`：终态解冻；
+    - `LedgerServiceIntegrationTest`：`FEE_ADJUST`、`FUNDS_DUST`、`FUNDS_RECLAIM`。
 
 ---
 

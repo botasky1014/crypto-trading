@@ -1,5 +1,6 @@
 package com.cryptotrading.ledger.listener;
 
+import com.cryptotrading.common.audit.AuditContext;
 import com.cryptotrading.events.Topics;
 import com.cryptotrading.events.order.OrderEvent;
 import com.cryptotrading.ledger.model.dto.OrderUpdate;
@@ -15,6 +16,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class OrderEventsListener {
+
+    static final String AUDIT_ACTOR = AuditContext.SYSTEM_PREFIX + "ledger-order-events";
 
     private final OrderSettlementService settlement;
 
@@ -38,6 +41,7 @@ public class OrderEventsListener {
         if (!OrderUpdate.FILLED_EVENT.equals(update.eventType()) && !update.isFinal()) {
             return;
         }
-        settlement.apply(update);
+        // FUNDS_RELEASE records of final orders name this listener as their actor (P6-T04).
+        AuditContext.runAsSystem(AUDIT_ACTOR, () -> settlement.apply(update));
     }
 }

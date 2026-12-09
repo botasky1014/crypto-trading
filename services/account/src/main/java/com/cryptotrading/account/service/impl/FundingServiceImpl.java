@@ -39,6 +39,7 @@ public class FundingServiceImpl implements FundingService {
 
     private final LedgerClient ledger;
     private final UserProfileMapper profiles;
+    private final FundingRecords records;
     private final ConsumedEvents consumedEvents;
     private final ActorProvider actor;
     private final Clock clock;
@@ -49,12 +50,14 @@ public class FundingServiceImpl implements FundingService {
     public FundingServiceImpl(
             LedgerClient ledger,
             UserProfileMapper profiles,
+            FundingRecords records,
             ConsumedEvents consumedEvents,
             ActorProvider actor,
             ObjectProvider<Clock> clock,
             MeterRegistry meters) {
         this.ledger = ledger;
         this.profiles = profiles;
+        this.records = records;
         this.consumedEvents = consumedEvents;
         this.actor = actor;
         this.clock = clock.getIfAvailable(Clock::systemUTC);
@@ -70,7 +73,7 @@ public class FundingServiceImpl implements FundingService {
                 .register(meters);
     }
 
-    // AUDIT: ACCOUNT_PROVISION
+    /** Audited as ACCOUNT_PROVISION by {@link FundingRecords} (also when ledger fails). */
     @Override
     public FundingStatus provision(String userId) {
         ProvisionResponse response;
@@ -78,6 +81,7 @@ public class FundingServiceImpl implements FundingService {
             response = ledger.provision(userId);
         } catch (RuntimeException e) {
             errors.increment();
+            records.ledgerFailed(userId);
             log.warn("Opening the account of user {} failed, trying again on the next visit: {}", userId, e.toString());
             return FundingStatus.PENDING;
         }
@@ -85,7 +89,7 @@ public class FundingServiceImpl implements FundingService {
             case FUNDED -> FundingStatus.FUNDED;
             case INSUFFICIENT_PLATFORM_FUNDS -> FundingStatus.INSUFFICIENT_PLATFORM_FUNDS;
         };
-        boolean stored = profiles.settleFunding(userId, status, clock.instant(), actor.currentActor()) == 1;
+        boolean stored = records.settle(userId, status);
         if (response.newlyFunded()) {
             funded.increment();
             log.info("Opened the account of user {}", userId);

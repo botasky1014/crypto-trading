@@ -12,6 +12,7 @@ import com.cryptotrading.alpaca.client.AlpacaTradingApi;
 import com.cryptotrading.alpaca.error.AlpacaUnavailableException;
 import com.cryptotrading.alpaca.model.trading.Account;
 import com.cryptotrading.alpaca.model.trading.Position;
+import com.cryptotrading.ledger.AuditRecords;
 import com.cryptotrading.ledger.LedgerTestInfrastructure;
 import com.cryptotrading.ledger.model.dto.PlatformInitResult;
 import java.math.BigDecimal;
@@ -175,6 +176,16 @@ class PlatformInitIntegrationTest {
         assertThat(count("ledger_entry")).isEqualTo(6);
         assertThat(count("account_balance")).isEqualTo(3);
         verify(alpaca, times(1)).getAccount();
+        // P6-T04: one BALANCE_INIT by the initialization, none for the restart.
+        assertThat(AuditRecords.of(jdbc, "BALANCE", "0")).singleElement().satisfies(event -> {
+            assertThat(event.getAction()).isEqualTo("BALANCE_INIT");
+            assertThat(event.getResult()).isEqualTo("SUCCESS");
+            assertThat(event.getActorType()).isEqualTo("SYSTEM");
+            assertThat(event.getActorId()).isEqualTo("system:ledger-platform-init");
+            assertThat(event.getReason()).isEqualTo("Alpaca account " + ACCOUNT_ID);
+            assertThat(event.getBefore()).isNull();
+            assertThat(event.getAfter()).contains("{\"asset\":\"BTC\",\"available\":\"0.5");
+        });
     }
 
     @Test

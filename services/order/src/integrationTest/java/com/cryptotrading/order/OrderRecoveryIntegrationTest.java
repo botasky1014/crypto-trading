@@ -3,6 +3,7 @@ package com.cryptotrading.order;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.cryptotrading.events.audit.AuditEvent;
 import com.cryptotrading.events.order.OrderEvent;
 import com.cryptotrading.order.mapper.OrderMapper;
 import com.cryptotrading.order.model.entity.Order;
@@ -96,7 +97,7 @@ class OrderRecoveryIntegrationTest {
     void setUp() {
         AlpacaMockProcess.reset();
         LedgerFreezeStub.reset();
-        jdbc.execute("TRUNCATE submit_outbox, order_idempotency, order_fill, outbox, orders CASCADE");
+        jdbc.execute("TRUNCATE submit_outbox, order_idempotency, order_fill, outbox, audit_outbox, orders CASCADE");
         jdbc.update("UPDATE shedlock SET lock_until = locked_at");
         redis.getConnectionFactory().getConnection().serverCommands().flushAll();
     }
@@ -178,6 +179,20 @@ class OrderRecoveryIntegrationTest {
             assertThat(event.getEventType()).isEqualTo("OrderAccepted");
             assertThat(event.getStatus()).isEqualTo("ACCEPTED");
         });
+        // P6-T04: the recovery job's change of the UNKNOWN order.
+        assertThat(recoverRecords(id)).singleElement().satisfies(event -> {
+            assertThat(event.getActorType()).isEqualTo("SYSTEM");
+            assertThat(event.getActorId()).isEqualTo("system:order-recovery");
+            assertThat(event.getReason()).isEqualTo("found at Alpaca: NEW");
+            assertThat(event.getBefore()).contains("\"status\":\"UNKNOWN\"");
+            assertThat(event.getAfter()).contains("\"status\":\"ACCEPTED\"");
+        });
+    }
+
+    private List<AuditEvent> recoverRecords(long id) {
+        return AuditRecords.of(jdbc, "ORDER", Long.toString(id)).stream()
+                .filter(e -> e.getAction().equals("ORDER_RECOVER"))
+                .toList();
     }
 
     @Test
@@ -193,6 +208,12 @@ class OrderRecoveryIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT attempts FROM submit_outbox WHERE order_id = ?", Integer.class, id))
                 .isEqualTo(2);
         assertThat(events()).extracting(OrderEvent::getEventType).containsExactly("OrderAccepted");
+        assertThat(recoverRecords(id)).singleElement().satisfies(event -> {
+            assertThat(event.getResult()).isEqualTo("SUCCESS");
+            assertThat(event.getReason()).isEqualTo("not found at Alpaca, resubmitted");
+            assertThat(event.getBefore()).contains("\"status\":\"UNKNOWN\"");
+            assertThat(event.getAfter()).contains("\"status\":\"SUBMITTING\"");
+        });
     }
 
     @Test
@@ -245,5 +266,11 @@ class OrderRecoveryIntegrationTest {
         // Placement still running (not stuck yet) is left alone; REJECTED_LOCAL has no event.
         assertThat(status(fresh)).isEqualTo("NEW");
         assertThat(events()).isEmpty();
+        assertThat(recoverRecords(id)).singleElement().satisfies(event -> {
+            assertThat(event.getActorId()).isEqualTo("system:order-recovery");
+            assertThat(event.getReason()).isEqualTo("stuck NEW, rejected with LEDGER_UNAVAILABLE");
+            assertThat(event.getAfter()).contains("\"status\":\"REJECTED_LOCAL\"");
+        });
+        assertThat(recoverRecords(fresh)).isEmpty();
     }
 }

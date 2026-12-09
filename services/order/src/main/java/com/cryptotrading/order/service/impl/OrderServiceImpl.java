@@ -155,7 +155,7 @@ class OrderServiceImpl implements OrderService {
     }
 
     private void reject(Order order, String reason) {
-        if (records.rejectLocally(order, reason)) {
+        if (records.rejectNew(order, reason)) {
             metrics.orderRejected(reason);
         } else {
             log.warn("Order {} was no longer NEW when rejecting it with {}", order.getId(), reason);

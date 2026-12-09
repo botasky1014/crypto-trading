@@ -111,8 +111,7 @@ class RecoveryServiceImpl implements RecoveryService {
             String clientOrderId = Objects.requireNonNull(order.getClientOrderId());
             try {
                 var reported = alpaca.getOrderByClientOrderId(clientOrderId);
-                // AUDIT: ORDER_RECOVER
-                TradeUpdateOutcome outcome = snapshots.applySnapshot(orderId, reported);
+                TradeUpdateOutcome outcome = snapshots.recoverUnknown(orderId, reported);
                 log.info("UNKNOWN order {} found at Alpaca ({}): {}", orderId, reported.status(), outcome);
                 metrics.recovery(JOB_UNKNOWN, "found_" + outcome.name().toLowerCase(Locale.ROOT));
             } catch (AlpacaNotFoundException e) {
@@ -188,8 +187,7 @@ class RecoveryServiceImpl implements RecoveryService {
                     continue;
                 }
                 String reason = RejectReason.LEDGER_UNAVAILABLE.name();
-                // AUDIT: ORDER_RECOVER
-                if (orderRecords.rejectLocally(order, reason)) {
+                if (orderRecords.rejectStuck(order, reason)) {
                     log.info("Stuck NEW order {} released and rejected ({})", orderId, reason);
                     metrics.orderRejected(reason);
                     metrics.recovery(JOB_STUCK_NEW, "rejected");

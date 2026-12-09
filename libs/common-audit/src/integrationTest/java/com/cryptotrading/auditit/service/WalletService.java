@@ -14,4 +14,7 @@ public interface WalletService {
     Wallet depositWithoutTransaction(long walletId, BigDecimal amount);
 
     Wallet depositOwnWallet(long walletId, BigDecimal amount, String userId);
+
+    /** Withdraws when the balance covers it; otherwise stores the refusal in the note and returns false. */
+    boolean withdraw(long walletId, BigDecimal amount);
 }

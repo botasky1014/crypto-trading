@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptotrading.alpaca.client.AlpacaTradingApi;
 import com.cryptotrading.common.core.error.BusinessException;
+import com.cryptotrading.events.audit.AuditEvent;
 import com.cryptotrading.events.ledger.BalanceChanged;
+import com.cryptotrading.ledger.AuditRecords;
 import com.cryptotrading.ledger.LedgerTestInfrastructure;
 import com.cryptotrading.ledger.exception.LedgerErrorCode;
 import com.cryptotrading.ledger.model.dto.FreezeResult;
@@ -318,6 +320,22 @@ class LedgerServiceIntegrationTest {
         assertThatThrownBy(() -> ledger.reconcileAdjust("BTC", new BigDecimal("-1"), 2))
                 .satisfies(code(LedgerErrorCode.INSUFFICIENT_PLATFORM_FUNDS));
         assertConsistent();
+
+        // P6-T04: the bare allocate and reconcileAdjust are audited by their callers, not here.
+        List<AuditEvent> alice = AuditRecords.of(jdbc, "BALANCE", ALICE);
+        assertThat(alice)
+                .extracting(e -> e.getAction() + ":" + e.getReason())
+                .containsExactly(
+                        "FEE_ADJUST:ORDER:9",
+                        "FUNDS_DUST:RESET:r1",
+                        "FUNDS_RECLAIM:RESET:r1",
+                        "FUNDS_RECLAIM:RESET:r1");
+        assertThat(alice.get(0).getBefore()).contains("{\"asset\":\"USD\",\"available\":\"997.5");
+        assertThat(alice.get(0).getAfter()).contains("{\"asset\":\"USD\",\"available\":\"998");
+        assertThat(alice.get(2).getAfter()).contains("{\"asset\":\"USD\",\"available\":\"0");
+        assertThat(AuditRecords.of(jdbc, "BALANCE", "0"))
+                .extracting(e -> e.getAction() + ":" + e.getReason())
+                .containsExactly("FEE_ADJUST:ACTIVITY:cfee-1");
     }
 
     @Test

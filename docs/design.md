@@ -641,6 +641,22 @@ message CheckResponse {
 
 成交入账这类高频、由 Alpaca 回报驱动的变更不逐条写审计，它们已有不可修改的 `ledger_entry` 和 `order_fill` 记录。
 
+**实现（P6-T04）：** 资源类型与记录位置如下（用户决定 2026-12-09：审计记在业务入口；本地拒单记为 `ORDER_CREATE` 的 `FAILURE`）。
+
+| 动作编码 | 资源类型（资源 ID） | 记录位置与执行者 |
+| --- | --- | --- |
+| `ACCOUNT_PROVISION` | `USER_PROFILE`（用户 ID） | 开户结果写入档案时：`FUNDED` 为 `SUCCESS`；`INSUFFICIENT_PLATFORM_FUNDS` 为 `FAILURE`（错误码同名）；调 ledger 失败为 `FAILURE` `LEDGER_UNAVAILABLE`。执行者是用户本人（`GET /api/me` 触发） |
+| `PROFILE_UPDATE` | `USER_PROFILE`（用户 ID） | 修改偏好 |
+| `ORDER_CREATE` | `ORDER`（订单 ID） | 冻结成功（`NEW → FUNDS_FROZEN`）为 `SUCCESS`；下单流程中的本地拒单（风控、R08、冻结被拒、ledger 不可用等）为 `FAILURE`，错误码是 `rejectReason`，订单本身照常保存。策略、重置单的 `onBehalfOf` 为订单用户 |
+| `ORDER_CANCEL` | `ORDER`（订单 ID） | 在行锁下检查并置 `CANCEL_REQUESTED`；不是本人的订单（`ORDER_NOT_FOUND`）、不可撤（`ORDER_NOT_CANCELABLE`）记 `FAILURE`；已经是 `CANCEL_REQUESTED` 的重复撤单照常返回并记 `SUCCESS` |
+| `ORDER_RECOVER` | `ORDER`（订单 ID） | 恢复任务（执行者 `system:order-recovery`）：`UNKNOWN` 订单在 Alpaca 查到后按快照推进（原因 `found at Alpaca: <状态>`）；查不到时置 `SUBMITTING` 重新提交（原因 `not found at Alpaca, resubmitted`）；停在 `NEW` 的订单解冻后 `REJECTED_LOCAL`。未完结订单的轮询不记 |
+| `FUNDS_ALLOCATE` | `BALANCE`（用户 ID） | 开户划拨（只有真的划拨时记，执行者 `system:svc-account`，`onBehalfOf` 为用户，原因 `account opening`）；管理员补发（原因是管理员填写的理由） |
+| `FUNDS_RECLAIM` / `FUNDS_DUST` | `BALANCE`（用户 ID） | ledger 的 reclaim / dust（目前只有测试调用），原因 `refType:refId` |
+| `FUNDS_FREEZE` / `FUNDS_RELEASE` | `FREEZE`（订单 ID） | 冻结（`onBehalfOf` 为用户）、解冻；order 调用时执行者 `system:svc-order`，订单终态由 `system:ledger-order-events` 解冻。快照含冻结行和该资产的余额 |
+| `BALANCE_INIT` | `BALANCE`（`0`） | PLATFORM 初始化，执行者 `system:ledger-platform-init` |
+| `BALANCE_ADJUST` | `RECONCILE_DIFF`（差异 ID） | 管理员确认对账差异，原因是管理员填写的理由；快照含差异和 PLATFORM 该资产的余额 |
+| `FEE_ADJUST` | `BALANCE`（用户 ID，归 PLATFORM 时为 `0`） | 手续费调整（目前只有测试调用） |
+
 #### 5.9.2 审计记录结构
 
 ```text
@@ -700,6 +716,10 @@ sequenceDiagram
   - 执行者：`AuditContext.runAsSystem` 声明的系统执行者 → 服务 client 令牌（`client_id`、`service-account-*` 或带 `internal.*` scope）记为 `SYSTEM`、`system:<client>`（用户决定 2026-12-08）→ 用户令牌（有 `admin` 角色为 `ADMIN`，否则 `USER`，ID 为 `sub`）→ 无令牌时 `system:<应用名>`。`onBehalfOf` 取注解表达式，其次 `AuditContext.runOnBehalfOf`。
   - 快照用服务的 `JsonMapper` 序列化（金额与接口一致为字符串），去掉 `@AuditMasked` 属性和名称像密钥的属性 / Map 键（password、secret、token、credential、cipher、apiKey、keyId 等），任意层级。
   - `audit_outbox` 由 common-kafka 的 `OutboxFactory` 为它单独建一个投递线程，规则、配置（`crypto-trading.outbox.*`）、指标与 `outbox` 相同（指标带 `table` 标签）。
+- **补充（P6-T04）：**
+  - 已处理的失败：`@Audited` 新增 `failedWhen`（SpEL，调用成功后求值，为真时记 `FAILURE`）和 `errorCode`（SpEL，空时为 `FAILED`）。这种失败不抛异常，业务事务照常提交，审计记录写在业务事务里（如本地拒单：订单以 `REJECTED_LOCAL` 保存，记录 `ORDER_CREATE` `FAILURE`）。
+  - 失败记录的写入时机：被注解的方法自己开启事务时（调用前没有事务），`FAILURE` / `DENIED` 在业务事务回滚、连接归还之后再写（排在事务 advice 外层的 `PendingFailures`）。原因：业务事务还占着连接时再开 `REQUIRES_NEW`，每个线程要两个连接，并发失败多时连接池耗尽、互相等待（ledger 50 个并发冻结被拒时出现过）。在调用方已开启的事务中失败时，仍然立即另起事务记录。
+  - 切面只对经过 Spring 代理的调用生效：需要审计的步骤放在单独的 bean 里（如 order 的 `OrderRecords`、ledger 的 `OpeningAllocation`、`PlatformRecords`），同一个类里的自调用不会被审计。
 
 #### 5.9.4 存储、防篡改与扩容
 

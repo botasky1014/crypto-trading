@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 
 import com.cryptotrading.alpaca.client.AlpacaTradingApi;
+import com.cryptotrading.events.audit.AuditEvent;
+import com.cryptotrading.ledger.AuditRecords;
 import com.cryptotrading.ledger.LedgerTestInfrastructure;
 import com.cryptotrading.ledger.model.dto.Posting;
 import com.cryptotrading.ledger.model.dto.PostingLeg;
@@ -162,6 +164,17 @@ class InternalApiIntegrationTest {
                         ALICE,
                         ALICE))
                 .isEqualTo(1);
+        // P6-T04: one FUNDS_ALLOCATE, by account's service client for alice; the repeat allocates and records nothing.
+        assertThat(AuditRecords.of(jdbc, "BALANCE", ALICE)).singleElement().satisfies(event -> {
+            assertThat(event.getAction()).isEqualTo("FUNDS_ALLOCATE");
+            assertThat(event.getResult()).isEqualTo("SUCCESS");
+            assertThat(event.getActorType()).isEqualTo("SYSTEM");
+            assertThat(event.getActorId()).isEqualTo("system:svc-account");
+            assertThat(event.getOnBehalfOf()).isEqualTo(ALICE);
+            assertThat(event.getReason()).isEqualTo("account opening");
+            assertThat(event.getBefore()).contains("{\"asset\":\"USD\",\"available\":\"0");
+            assertThat(event.getAfter()).contains("{\"asset\":\"USD\",\"available\":\"1000");
+        });
     }
 
     @Test
@@ -200,10 +213,15 @@ class InternalApiIntegrationTest {
         assertThat(shortOfFunds).bodyJson().extractingPath("$.fundingStatus").isEqualTo("INSUFFICIENT_PLATFORM_FUNDS");
         assertThat(usd(bob)).isZero();
         assertThat(usd("0")).isEqualByComparingTo("500");
+        // Nothing allocated, nothing audited here (account records ACCOUNT_PROVISION FAILURE).
+        assertThat(AuditRecords.of(jdbc, "BALANCE", bob)).isEmpty();
 
         fundPlatform("600");
         assertThat(provision(bob)).bodyJson().extractingPath("$.fundingStatus").isEqualTo("FUNDED");
         assertThat(usd(bob)).isEqualByComparingTo("1000");
+        assertThat(AuditRecords.of(jdbc, "BALANCE", bob))
+                .extracting(e -> e.getAction() + ":" + e.getResult())
+                .containsExactly("FUNDS_ALLOCATE:SUCCESS");
     }
 
     @Test
@@ -251,6 +269,27 @@ class InternalApiIntegrationTest {
                 mvc.delete().uri("/internal/freezes/999").with(ledgerScope()).exchange();
         assertThat(unknown).hasStatus(404);
         assertThat(unknown).bodyJson().extractingPath("$.code").isEqualTo("FREEZE_NOT_FOUND");
+
+        // P6-T04: every freeze and release attempt, refused ones as FAILURE with their code.
+        List<AuditEvent> order42 = AuditRecords.of(jdbc, "FREEZE", "42");
+        assertThat(order42)
+                .extracting(e -> e.getAction() + ":" + e.getResult() + ":" + e.getErrorCode())
+                .containsExactly(
+                        "FUNDS_FREEZE:SUCCESS:null",
+                        "FUNDS_FREEZE:SUCCESS:null",
+                        "FUNDS_FREEZE:FAILURE:FREEZE_CONFLICT",
+                        "FUNDS_RELEASE:SUCCESS:null",
+                        "FUNDS_RELEASE:SUCCESS:null");
+        assertThat(order42.get(0).getBefore()).isNull();
+        assertThat(order42.get(0).getOnBehalfOf()).isEqualTo(ALICE);
+        assertThat(order42.get(0).getAfter()).contains("\"status\":\"ACTIVE\"", "\"available\":\"749.75");
+        assertThat(order42.get(3).getAfter()).contains("\"status\":\"CLOSED\"", "\"available\":\"1000");
+        assertThat(AuditRecords.of(jdbc, "FREEZE", "43"))
+                .extracting(e -> e.getResult() + ":" + e.getErrorCode())
+                .containsExactly("FAILURE:INSUFFICIENT_BALANCE");
+        assertThat(AuditRecords.of(jdbc, "FREEZE", "999"))
+                .extracting(e -> e.getAction() + ":" + e.getErrorCode())
+                .containsExactly("FUNDS_RELEASE:FREEZE_NOT_FOUND");
     }
 
     @Test

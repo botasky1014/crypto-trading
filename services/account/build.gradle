@@ -18,6 +18,8 @@ dependencies {
     implementation 'org.springframework.cloud:spring-cloud-starter-vault-config'
     // ledger.events (P4-T06): an admin top-up turns INSUFFICIENT_PLATFORM_FUNDS into FUNDED.
     implementation project(':libs:common-kafka')
+    // Audit records of account opening and preference changes (P6-T04).
+    implementation project(':libs:common-audit')
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-flyway'
@@ -40,6 +42,7 @@ dependencies {
     integrationTestImplementation project(':libs:common-mybatis')
     integrationTestImplementation project(':libs:ledger-api')
     integrationTestImplementation project(':libs:common-kafka')
+    integrationTestImplementation project(':libs:common-audit')
     integrationTestImplementation 'io.micrometer:micrometer-core'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'

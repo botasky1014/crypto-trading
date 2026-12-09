@@ -77,6 +77,7 @@ class RecoveryServiceImplTest {
     void setUp() {
         given(limiter.tryAcquire(RateLimitPriority.SYSTEM_QUERY)).willReturn(ALLOWED);
         given(snapshots.applySnapshot(anyLong(), any())).willReturn(TradeUpdateOutcome.APPLIED);
+        given(snapshots.recoverUnknown(anyLong(), any())).willReturn(TradeUpdateOutcome.APPLIED);
     }
 
     static Order order(long id, OrderStatus status) {
@@ -107,7 +108,7 @@ class RecoveryServiceImplTest {
         assertThat(service.recoverUnknown()).isEqualTo(1);
 
         then(orders).should().selectUnchangedSince(List.of(OrderStatus.UNKNOWN), NOW.minusSeconds(5), 0L, 50);
-        then(snapshots).should().applySnapshot(1, atAlpaca);
+        then(snapshots).should().recoverUnknown(1, atAlpaca);
         then(submitService).shouldHaveNoInteractions();
     }
 
@@ -132,8 +133,8 @@ class RecoveryServiceImplTest {
         assertThat(service.recoverUnknown()).isEqualTo(2);
 
         then(submitService).shouldHaveNoInteractions();
-        then(snapshots).should(never()).applySnapshot(eq(3L), any());
-        then(snapshots).should().applySnapshot(eq(4L), any());
+        then(snapshots).should(never()).recoverUnknown(eq(3L), any());
+        then(snapshots).should().recoverUnknown(eq(4L), any());
     }
 
     @Test
@@ -191,16 +192,16 @@ class RecoveryServiceImplTest {
                 .willReturn(List.of(order(30, OrderStatus.NEW), order(31, OrderStatus.NEW)));
         given(ledger.release(30)).willReturn(true);
         given(ledger.release(31)).willReturn(false);
-        given(orderRecords.rejectLocally(any(), anyString())).willReturn(true);
+        given(orderRecords.rejectStuck(any(), anyString())).willReturn(true);
 
         assertThat(service.releaseStuckNew()).isEqualTo(1);
 
         then(orderRecords)
                 .should()
-                .rejectLocally(org.mockito.ArgumentMatchers.argThat(o -> o.getId() == 30), eq("LEDGER_UNAVAILABLE"));
+                .rejectStuck(org.mockito.ArgumentMatchers.argThat(o -> o.getId() == 30), eq("LEDGER_UNAVAILABLE"));
         then(orderRecords)
                 .should(never())
-                .rejectLocally(org.mockito.ArgumentMatchers.argThat(o -> o.getId() == 31), anyString());
+                .rejectStuck(org.mockito.ArgumentMatchers.argThat(o -> o.getId() == 31), anyString());
         then(alpaca).shouldHaveNoInteractions();
     }
 

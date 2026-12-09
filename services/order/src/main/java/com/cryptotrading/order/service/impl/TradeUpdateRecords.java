@@ -1,6 +1,7 @@
 package com.cryptotrading.order.service.impl;
 
 import com.cryptotrading.alpaca.model.stream.TradeUpdate;
+import com.cryptotrading.common.audit.Audited;
 import com.cryptotrading.common.core.money.Decimals;
 import com.cryptotrading.order.converter.OrderConverter;
 import com.cryptotrading.order.mapper.OrderFillMapper;
@@ -180,6 +181,21 @@ class TradeUpdateRecords {
      */
     @Transactional
     public TradeUpdateOutcome applySnapshot(long orderId, com.cryptotrading.alpaca.model.trading.Order reported) {
+        return applyReported(orderId, reported);
+    }
+
+    /** {@link #applySnapshot} for an UNKNOWN order Alpaca knows (P5-T07), recorded as ORDER_RECOVER (P6-T04). */
+    @Transactional
+    @Audited(
+            action = "ORDER_RECOVER",
+            resourceType = OrderSnapshots.ORDER,
+            resourceId = "#orderId",
+            reason = "'found at Alpaca: ' + #reported.status()")
+    public TradeUpdateOutcome recoverUnknown(long orderId, com.cryptotrading.alpaca.model.trading.Order reported) {
+        return applyReported(orderId, reported);
+    }
+
+    private TradeUpdateOutcome applyReported(long orderId, com.cryptotrading.alpaca.model.trading.Order reported) {
         Order order = orders.selectForUpdate(orderId);
         if (order == null) {
             log.warn("Alpaca order {} for unknown order {}", reported.id(), orderId);

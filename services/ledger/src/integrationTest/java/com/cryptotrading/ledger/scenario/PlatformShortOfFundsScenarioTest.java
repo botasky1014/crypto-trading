@@ -7,6 +7,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import com.cryptotrading.alpaca.client.AlpacaTradingApi;
 import com.cryptotrading.alpaca.model.trading.Account;
 import com.cryptotrading.common.core.money.Decimals;
+import com.cryptotrading.ledger.AuditRecords;
 import com.cryptotrading.ledger.LedgerTestInfrastructure;
 import com.cryptotrading.ledger.job.PlatformInitJob;
 import com.jayway.jsonpath.JsonPath;
@@ -163,6 +164,15 @@ class PlatformShortOfFundsScenarioTest {
         assertThat(refused).bodyJson().extractingPath("$.code").isEqualTo("INSUFFICIENT_PLATFORM_FUNDS");
         assertThat(usd(BOB)).isZero();
         assertThat(usd("0")).isEqualByComparingTo("500");
+        // P6-T04: the refused top-up is a FAILURE record of the admin, with the reason.
+        assertThat(AuditRecords.of(jdbc, "BALANCE", BOB)).singleElement().satisfies(event -> {
+            assertThat(event.getAction()).isEqualTo("FUNDS_ALLOCATE");
+            assertThat(event.getResult()).isEqualTo("FAILURE");
+            assertThat(event.getErrorCode()).isEqualTo("INSUFFICIENT_PLATFORM_FUNDS");
+            assertThat(event.getActorType()).isEqualTo("ADMIN");
+            assertThat(event.getActorId()).isEqualTo(ADMIN);
+            assertThat(event.getReason()).isEqualTo("opening after shortage");
+        });
 
         // 1,000 USD deposited at Alpaca; the reconciliation books the difference to PLATFORM.
         alpacaCash("2500");
@@ -181,6 +191,21 @@ class PlatformShortOfFundsScenarioTest {
                         assertThat(new BigDecimal(available.toString())).isEqualByComparingTo("1000"));
         assertThat(usd(BOB)).isEqualByComparingTo("1000");
         assertThat(usd("0")).isEqualByComparingTo("500");
+        assertThat(AuditRecords.of(jdbc, "BALANCE", BOB)).hasSize(2).last().satisfies(event -> {
+            assertThat(event.getAction()).isEqualTo("FUNDS_ALLOCATE");
+            assertThat(event.getResult()).isEqualTo("SUCCESS");
+            assertThat(event.getActorId()).isEqualTo(ADMIN);
+            assertThat(event.getReason()).isEqualTo("opening after shortage");
+            assertThat(event.getBefore()).contains("{\"asset\":\"USD\",\"available\":\"0");
+            assertThat(event.getAfter()).contains("{\"asset\":\"USD\",\"available\":\"1000");
+        });
+        // The confirmed reconciliation difference in between (BALANCE_ADJUST).
+        assertThat(AuditRecords.of(
+                        jdbc,
+                        "RECONCILE_DIFF",
+                        jdbc.queryForObject("SELECT id::text FROM reconcile_diff", String.class)))
+                .extracting(e -> e.getAction() + ":" + e.getResult())
+                .containsExactly("BALANCE_ADJUST:SUCCESS");
 
         // The admin's posting: ALLOCATE, ref ADMIN / the admin's id, balanced, and its event for account.
         assertThat(jdbc.queryForList(

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptotrading.alpaca.client.AlpacaTradingApi;
 import com.cryptotrading.events.order.OrderEvent;
+import com.cryptotrading.ledger.AuditRecords;
 import com.cryptotrading.ledger.LedgerTestInfrastructure;
 import com.cryptotrading.ledger.OrderEvents;
 import com.cryptotrading.ledger.model.dto.Posting;
@@ -154,6 +155,15 @@ class OrderEventsIntegrationTest {
         assertThat((BigDecimal) freeze(2).get("released")).isEqualByComparingTo("301.25");
         assertThat(freeze(2)).containsEntry("status", "CLOSED");
         LedgerTestInfrastructure.assertConsistent(jdbc);
+        // P6-T04: the release of the final order, by the listener; the fill itself is not audited.
+        assertThat(AuditRecords.of(jdbc, "FREEZE", "2"))
+                .filteredOn(e -> e.getAction().equals("FUNDS_RELEASE"))
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.getActorId()).isEqualTo("system:ledger-order-events");
+                    assertThat(event.getBefore()).contains("\"status\":\"ACTIVE\"");
+                    assertThat(event.getAfter()).contains("\"status\":\"CLOSED\"", "\"released\":\"301.25");
+                });
     }
 
     @Test

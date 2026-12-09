@@ -75,7 +75,7 @@ class OrderServiceImplTest {
             call.<Order>getArgument(0).setCreatedAt(Instant.parse("2026-12-07T12:00:00Z"));
             return true;
         });
-        given(records.rejectLocally(any(), anyString())).willAnswer(call -> {
+        given(records.rejectNew(any(), anyString())).willAnswer(call -> {
             Order order = call.getArgument(0);
             order.setStatus(OrderStatus.REJECTED_LOCAL);
             order.setRejectReason(call.getArgument(1));
@@ -246,7 +246,7 @@ class OrderServiceImplTest {
         given(ledger.release(42L)).willReturn(false);
 
         assertThat(place(limit(OrderSide.BUY, "0.001", "50000")).status()).isEqualTo(OrderStatus.NEW);
-        verify(records, never()).rejectLocally(any(), anyString());
+        verify(records, never()).rejectNew(any(), anyString());
     }
 
     @Test

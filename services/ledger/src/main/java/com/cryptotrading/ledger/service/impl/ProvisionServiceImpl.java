@@ -14,7 +14,6 @@ import com.cryptotrading.ledger.model.Accounts;
 import com.cryptotrading.ledger.model.entity.AccountBalance;
 import com.cryptotrading.ledger.model.entity.LedgerEntry;
 import com.cryptotrading.ledger.model.enums.EntryType;
-import com.cryptotrading.ledger.service.LedgerService;
 import com.cryptotrading.ledger.service.ProvisionService;
 import java.math.BigDecimal;
 import java.util.List;
@@ -32,17 +31,17 @@ public class ProvisionServiceImpl implements ProvisionService {
 
     static final String REF_PROVISION = "PROVISION";
 
-    private final LedgerService ledger;
+    private final OpeningAllocation opening;
     private final AccountBalanceMapper balances;
     private final LedgerEntryMapper entries;
     private final LedgerProperties properties;
 
     public ProvisionServiceImpl(
-            LedgerService ledger,
+            OpeningAllocation opening,
             AccountBalanceMapper balances,
             LedgerEntryMapper entries,
             LedgerProperties properties) {
-        this.ledger = ledger;
+        this.opening = opening;
         this.balances = balances;
         this.entries = entries;
         this.properties = properties;
@@ -75,7 +74,7 @@ public class ProvisionServiceImpl implements ProvisionService {
         if (Decimals.lt(platformUsd, amount)) {
             return response(userId, FundingStatus.INSUFFICIENT_PLATFORM_FUNDS, false);
         }
-        ledger.allocate(userId, amount, REF_PROVISION, userId);
+        opening.allocate(userId, amount);
         return response(userId, FundingStatus.FUNDED, true);
     }
 

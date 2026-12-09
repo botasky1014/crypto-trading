@@ -35,7 +35,9 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>Order of the advice: {@code @Transactional} must be the outer advice so that the record is written in the
  * business transaction. Both advisors have the lowest precedence by default, where their order is not defined, so
- * the transaction advisor is moved one step ahead ({@link TransactionAdvisorFirst}).
+ * the transaction advisor is moved one step ahead ({@link TransactionAdvisorFirst}). A third advice, outside the
+ * transaction, writes the FAILURE / DENIED records of a call that started its own transaction after that transaction
+ * ended ({@link PendingFailures}).
  */
 @AutoConfiguration(
         after = TransactionAutoConfiguration.class,
@@ -84,6 +86,16 @@ public class AuditAutoConfiguration {
                 AnnotationMatchingPointcut.forMethodAnnotation(Audited.class),
                 new AuditInterceptor(recorder, snapshots));
         advisor.setOrder(Ordered.LOWEST_PRECEDENCE);
+        return advisor;
+    }
+
+    /** Outside the transaction advice: failure records of a call that started the transaction come after it. */
+    @Bean
+    @Role(BeanDefinition.ROLE_INFRASTRUCTURE)
+    static Advisor auditedFailuresAdvisor(ObjectProvider<AuditRecorder> recorder) {
+        DefaultPointcutAdvisor advisor = new DefaultPointcutAdvisor(
+                AnnotationMatchingPointcut.forMethodAnnotation(Audited.class), new PendingFailures(recorder));
+        advisor.setOrder(Ordered.HIGHEST_PRECEDENCE);
         return advisor;
     }
 

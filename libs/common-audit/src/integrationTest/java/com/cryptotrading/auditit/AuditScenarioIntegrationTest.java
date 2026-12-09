@@ -17,7 +17,13 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,7 +50,14 @@ import org.testcontainers.utility.DockerImageName;
  * switched off, so every record stays in audit_outbox and is decoded from there (delivery: {@link
  * AuditDeliveryIntegrationTest}).
  */
-@SpringBootTest(classes = AuditTestApplication.class, properties = "crypto-trading.outbox.enabled=false")
+@SpringBootTest(
+        classes = AuditTestApplication.class,
+        properties = {
+            "crypto-trading.outbox.enabled=false",
+            // A small pool: concurrent failures must not need a second connection per thread (P6-T04).
+            "spring.datasource.hikari.maximum-pool-size=4",
+            "spring.datasource.hikari.connection-timeout=5000"
+        })
 @AutoConfigureMockMvc
 @Testcontainers
 class AuditScenarioIntegrationTest {
@@ -140,6 +153,80 @@ class AuditScenarioIntegrationTest {
             assertThat(event.getAfter()).isNull();
             assertThat(event.getReason()).isEqualTo("mistake");
         });
+    }
+
+    /**
+     * P6-T04: the failure record of a call that started its own transaction is written after that transaction
+     * returned its connection, so failures on more threads than the pool has connections do not starve each other.
+     */
+    @Test
+    void concurrentFailuresDoNotExhaustThePool() throws Exception {
+        Wallet wallet = wallets.create("u-1");
+        jdbc.execute("TRUNCATE audit_outbox");
+        int threads = 16;
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        List<Future<Throwable>> outcomes = new ArrayList<>();
+        try {
+            for (int i = 0; i < threads; i++) {
+                outcomes.add(executor.submit(() -> {
+                    start.await();
+                    try {
+                        wallets.deposit(wallet.id(), new BigDecimal("-30"), "mistake");
+                        return null;
+                    } catch (RuntimeException e) {
+                        return e;
+                    }
+                }));
+            }
+            start.countDown();
+            for (Future<Throwable> outcome : outcomes) {
+                assertThat(outcome.get(60, TimeUnit.SECONDS)).isInstanceOf(BusinessException.class);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(audit())
+                .hasSize(threads)
+                .allSatisfy(event -> assertThat(event.getErrorCode()).isEqualTo("NEGATIVE_AMOUNT"));
+    }
+
+    /** Inside a transaction its caller started, the failure record is written in a transaction of its own at once. */
+    @Test
+    void failureInsideTheCallersTransactionIsStillRecorded() {
+        Wallet wallet = wallets.create("u-1");
+        jdbc.execute("TRUNCATE audit_outbox");
+
+        assertThatThrownBy(() -> new TransactionTemplate(transactionManager)
+                        .executeWithoutResult(status -> wallets.deposit(wallet.id(), new BigDecimal("-30"), "mistake")))
+                .isInstanceOf(BusinessException.class);
+
+        assertThat(audit())
+                .extracting(e -> e.getResult() + ":" + e.getErrorCode())
+                .containsExactly("FAILURE:NEGATIVE_AMOUNT");
+    }
+
+    /** failedWhen (P6-T04): a refusal that is stored, not thrown, commits and is recorded as FAILURE. */
+    @Test
+    void handledFailureCommitsAndIsRecordedAsFailure() {
+        Wallet wallet = wallets.create("u-1");
+        jdbc.execute("TRUNCATE audit_outbox");
+
+        assertThat(wallets.withdraw(wallet.id(), new BigDecimal("500"))).isFalse();
+        assertThat(wallets.withdraw(wallet.id(), new BigDecimal("30"))).isTrue();
+
+        assertThat(balance(wallet.id())).isEqualByComparingTo("70");
+        List<AuditEvent> events = audit();
+        assertThat(events).hasSize(2);
+        assertThat(events.get(0).getResult()).isEqualTo("FAILURE");
+        assertThat(events.get(0).getErrorCode()).isEqualTo("INSUFFICIENT_BALANCE");
+        assertThat(events.get(0).getAfter()).contains("\"balance\":\"100.");
+        // The refusal was stored (the business transaction committed).
+        assertThat(jdbc.queryForObject("SELECT note FROM wallet WHERE id = ?", String.class, wallet.id()))
+                .isEqualTo("withdrawal refused");
+        assertThat(events.get(1).getResult()).isEqualTo("SUCCESS");
+        assertThat(events.get(1).getErrorCode()).isNull();
+        assertThat(events.get(1).getAfter()).contains("\"balance\":\"70.");
     }
 
     @Test

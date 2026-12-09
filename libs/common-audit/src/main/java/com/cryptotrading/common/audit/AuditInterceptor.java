@@ -28,6 +28,9 @@ final class AuditInterceptor implements MethodInterceptor {
     /** Resource id of a failure record whose id could not be determined. */
     static final String UNKNOWN_RESOURCE = "-";
 
+    /** Error code of a {@link Audited#failedWhen()} failure without {@link Audited#errorCode()}. */
+    static final String FAILED = "FAILED";
+
     private final ObjectProvider<AuditRecorder> recorder;
     private final ObjectProvider<AuditSnapshots> snapshots;
     private final AuditExpressions expressions = new AuditExpressions();
@@ -75,6 +78,14 @@ final class AuditInterceptor implements MethodInterceptor {
                     + method.getDeclaringClass().getName() + "." + method.getName() + " is null after the call");
         }
         String after = auditSnapshots.snapshot(audited.resourceType(), resourceId);
+        boolean failed = expressions.test(audited.failedWhen(), method, args, result);
+        String failureCode = null;
+        if (failed) {
+            failureCode = expressions.text(audited.errorCode(), method, args, result);
+            if (failureCode == null) {
+                failureCode = FAILED;
+            }
+        }
         auditRecorder.write(new AuditRecord(
                 audited.action(),
                 audited.resourceType(),
@@ -82,8 +93,8 @@ final class AuditInterceptor implements MethodInterceptor {
                 actor,
                 onBehalfOf(audited, method, args, result, false),
                 request,
-                AuditResult.SUCCESS,
-                null,
+                failed ? AuditResult.FAILURE : AuditResult.SUCCESS,
+                failureCode,
                 before,
                 after,
                 expressions.text(audited.reason(), method, args, result)));
@@ -102,7 +113,7 @@ final class AuditInterceptor implements MethodInterceptor {
             Throwable error) {
         try {
             boolean denied = isDenied(error);
-            auditRecorder.writeSeparately(new AuditRecord(
+            AuditRecord record = new AuditRecord(
                     audited.action(),
                     audited.resourceType(),
                     idBefore == null ? UNKNOWN_RESOURCE : idBefore,
@@ -113,7 +124,10 @@ final class AuditInterceptor implements MethodInterceptor {
                     errorCode(error, denied),
                     before,
                     null,
-                    expressions.textOrNull(audited.reason(), method, args, null)));
+                    expressions.textOrNull(audited.reason(), method, args, null));
+            if (!PendingFailures.defer(record)) {
+                auditRecorder.writeSeparately(record);
+            }
         } catch (RuntimeException | Error recordError) {
             // The business error is what the caller must see; the lost record is logged loudly.
             log.error(

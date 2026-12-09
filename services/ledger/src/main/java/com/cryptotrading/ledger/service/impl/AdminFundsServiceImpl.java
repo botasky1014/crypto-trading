@@ -2,6 +2,7 @@ package com.cryptotrading.ledger.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.cryptotrading.api.ledger.BalanceResponse;
+import com.cryptotrading.common.audit.Audited;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.ledger.exception.LedgerErrorCode;
 import com.cryptotrading.ledger.mapper.AccountBalanceMapper;
@@ -21,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Admin top-up (P4-T06). Only users whose account was opened (balance rows exist) can get funds, so a mistyped id
- * does not create an account. The reason is logged until the audit log takes it over (P6).
+ * does not create an account. Audited as FUNDS_ALLOCATE with the admin's reason (P6-T04).
  */
 @Service
 public class AdminFundsServiceImpl implements AdminFundsService {
@@ -38,9 +39,13 @@ public class AdminFundsServiceImpl implements AdminFundsService {
         this.balances = balances;
     }
 
-    // AUDIT: FUNDS_ALLOCATE
     @Override
     @Transactional
+    @Audited(
+            action = "FUNDS_ALLOCATE",
+            resourceType = LedgerSnapshots.BALANCE,
+            resourceId = "#userId",
+            reason = "#reason")
     public AllocateFundsResponse allocate(String userId, BigDecimal amount, String reason, String adminId) {
         if (Accounts.PLATFORM_USER_ID.equals(userId)) {
             throw new BusinessException(LedgerErrorCode.INVALID_ACCOUNT, "PLATFORM is not a user account");

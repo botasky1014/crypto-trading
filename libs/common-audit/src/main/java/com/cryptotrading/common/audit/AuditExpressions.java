@@ -41,6 +41,17 @@ final class AuditExpressions {
         return text.isBlank() ? null : text;
     }
 
+    /** The expression's value as a boolean; false for an empty expression or a null value. */
+    boolean test(String expression, Method method, @Nullable Object[] args, @Nullable Object result) {
+        if (expression.isBlank()) {
+            return false;
+        }
+        MethodBasedEvaluationContext context = new MethodBasedEvaluationContext(null, method, args, parameterNames);
+        context.setVariable(RESULT, result);
+        return Boolean.TRUE.equals(
+                cache.computeIfAbsent(expression, parser::parseExpression).getValue(context, Boolean.class));
+    }
+
     /** Like {@link #text}, but null when the expression fails (e.g. {@code #result.id} before the call). */
     @Nullable
     String textOrNull(String expression, Method method, @Nullable Object[] args, @Nullable Object result) {

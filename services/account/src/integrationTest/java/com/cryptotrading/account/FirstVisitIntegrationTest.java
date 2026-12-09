@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 
 import com.cryptotrading.account.listener.LedgerEventsListener;
+import com.cryptotrading.events.audit.AuditEvent;
 import com.cryptotrading.events.ledger.BalanceChanged;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -174,6 +175,28 @@ class FirstVisitIntegrationTest {
                 .extractingByKey("preferences")
                 .isEqualTo(Map.of("language", "en-US", "theme", "DARK", "priceColor", "GREEN_UP"));
         assertThat(again).containsEntry("createdAt", first.get("createdAt"));
+
+        // P6-T04: the change is audited with the preferences before and after.
+        assertThat(audit(userId))
+                .filteredOn(event -> event.getAction().equals("PROFILE_UPDATE"))
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.getResult()).isEqualTo("SUCCESS");
+                    assertThat(event.getActorType()).isEqualTo("USER");
+                    assertThat(event.getActorId()).isEqualTo(userId);
+                    assertThat(event.getBefore()).contains("\"priceColor\":\"RED_UP\"", "\"theme\":null");
+                    assertThat(event.getAfter()).contains("\"priceColor\":\"GREEN_UP\"", "\"theme\":\"DARK\"");
+                });
+    }
+
+    private List<AuditEvent> audit(String userId) {
+        return AuditRecords.of(jdbc, "USER_PROFILE", userId);
+    }
+
+    private List<AuditEvent> provisionRecords(String userId) {
+        return audit(userId).stream()
+                .filter(event -> event.getAction().equals("ACCOUNT_PROVISION"))
+                .toList();
     }
 
     @Test
@@ -207,6 +230,13 @@ class FirstVisitIntegrationTest {
         assertThat(LedgerStub.provisionCalls(userId)).isEqualTo(1);
         assertThat(fundingStatus(userId)).isEqualTo("FUNDED");
         assertThat(provisions("funded") - funded).isEqualTo(1);
+        // P6-T04: one ACCOUNT_PROVISION record, PENDING before and FUNDED after.
+        assertThat(provisionRecords(userId)).singleElement().satisfies(event -> {
+            assertThat(event.getResult()).isEqualTo("SUCCESS");
+            assertThat(event.getActorId()).isEqualTo(userId);
+            assertThat(event.getBefore()).contains("\"fundingStatus\":\"PENDING\"");
+            assertThat(event.getAfter()).contains("\"fundingStatus\":\"FUNDED\"");
+        });
         // The call carried the client_credentials token of svc-account, not the user's token.
         assertThat(LedgerStub.PROVISION_CALLS.stream()
                         .filter(c -> c.getKey().equals(userId))
@@ -248,6 +278,11 @@ class FirstVisitIntegrationTest {
 
         assertThat(LedgerStub.provisionCalls(userId)).isEqualTo(1);
         assertThat(provisions("insufficient_platform_funds") - insufficient).isEqualTo(1);
+        assertThat(provisionRecords(userId)).singleElement().satisfies(event -> {
+            assertThat(event.getResult()).isEqualTo("FAILURE");
+            assertThat(event.getErrorCode()).isEqualTo("INSUFFICIENT_PLATFORM_FUNDS");
+            assertThat(event.getAfter()).contains("\"fundingStatus\":\"INSUFFICIENT_PLATFORM_FUNDS\"");
+        });
     }
 
     @Test
@@ -264,6 +299,12 @@ class FirstVisitIntegrationTest {
 
         assertThat(me(userId).getBody()).containsEntry("fundingStatus", "FUNDED");
         assertThat(LedgerStub.provisionCalls(userId)).isEqualTo(2);
+        // Both attempts are audited: the failed one with the profile left PENDING.
+        assertThat(provisionRecords(userId))
+                .extracting(AuditEvent::getResult, AuditEvent::getErrorCode)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("FAILURE", "LEDGER_UNAVAILABLE"),
+                        org.assertj.core.groups.Tuple.tuple("SUCCESS", null));
     }
 
     /** The ALLOCATE event ledger writes for the user's side of a posting. */

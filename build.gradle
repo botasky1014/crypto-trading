@@ -13,6 +13,14 @@ def checkNoChinese = tasks.register('checkNoChinese', Exec) {
     workingDir = layout.projectDirectory.asFile
 }
 
+// P6-T04: the audit markers of P1-P5 are all replaced by @Audited; none may come back.
+def checkNoAuditMarkers = tasks.register('checkNoAuditMarkers', Exec) {
+    group = 'verification'
+    description = 'Fails if code still contains audit marker comments (scripts/check-no-audit-markers.sh).'
+    commandLine layout.projectDirectory.file('scripts/check-no-audit-markers.sh').asFile.absolutePath
+    workingDir = layout.projectDirectory.asFile
+}
+
 tasks.named('check') {
-    dependsOn checkNoChinese
+    dependsOn checkNoChinese, checkNoAuditMarkers
 }

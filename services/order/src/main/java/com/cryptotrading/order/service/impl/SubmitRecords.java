@@ -1,5 +1,6 @@
 package com.cryptotrading.order.service.impl;
 
+import com.cryptotrading.common.audit.Audited;
 import com.cryptotrading.order.mapper.SubmitOutboxMapper;
 import com.cryptotrading.order.model.dto.StatusChange;
 import com.cryptotrading.order.model.entity.Order;
@@ -50,8 +51,14 @@ class SubmitRecords {
      * UNKNOWN (e.g. a trade update accepted it meanwhile).
      */
     @Transactional
+    @Audited(
+            action = "ORDER_RECOVER",
+            resourceType = OrderSnapshots.ORDER,
+            resourceId = "#order.id",
+            reason = "'not found at Alpaca, resubmitted'",
+            failedWhen = "!#result",
+            errorCode = "'" + OrderRecords.ORDER_CHANGED + "'")
     public boolean markResubmitting(Order order) {
-        // AUDIT: ORDER_RECOVER
         if (!status.apply(order, OrderEvent.RESUBMIT, StatusChange.none())) {
             return false;
         }

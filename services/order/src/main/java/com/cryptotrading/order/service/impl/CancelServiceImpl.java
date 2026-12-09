@@ -9,17 +9,15 @@ import com.cryptotrading.alpaca.ratelimit.RateLimitPriority;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.core.error.CommonErrorCode;
 import com.cryptotrading.order.converter.OrderConverter;
-import com.cryptotrading.order.exception.OrderErrorCode;
 import com.cryptotrading.order.mapper.OrderMapper;
 import com.cryptotrading.order.model.dto.OrderResponse;
-import com.cryptotrading.order.model.dto.StatusChange;
 import com.cryptotrading.order.model.entity.Order;
 import com.cryptotrading.order.model.enums.OrderSource;
 import com.cryptotrading.order.service.CancelService;
-import com.cryptotrading.order.service.OrderStatusService;
-import com.cryptotrading.order.statemachine.OrderEvent;
 import com.cryptotrading.order.statemachine.OrderStatus;
+import java.util.EnumSet;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,25 +32,25 @@ import org.springframework.stereotype.Service;
 @Service
 class CancelServiceImpl implements CancelService {
 
-    /** A guarded update lost to a concurrent change (e.g. a partial fill) is retried with the fresh row. */
-    private static final int ATTEMPTS = 3;
-
     private static final Logger log = LoggerFactory.getLogger(CancelServiceImpl.class);
 
+    /** Only these have the REQUEST_CANCEL transition (design.md 5.3.1). */
+    private static final Set<OrderStatus> CANCELABLE = EnumSet.of(OrderStatus.ACCEPTED, OrderStatus.PARTIALLY_FILLED);
+
     private final OrderMapper orders;
-    private final OrderStatusService status;
+    private final OrderRecords records;
     private final AlpacaTradingApi alpaca;
     private final AlpacaRateLimiter rateLimiter;
     private final OrderMetrics metrics;
 
     CancelServiceImpl(
             OrderMapper orders,
-            OrderStatusService status,
+            OrderRecords records,
             AlpacaTradingApi alpaca,
             AlpacaRateLimiter rateLimiter,
             OrderMetrics metrics) {
         this.orders = orders;
-        this.status = status;
+        this.records = records;
         this.alpaca = alpaca;
         this.rateLimiter = rateLimiter;
         this.metrics = metrics;
@@ -60,38 +58,42 @@ class CancelServiceImpl implements CancelService {
 
     @Override
     public OrderResponse cancel(String userId, long orderId) {
-        Order order = own(userId, orderId);
-        if (order.getStatus() == OrderStatus.CANCEL_REQUESTED) {
+        Order order = orders.selectById(orderId);
+        boolean own = order != null && userId.equals(order.getUserId());
+        if (own && order.getStatus() == OrderStatus.CANCEL_REQUESTED) {
             return OrderConverter.toResponse(order);
         }
-        requireCancelable(order);
-        RateLimitDecision token = order.getSource() == OrderSource.RESET
-                ? rateLimiter.tryAcquire(RateLimitPriority.ORDER)
-                : rateLimiter.tryAcquireUserOrder(userId);
-        if (!token.allowed()) {
-            metrics.cancel("no_token");
-            throw new BusinessException(
-                    CommonErrorCode.TOO_MANY_REQUESTS,
-                    "Too many order requests; retry in " + token.retryAfter().toSeconds() + " s");
+        boolean tokenTaken = false;
+        if (own && CANCELABLE.contains(order.getStatus())) {
+            RateLimitDecision token = order.getSource() == OrderSource.RESET
+                    ? rateLimiter.tryAcquire(RateLimitPriority.ORDER)
+                    : rateLimiter.tryAcquireUserOrder(userId);
+            if (!token.allowed()) {
+                metrics.cancel("no_token");
+                throw new BusinessException(
+                        CommonErrorCode.TOO_MANY_REQUESTS,
+                        "Too many order requests; retry in "
+                                + token.retryAfter().toSeconds() + " s");
+            }
+            tokenTaken = true;
         }
-        for (int attempt = 1; ; attempt++) {
-            // AUDIT: ORDER_CANCEL
-            if (status.apply(order, OrderEvent.REQUEST_CANCEL, StatusChange.none())) {
-                break;
-            }
-            order = own(userId, orderId);
-            if (order.getStatus() == OrderStatus.CANCEL_REQUESTED) {
-                return OrderConverter.toResponse(order);
-            }
-            requireCancelable(order);
-            if (attempt == ATTEMPTS) {
-                throw new BusinessException(OrderErrorCode.ORDER_NOT_CANCELABLE, "Order " + orderId + " is changing");
-            }
+        // Decided again under the row lock and audited as ORDER_CANCEL (P6-T04): a refusal (404 someone else's or no
+        // order, 409 not cancelable) is thrown there, without a token taken for it.
+        OrderRecords.CancelRequest request = records.requestCancel(userId, orderId);
+        Order requested = request.order();
+        if (!request.requested()) {
+            return OrderConverter.toResponse(requested);
         }
         log.info("Order {} of user {} cancel requested", orderId, userId);
-        send(order, "requested");
+        if (!tokenTaken) {
+            // Became cancelable after the first read (e.g. just accepted): the open orders poll sends the cancel.
+            log.info("Order {}: no token taken for the cancel; the open orders poll sends it", orderId);
+            metrics.cancel("deferred_to_poll");
+            return OrderConverter.toResponse(requested);
+        }
+        send(requested, "requested");
         Order current = orders.selectById(orderId);
-        return OrderConverter.toResponse(current == null ? order : current);
+        return OrderConverter.toResponse(current == null ? requested : current);
     }
 
     @Override
@@ -129,23 +131,6 @@ class CancelServiceImpl implements CancelService {
                     order.getId(),
                     e.toString());
             metrics.cancel("alpaca_failed");
-        }
-    }
-
-    private Order own(String userId, long orderId) {
-        Order order = orders.selectById(orderId);
-        if (order == null || !userId.equals(order.getUserId())) {
-            throw new BusinessException(OrderErrorCode.ORDER_NOT_FOUND, "Order " + orderId + " not found");
-        }
-        return order;
-    }
-
-    /** Only ACCEPTED and PARTIALLY_FILLED have the REQUEST_CANCEL transition (design.md 5.3.1). */
-    private static void requireCancelable(Order order) {
-        OrderStatus current = Objects.requireNonNull(order.getStatus());
-        if (current != OrderStatus.ACCEPTED && current != OrderStatus.PARTIALLY_FILLED) {
-            throw new BusinessException(
-                    OrderErrorCode.ORDER_NOT_CANCELABLE, "Order " + order.getId() + " is " + current);
         }
     }
 }

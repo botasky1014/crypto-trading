@@ -146,7 +146,7 @@ class OrderPlacementIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        jdbc.execute("TRUNCATE submit_outbox, order_idempotency, order_fill, orders CASCADE");
+        jdbc.execute("TRUNCATE submit_outbox, order_idempotency, order_fill, orders, audit_outbox CASCADE");
         redis.getConnectionFactory().getConnection().serverCommands().flushAll();
         LedgerFreezeStub.reset();
         RISK_REJECTS.clear();
@@ -222,6 +222,18 @@ class OrderPlacementIntegrationTest {
             assertThat(request.getUserId()).isEqualTo("alice");
             assertThat(request.getLimitPrice()).isEqualTo("60000");
         });
+        // P6-T04: ORDER_CREATE by the user, NEW before and FUNDS_FROZEN after.
+        assertThat(AuditRecords.of(jdbc, "ORDER", Long.toString(id)))
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.getAction()).isEqualTo("ORDER_CREATE");
+                    assertThat(event.getResult()).isEqualTo("SUCCESS");
+                    assertThat(event.getActorType()).isEqualTo("USER");
+                    assertThat(event.getActorId()).isEqualTo("alice");
+                    assertThat(event.getOnBehalfOf()).isNull();
+                    assertThat(event.getBefore()).contains("\"status\":\"NEW\"", "\"source\":\"MANUAL\"");
+                    assertThat(event.getAfter()).contains("\"status\":\"FUNDS_FROZEN\"", "\"limitPrice\":\"60000");
+                });
     }
 
     @Test
@@ -359,6 +371,15 @@ class OrderPlacementIntegrationTest {
         assertThat(status(orderId(response))).isEqualTo("REJECTED_LOCAL");
         assertThat(LedgerFreezeStub.CALLS).isEmpty();
         assertThat(queued(orderId(response))).isZero();
+        // P6-T04: a local rejection is a failed ORDER_CREATE with the rule as error code; the order is kept.
+        assertThat(AuditRecords.of(jdbc, "ORDER", Long.toString(orderId(response))))
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.getAction()).isEqualTo("ORDER_CREATE");
+                    assertThat(event.getResult()).isEqualTo("FAILURE");
+                    assertThat(event.getErrorCode()).isEqualTo("R04");
+                    assertThat(event.getAfter()).contains("\"status\":\"REJECTED_LOCAL\"");
+                });
     }
 
     @Test
@@ -370,6 +391,9 @@ class OrderPlacementIntegrationTest {
         assertThat(field(response, "status")).isEqualTo("REJECTED_LOCAL");
         assertThat(field(response, "rejectReason")).isEqualTo("INSUFFICIENT_BALANCE");
         assertThat(queued(orderId(response))).isZero();
+        assertThat(AuditRecords.of(jdbc, "ORDER", Long.toString(orderId(response))))
+                .extracting(e -> e.getAction() + ":" + e.getResult() + ":" + e.getErrorCode())
+                .containsExactly("ORDER_CREATE:FAILURE:INSUFFICIENT_BALANCE");
     }
 
     @Test

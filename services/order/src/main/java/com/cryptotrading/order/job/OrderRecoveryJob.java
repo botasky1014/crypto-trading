@@ -1,5 +1,6 @@
 package com.cryptotrading.order.job;
 
+import com.cryptotrading.common.audit.AuditContext;
 import com.cryptotrading.order.config.OrderProperties;
 import com.cryptotrading.order.service.RecoveryService;
 import java.time.Clock;
@@ -21,6 +22,9 @@ class OrderRecoveryJob {
 
     static final String UNKNOWN_LOCK = "order-unknown-recovery";
     static final String POLL_LOCK = "order-open-orders-poll";
+
+    /** Actor of the audit records the recovery writes (ORDER_RECOVER, P6-T04). */
+    static final String AUDIT_ACTOR = AuditContext.SYSTEM_PREFIX + "order-recovery";
 
     /** Longer than a round can take (a batch of Alpaca queries with retries); released when the round ends. */
     private static final Duration LOCK_AT_MOST_FOR = Duration.ofMinutes(5);
@@ -47,17 +51,19 @@ class OrderRecoveryJob {
             fixedDelayString = "${order.recovery.unknown-interval:10s}",
             initialDelayString = "${order.recovery.unknown-interval:10s}")
     void recoverUnknown() {
-        locked(UNKNOWN_LOCK, () -> {
-            recovery.recoverUnknown();
-            recovery.releaseStuckNew();
-        });
+        locked(
+                UNKNOWN_LOCK,
+                () -> AuditContext.runAsSystem(AUDIT_ACTOR, () -> {
+                    recovery.recoverUnknown();
+                    recovery.releaseStuckNew();
+                }));
     }
 
     @Scheduled(
             fixedDelayString = "${order.recovery.poll-interval:30s}",
             initialDelayString = "${order.recovery.poll-interval:30s}")
     void pollOpenOrders() {
-        locked(POLL_LOCK, recovery::pollOpenOrders);
+        locked(POLL_LOCK, () -> AuditContext.runAsSystem(AUDIT_ACTOR, recovery::pollOpenOrders));
     }
 
     @Scheduled(fixedDelayString = "${order.recovery.gauge-interval:15s}")

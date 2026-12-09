@@ -20,6 +20,8 @@ dependencies {
     // Submitting to Alpaca (P5-T04): the platform key from Vault, the shared rate limiter (Redis), and the
     // order.events messages through the outbox (Kafka, Avro).
     implementation project(':libs:alpaca-spring-boot-starter')
+    // Audit records of placement, cancel and recovery (P6-T04).
+    implementation project(':libs:common-audit')
     implementation project(':libs:common-kafka')
     implementation project(':libs:events-schema')
     // The trade updates connection is held by the leader of role order-trade-updates (P5-T06).
@@ -52,6 +54,7 @@ dependencies {
     integrationTestImplementation project(':libs:common-web')
     integrationTestImplementation project(':libs:risk-proto')
     integrationTestImplementation project(':libs:events-schema')
+    integrationTestImplementation project(':libs:common-audit')
     integrationTestImplementation project(':libs:alpaca-spring-boot-starter')
     integrationTestImplementation project(':libs:common-leader')
     integrationTestImplementation 'io.micrometer:micrometer-core'

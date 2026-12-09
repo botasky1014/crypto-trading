@@ -1,5 +1,6 @@
 package com.cryptotrading.ledger.service.impl;
 
+import com.cryptotrading.common.audit.Audited;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.core.money.Decimals;
 import com.cryptotrading.ledger.exception.LedgerErrorCode;
@@ -47,7 +48,7 @@ public class LedgerServiceImpl implements LedgerService {
         this.freezes = freezes;
     }
 
-    // AUDIT: FUNDS_ALLOCATE
+    // Audited where the allocation is decided: account opening (OpeningAllocation), admin top-up (AdminFunds).
     @Override
     @Transactional
     public PostingResult allocate(String userId, BigDecimal amount, String refType, String refId) {
@@ -56,9 +57,13 @@ public class LedgerServiceImpl implements LedgerService {
                 new Posting(EntryType.ALLOCATE, refType, refId, transfer(PLATFORM, userId, Accounts.USD, amount)));
     }
 
-    // AUDIT: FUNDS_RECLAIM
     @Override
     @Transactional
+    @Audited(
+            action = "FUNDS_RECLAIM",
+            resourceType = LedgerSnapshots.BALANCE,
+            resourceId = "#userId",
+            reason = "#refType + ':' + #refId")
     public Optional<PostingResult> reclaim(String userId, String refType, String refId) {
         List<PostingLeg> legs = new ArrayList<>();
         // PLATFORM's rows are locked too, before the user's (the posting's lock order): locking only the user's
@@ -75,17 +80,25 @@ public class LedgerServiceImpl implements LedgerService {
         return Optional.of(postings.post(new Posting(EntryType.RECLAIM, refType, refId, legs)));
     }
 
-    // AUDIT: FUNDS_DUST
     @Override
     @Transactional
+    @Audited(
+            action = "FUNDS_DUST",
+            resourceType = LedgerSnapshots.BALANCE,
+            resourceId = "#userId",
+            reason = "#refType + ':' + #refId")
     public PostingResult dust(String userId, String asset, BigDecimal amount, String refType, String refId) {
         positive(amount, "amount");
         return postings.post(new Posting(EntryType.DUST, refType, refId, transfer(userId, PLATFORM, asset, amount)));
     }
 
-    // AUDIT: FUNDS_FREEZE
     @Override
     @Transactional
+    @Audited(
+            action = "FUNDS_FREEZE",
+            resourceType = LedgerSnapshots.FREEZE,
+            resourceId = "#orderId",
+            onBehalfOf = "#userId")
     public FreezeResult freeze(long orderId, String userId, String asset, BigDecimal amount) {
         positive(amount, "amount");
         BalanceFreeze freeze = new BalanceFreeze();
@@ -114,9 +127,9 @@ public class LedgerServiceImpl implements LedgerService {
         return new FreezeResult(orderId, asset, amount, true, posting);
     }
 
-    // AUDIT: FUNDS_RELEASE
     @Override
     @Transactional
+    @Audited(action = "FUNDS_RELEASE", resourceType = LedgerSnapshots.FREEZE, resourceId = "#orderId")
     public Optional<PostingResult> unfreeze(long orderId) {
         BalanceFreeze freeze = lockFreeze(orderId);
         if (freeze.getStatus() == FreezeStatus.CLOSED) {
@@ -198,9 +211,13 @@ public class LedgerServiceImpl implements LedgerService {
                         new PostingLeg(PLATFORM, asset, AccountType.FEE, fee))));
     }
 
-    // AUDIT: FEE_ADJUST
     @Override
     @Transactional
+    @Audited(
+            action = "FEE_ADJUST",
+            resourceType = LedgerSnapshots.BALANCE,
+            resourceId = "#userId ?: '0'",
+            reason = "#refType + ':' + #refId")
     public PostingResult adjustFee(
             @Nullable String userId, String asset, BigDecimal refund, String refType, String refId) {
         nonZero(refund, "refund");
@@ -214,7 +231,7 @@ public class LedgerServiceImpl implements LedgerService {
                         new PostingLeg(PLATFORM, asset, AccountType.FEE, refund.negate()))));
     }
 
-    // AUDIT: BALANCE_ADJUST
+    // Audited where the difference is confirmed (ReconcileServiceImpl.confirm, BALANCE_ADJUST).
     @Override
     @Transactional
     public PostingResult reconcileAdjust(String asset, BigDecimal diff, long reconcileDiffId) {

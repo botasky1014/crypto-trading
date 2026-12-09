@@ -11,6 +11,7 @@ import com.cryptotrading.account.model.entity.UserProfile;
 import com.cryptotrading.account.model.enums.FundingStatus;
 import com.cryptotrading.account.service.FundingService;
 import com.cryptotrading.account.service.ProfileService;
+import com.cryptotrading.common.audit.Audited;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.core.error.CommonErrorCode;
 import com.cryptotrading.common.web.security.CurrentUser;
@@ -69,8 +70,8 @@ public class ProfileServiceImpl implements ProfileService {
 
     @Override
     @Transactional
+    @Audited(action = "PROFILE_UPDATE", resourceType = ProfileSnapshots.USER_PROFILE, resourceId = "#user.id()")
     public PreferencesResponse updatePreferences(CurrentUser user, UpdatePreferencesRequest request) {
-        // AUDIT: PROFILE_UPDATE
         ensureProfile(user);
         UserPreference preference = ensurePreference(user.id());
         preference.setLanguage(request.language());

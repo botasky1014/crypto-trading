@@ -2,6 +2,7 @@ package com.cryptotrading.ledger.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.cryptotrading.common.audit.Audited;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.web.paging.PageResponse;
 import com.cryptotrading.ledger.client.AlpacaAccountClient;
@@ -244,9 +245,13 @@ public class ReconcileServiceImpl implements ReconcileService {
                 result.getRecords().stream().map(ReconcileServiceImpl::view).toList(), page, size, result.getTotal());
     }
 
-    // AUDIT: BALANCE_ADJUST
     @Override
     @Transactional
+    @Audited(
+            action = "BALANCE_ADJUST",
+            resourceType = LedgerSnapshots.RECONCILE_DIFF,
+            resourceId = "#diffId",
+            reason = "#reason")
     public ReconcileDiffView confirm(long diffId, String reason, String adminId) {
         ReconcileDiff diff = diffs.selectByIdForUpdate(diffId);
         if (diff == null) {

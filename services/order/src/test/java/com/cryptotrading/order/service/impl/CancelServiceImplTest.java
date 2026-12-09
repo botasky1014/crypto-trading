@@ -21,8 +21,11 @@ import com.cryptotrading.alpaca.ratelimit.RateLimitDecision;
 import com.cryptotrading.alpaca.ratelimit.RateLimitPriority;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.core.error.CommonErrorCode;
+import com.cryptotrading.common.mybatis.fill.ActorProvider;
 import com.cryptotrading.order.exception.OrderErrorCode;
+import com.cryptotrading.order.mapper.OrderIdempotencyMapper;
 import com.cryptotrading.order.mapper.OrderMapper;
+import com.cryptotrading.order.mapper.SubmitOutboxMapper;
 import com.cryptotrading.order.model.entity.Order;
 import com.cryptotrading.order.model.enums.OrderSide;
 import com.cryptotrading.order.model.enums.OrderSource;
@@ -33,6 +36,7 @@ import com.cryptotrading.order.statemachine.OrderEvent;
 import com.cryptotrading.order.statemachine.OrderStatus;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -41,6 +45,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InOrder;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 
 /** The cancel decisions with every collaborator mocked; the round trip with alpaca-mock is an integration test. */
 class CancelServiceImplTest {
@@ -56,7 +61,15 @@ class CancelServiceImplTest {
     final AlpacaTradingApi alpaca = mock(AlpacaTradingApi.class);
     final AlpacaRateLimiter limiter = mock(AlpacaRateLimiter.class);
     final SimpleMeterRegistry meters = new SimpleMeterRegistry();
-    final CancelServiceImpl service = new CancelServiceImpl(orders, status, alpaca, limiter, new OrderMetrics(meters));
+    // The real row-lock step over the mocked mapper: selectForUpdate returns the locked row.
+    final OrderRecords records = new OrderRecords(
+            orders,
+            mock(OrderIdempotencyMapper.class),
+            mock(SubmitOutboxMapper.class),
+            status,
+            mock(ActorProvider.class),
+            new StaticListableBeanFactory().getBeanProvider(Clock.class));
+    final CancelServiceImpl service = new CancelServiceImpl(orders, records, alpaca, limiter, new OrderMetrics(meters));
 
     @BeforeEach
     void setUp() {
@@ -92,6 +105,7 @@ class CancelServiceImplTest {
     Order stored(OrderStatus orderStatus) {
         Order order = order(ALICE, orderStatus);
         given(orders.selectById(ID)).willReturn(order);
+        given(orders.selectForUpdate(ID)).willReturn(order);
         return order;
     }
 
@@ -115,6 +129,7 @@ class CancelServiceImplTest {
     @Test
     void someoneElsesOrderDoesNotExist() {
         given(orders.selectById(ID)).willReturn(order("mallory", OrderStatus.ACCEPTED));
+        given(orders.selectForUpdate(ID)).willReturn(order("mallory", OrderStatus.ACCEPTED));
 
         assertThatThrownBy(() -> service.cancel(ALICE, ID))
                 .isInstanceOfSatisfying(
@@ -125,6 +140,7 @@ class CancelServiceImplTest {
                         BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(OrderErrorCode.ORDER_NOT_FOUND));
         then(status).shouldHaveNoInteractions();
+        then(limiter).shouldHaveNoInteractions();
         then(alpaca).shouldHaveNoInteractions();
     }
 
@@ -197,32 +213,46 @@ class CancelServiceImplTest {
     }
 
     @Test
-    void aConcurrentFillIsReadAgainBeforeTheCancel() {
+    void aConcurrentFillIsSeenUnderTheRowLock() {
         Order first = order(ALICE, OrderStatus.ACCEPTED);
-        Order refreshed = order(ALICE, OrderStatus.PARTIALLY_FILLED);
-        given(orders.selectById(ID)).willReturn(first, refreshed, refreshed);
-        // willReturn(..).given(..): stubbing with given(status.apply(..)) would run the answer of setUp.
-        org.mockito.BDDMockito.willReturn(false)
-                .given(status)
-                .apply(first, OrderEvent.REQUEST_CANCEL, com.cryptotrading.order.model.dto.StatusChange.none());
+        Order locked = order(ALICE, OrderStatus.PARTIALLY_FILLED);
+        given(orders.selectById(ID)).willReturn(first, locked);
+        given(orders.selectForUpdate(ID)).willReturn(locked);
 
         assertThat(service.cancel(ALICE, ID).status()).isEqualTo(OrderStatus.CANCEL_REQUESTED);
 
-        then(status).should().apply(eq(refreshed), eq(OrderEvent.REQUEST_CANCEL), any());
+        then(status).should().apply(eq(locked), eq(OrderEvent.REQUEST_CANCEL), any());
         then(alpaca).should().cancelOrder(ALPACA_ID);
     }
 
     @Test
     void anOrderFilledMeanwhileIsNotCanceled() {
-        Order first = order(ALICE, OrderStatus.ACCEPTED);
-        given(orders.selectById(ID)).willReturn(first, order(ALICE, OrderStatus.FILLED));
-        org.mockito.BDDMockito.willReturn(false).given(status).apply(any(), any(), any());
+        given(orders.selectById(ID)).willReturn(order(ALICE, OrderStatus.ACCEPTED));
+        given(orders.selectForUpdate(ID)).willReturn(order(ALICE, OrderStatus.FILLED));
 
         assertThatThrownBy(() -> service.cancel(ALICE, ID))
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(OrderErrorCode.ORDER_NOT_CANCELABLE));
+        then(status).shouldHaveNoInteractions();
         then(alpaca).shouldHaveNoInteractions();
+    }
+
+    @Test
+    void anOrderAcceptedMeanwhileIsLeftToThePoll() {
+        // Read SUBMITTING (no token taken), ACCEPTED under the lock: CANCEL_REQUESTED, the poll sends the cancel.
+        given(orders.selectById(ID)).willReturn(order(ALICE, OrderStatus.SUBMITTING));
+        given(orders.selectForUpdate(ID)).willReturn(order(ALICE, OrderStatus.ACCEPTED));
+
+        assertThat(service.cancel(ALICE, ID).status()).isEqualTo(OrderStatus.CANCEL_REQUESTED);
+
+        then(limiter).shouldHaveNoInteractions();
+        then(alpaca).shouldHaveNoInteractions();
+        assertThat(meters.get("order.cancel")
+                        .tag("result", "deferred_to_poll")
+                        .counter()
+                        .count())
+                .isEqualTo(1.0);
     }
 
     @Test

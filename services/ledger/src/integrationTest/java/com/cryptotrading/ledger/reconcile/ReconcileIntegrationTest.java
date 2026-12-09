@@ -7,6 +7,8 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import com.cryptotrading.alpaca.client.AlpacaTradingApi;
 import com.cryptotrading.alpaca.model.trading.Account;
 import com.cryptotrading.alpaca.model.trading.Position;
+import com.cryptotrading.events.audit.AuditEvent;
+import com.cryptotrading.ledger.AuditRecords;
 import com.cryptotrading.ledger.LedgerTestInfrastructure;
 import com.cryptotrading.ledger.job.PlatformGaugesJob;
 import com.cryptotrading.ledger.job.PlatformInitJob;
@@ -299,6 +301,16 @@ class ReconcileIntegrationTest {
         MvcTestResult unknown = confirm(id + 100, "{\"reason\":\"x\"}", admin());
         assertThat(unknown).hasStatus(404);
         assertThat(unknown).bodyJson().extractingPath("$.code").isEqualTo("RECONCILE_DIFF_NOT_FOUND");
+
+        // P6-T04: BALANCE_ADJUST of the admin with the reason; the second confirmation as a failure.
+        List<AuditEvent> audit = AuditRecords.of(jdbc, "RECONCILE_DIFF", Long.toString(id));
+        assertThat(audit)
+                .extracting(e -> e.getAction() + ":" + e.getResult() + ":" + e.getErrorCode())
+                .containsExactly("BALANCE_ADJUST:SUCCESS:null", "BALANCE_ADJUST:FAILURE:RECONCILE_DIFF_NOT_OPEN");
+        assertThat(audit.get(0).getActorId()).isEqualTo(ADMIN);
+        assertThat(audit.get(0).getReason()).isEqualTo("1,000 USD fee charged by the bank");
+        assertThat(audit.get(0).getBefore()).contains("\"status\":\"OPEN\"", "\"available\":\"99000");
+        assertThat(audit.get(0).getAfter()).contains("\"status\":\"CONFIRMED\"", "\"available\":\"98000");
     }
 
     @Test
