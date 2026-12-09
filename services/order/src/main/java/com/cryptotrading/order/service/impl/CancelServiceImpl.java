@@ -1,11 +1,13 @@
 package com.cryptotrading.order.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.cryptotrading.alpaca.client.AlpacaTradingApi;
 import com.cryptotrading.alpaca.error.AlpacaException;
 import com.cryptotrading.alpaca.error.AlpacaRejectedException;
 import com.cryptotrading.alpaca.ratelimit.AlpacaRateLimiter;
 import com.cryptotrading.alpaca.ratelimit.RateLimitDecision;
 import com.cryptotrading.alpaca.ratelimit.RateLimitPriority;
+import com.cryptotrading.api.order.CancelAllResponse;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.core.error.CommonErrorCode;
 import com.cryptotrading.order.converter.OrderConverter;
@@ -15,7 +17,9 @@ import com.cryptotrading.order.model.entity.Order;
 import com.cryptotrading.order.model.enums.OrderSource;
 import com.cryptotrading.order.service.CancelService;
 import com.cryptotrading.order.statemachine.OrderStatus;
+import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -36,6 +40,9 @@ class CancelServiceImpl implements CancelService {
 
     /** Only these have the REQUEST_CANCEL transition (design.md 5.3.1). */
     private static final Set<OrderStatus> CANCELABLE = EnumSet.of(OrderStatus.ACCEPTED, OrderStatus.PARTIALLY_FILLED);
+
+    private static final List<OrderStatus> FINAL =
+            Arrays.stream(OrderStatus.values()).filter(OrderStatus::isFinal).toList();
 
     private final OrderMapper orders;
     private final OrderRecords records;
@@ -94,6 +101,46 @@ class CancelServiceImpl implements CancelService {
         send(requested, "requested");
         Order current = orders.selectById(orderId);
         return OrderConverter.toResponse(current == null ? requested : current);
+    }
+
+    @Override
+    public CancelAllResponse cancelAll(String userId) {
+        int requested = 0;
+        for (Order order : open(userId)) {
+            if (!CANCELABLE.contains(order.getStatus())) {
+                continue;
+            }
+            long orderId = Objects.requireNonNull(order.getId());
+            RateLimitDecision token = rateLimiter.tryAcquire(RateLimitPriority.ORDER);
+            OrderRecords.CancelRequest request;
+            try {
+                request = records.requestCancel(userId, orderId);
+            } catch (BusinessException e) {
+                // Final or changed meanwhile (e.g. filled): nothing to cancel.
+                log.info("Order {} of user {} not canceled: {}", orderId, userId, e.getMessage());
+                continue;
+            }
+            if (!request.requested()) {
+                continue;
+            }
+            requested++;
+            if (token.allowed()) {
+                send(request.order(), "requested");
+            } else {
+                log.info("Order {}: no token for the cancel of all orders; the open orders poll sends it", orderId);
+                metrics.cancel("deferred_to_poll");
+            }
+        }
+        int stillOpen = open(userId).size();
+        log.info("Cancel of all orders of user {}: {} requested, {} not final", userId, requested, stillOpen);
+        return new CancelAllResponse(stillOpen, requested);
+    }
+
+    private List<Order> open(String userId) {
+        return orders.selectList(new LambdaQueryWrapper<Order>()
+                .eq(Order::getUserId, userId)
+                .notIn(Order::getStatus, FINAL)
+                .orderByAsc(Order::getId));
     }
 
     @Override

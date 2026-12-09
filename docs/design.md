@@ -222,6 +222,14 @@ sequenceDiagram
 - 重置是一个由 account 编排的 Saga，状态持久化在 `account_reset` 表，任一步失败可从断点继续（定时任务扫描卡住超过 5 分钟的重置）。
 - 卖出产生的成交与普通订单走同一条入账链路；零头转移和资金归还在 ledger 中都是复式分录。
 - 审计：`ACCOUNT_RESET`（含重置前各资产余额快照）。
+- 实现细节（P6-T07）：
+  - 接口：`POST /api/me/reset` 一律 202 返回重置记录（已有进行中的重置时返回它）；24 小时内再次请求 429 `RESET_TOO_SOON`，Problem Details 带 `nextAvailableAt`；未开户（`funding_status = PENDING`）409 `ACCOUNT_NOT_OPENED`；读不到余额 503 `LEDGER_UNAVAILABLE`。`GET /api/me/reset` 返回最近一次重置和下次可重置时间。
+  - 24 小时限制：开始时 `SET NX` Redis `account:reset-lock:{userId}`（TTL = `account.reset.interval`，Nacos `account.yaml`），从开始时间算起。
+  - 步骤（`account_reset.step`，每步一个短事务，结果记入 `step_results`）：`SET_STATUS`（Redis `account:status:{userId}` + 档案 `RESETTING`）→ `CANCEL_ORDERS`（order `POST /internal/users/{userId}/cancel-all`，重复到 `openOrders = 0`）→ `SELL_ASSETS` → `LEDGER_RESET`（ledger `POST /internal/accounts/{userId}/reset`，有冻结时 409 `RESET_NOT_READY`，稍后重试）→ `PAUSE_STRATEGIES`（strategy 未部署时跳过并记录）→ `FINISH`（先删 Redis 状态键并向 `push:user:{userId}` 发 `user:notice` `RESET_DONE`，再标记完成、档案恢复 `ACTIVE` 并写入 ledger 返回的 `funding_status`）。
+  - 卖出：每一轮先等该用户没有冻结余额（上一轮的成交已入账），再对可用量按交易对的 `qtyIncrement` 向下取整后不小于 `minOrderSize` 的每种非 USD 资产下市价 IOC 卖单（order `POST /internal/orders`，`source = RESET`，幂等键由重置 ID、轮次、资产派生，重复调用返回同一订单）。最多 3 轮（`account.reset.sell-rounds`），之后剩下的（零头或一直卖不出去的）在 ledger 重置时作为 `DUST` 转给 PLATFORM（2026-12-09 决定）。
+  - PLATFORM 的 USD 不足 1,000 时，重置照常完成，用户余额为 0 USD、`funding_status = INSUFFICIENT_PLATFORM_FUNDS`，由管理员补发（2026-12-09 决定）。
+  - 恢复：一个实例最多连续运行 `max-run-time`（10 分钟），每次循环更新 `heartbeat_at`；`job/ResetRecoveryJob`（ShedLock，每分钟）接管 `heartbeat_at` 超过 5 分钟的 `RUNNING` 重置（按心跳做条件更新，只有一个实例接管成功）；步骤更新带版本号，被别的实例接管的旧执行者停止。
+  - 审计：开始和结束各一条 `ACCOUNT_RESET`（资源 ID = userId，2026-12-09 决定）。开始的记录操作人是用户，`before` 是当前余额，`after` 是 `RUNNING` 的重置记录和这份余额；结束的记录操作人 `system:account-reset`、代表该用户，`before` 是重置前余额，`after` 是新的余额。重置期间的卖单和撤单在 order 中也以 `system:account-reset` 代用户记审计；ledger 记 `FUNDS_DUST`、`FUNDS_RECLAIM`、`FUNDS_ALLOCATE`。
 
 ### 5.2 行情链路
 
@@ -936,7 +944,7 @@ sequenceDiagram
 | --- | --- | --- |
 | order → risk | gRPC | `RiskService.Check` |
 | order → ledger | REST | `POST /internal/freezes`、`DELETE /internal/freezes/{orderId}` |
-| account → ledger | REST | `POST /internal/accounts/{userId}/provision`、`POST /internal/accounts/{userId}/reset` |
+| account → ledger | REST | `POST /internal/accounts/{userId}/provision`、`GET /internal/accounts/{userId}/balances`、`POST /internal/accounts/{userId}/reset` |
 | account → order | REST | `POST /internal/users/{userId}/cancel-all`、`POST /internal/orders`（系统卖单） |
 | account → strategy | REST | `POST /internal/users/{userId}/pause-all` |
 
@@ -945,6 +953,7 @@ sequenceDiagram
 - **实现（P4-T04）：** 每个服务的 `/internal/**` 要求 scope `internal.<服务名>`（common-web 默认规则，`crypto-trading.security.internal-scope` 可改）。授予：`svc-account` → `internal.ledger`、`internal.order`、`internal.strategy`；`svc-order` → `internal.ledger`；`svc-strategy` → `internal.order`（P7 策略下单）。服务客户端的令牌只带 `basic` 和这些 scope，没有 realm 角色，所以也调不了 `/api/admin/**`；用户令牌没有 internal scope。调用方用 common-web 的 `InternalHttpClients`（HTTP Interface + LoadBalancer，client_credentials 令牌自动获取、全服务共用、过期前 60 秒或收到 401 / 403 后重新获取）。
 - gateway 在安全检查和路由之前对 `/internal` 及其下所有路径直接返回 404，即使 Nacos 里误加了路由也不会转发。
 - `POST /internal/accounts/{userId}/provision` 总是返回 200：`fundingStatus`（`FUNDED` / `INSUFFICIENT_PLATFORM_FUNDS`）、`newlyFunded`（只有真正划拨的那次为 true）、用户各资产余额。资金不足时只建余额行、不划拨，之后可以再调。`POST /internal/freezes` 新建返回 201、重复返回 200；`DELETE /internal/freezes/{orderId}` 幂等返回 204。
+- 重置相关（P6-T07）：ledger `GET /internal/accounts/{userId}/balances` 返回各资产余额；`POST /internal/accounts/{userId}/reset`（`resetId`）按重置 ID 幂等，有冻结余额时 409 `RESET_NOT_READY`，返回 `fundingStatus` 和新余额。order `POST /internal/orders` 只接受 `source = RESET`，一律 202 返回订单当前状态（`finished` 表示已终态），同一 `(userId, idempotencyKey)` 重复调用返回同一订单；`POST /internal/users/{userId}/cancel-all` 对可撤订单置 `CANCEL_REQUESTED` 并发撤单，返回仍未终态的订单数 `openOrders`。两者都以 `system:account-reset` 代用户记审计。
 
 ### 7.3 浏览器 WebSocket 协议（market-data）
 

@@ -1,8 +1,10 @@
 package com.cryptotrading.api.ledger;
 
+import java.util.List;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.service.annotation.DeleteExchange;
+import org.springframework.web.service.annotation.GetExchange;
 import org.springframework.web.service.annotation.HttpExchange;
 import org.springframework.web.service.annotation.PostExchange;
 
@@ -23,6 +25,19 @@ public interface LedgerInternalApi {
      */
     @PostExchange("/accounts/{userId}/provision")
     ProvisionResponse provision(@PathVariable String userId);
+
+    /** The user's balances, sorted by asset; empty when the account was never opened. */
+    @GetExchange("/accounts/{userId}/balances")
+    List<BalanceResponse> balances(@PathVariable String userId);
+
+    /**
+     * Resets the account (design.md 5.1.2, P6-T07) once the reset sold what it could: every non-USD balance left goes
+     * to PLATFORM (DUST), all USD back to PLATFORM (RECLAIM), then the opening USD is allocated again. Idempotent per
+     * reset id. 409 RESET_NOT_READY while anything of the user is frozen (orders not settled yet), 404
+     * ACCOUNT_NOT_FOUND for an account that was never opened.
+     */
+    @PostExchange("/accounts/{userId}/reset")
+    ResetAccountResponse reset(@PathVariable String userId, @RequestBody ResetAccountRequest request);
 
     /** Freezes for an order (design.md 5.3.2): 201 created, 200 the same freeze existed; 409 on shortage / conflict. */
     @PostExchange("/freezes")

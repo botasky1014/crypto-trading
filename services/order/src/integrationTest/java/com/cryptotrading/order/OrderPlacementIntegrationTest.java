@@ -167,9 +167,12 @@ class OrderPlacementIntegrationTest {
                 .build();
         given(jwtDecoder.decode(anyString())).willAnswer(call -> {
             String subject = call.getArgument(0);
+            // A service client (svc-*) has the internal scope and no roles (P4-T04).
             return Jwt.withTokenValue(subject)
                     .header("alg", "none")
                     .subject(subject)
+                    .claim("scope", subject.startsWith("svc-") ? "internal.order" : "")
+                    .claim("azp", subject)
                     .claim("preferred_username", subject)
                     .issuedAt(Instant.now())
                     .expiresAt(Instant.now().plusSeconds(300))
@@ -426,6 +429,51 @@ class OrderPlacementIntegrationTest {
         ResponseEntity<Map<String, Object>> after = place("alice", UUID.randomUUID(), limit("BUY", "0.001", "60000"));
 
         assertThat(field(after, "status")).isEqualTo("FUNDS_FROZEN");
+    }
+
+    @Test
+    void aResetSellComesThroughTheInternalApiAndIsPolledWithItsKey() {
+        String body = """
+                {"userId":"alice","idempotencyKey":"%s","source":"RESET","symbol":"BTC/USD","side":"SELL",\
+                "type":"MARKET","tif":"IOC","qty":"0.002"}
+                """.formatted(UUID.randomUUID());
+        // P6-T06: a reset's own order passes the reset guard.
+        redis.opsForValue().set("account:status:alice", "RESETTING");
+
+        ResponseEntity<Map<String, Object>> placed = internal("svc-account", body);
+        ResponseEntity<Map<String, Object>> polled = internal("svc-account", body);
+
+        assertThat(placed.getStatusCode().value()).isEqualTo(202);
+        assertThat(field(placed, "status")).isEqualTo("FUNDS_FROZEN");
+        assertThat(field(placed, "finished")).isEqualTo(false);
+        assertThat(field(polled, "orderId")).isEqualTo(field(placed, "orderId"));
+        assertThat(LedgerFreezeStub.CALLS).hasSize(1);
+        long id = ((Number) field(placed, "orderId")).longValue();
+        assertThat(jdbc.queryForObject("SELECT source FROM orders WHERE id = ?", String.class, id))
+                .isEqualTo("RESET");
+        assertThat(AuditRecords.of(jdbc, "ORDER", Long.toString(id)))
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.getAction()).isEqualTo("ORDER_CREATE");
+                    assertThat(event.getActorId()).isEqualTo("system:account-reset");
+                    assertThat(event.getOnBehalfOf()).isEqualTo("alice");
+                });
+        // Only service clients with scope internal.order; and only RESET orders for now.
+        assertThat(internal("alice", body).getStatusCode().value()).isEqualTo(403);
+        assertThat(internal("svc-account", body.replace("RESET", "MANUAL"))
+                        .getStatusCode()
+                        .value())
+                .isEqualTo(400);
+    }
+
+    ResponseEntity<Map<String, Object>> internal(String token, String body) {
+        return client.post()
+                .uri("/internal/orders")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .toEntity(BODY);
     }
 
     @Test

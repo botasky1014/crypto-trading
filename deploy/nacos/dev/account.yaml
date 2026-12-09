@@ -2,6 +2,10 @@
 # DEFAULT_GROUP by `scripts/dev.sh up core` only when it does not exist yet; later edits are made in
 # Nacos and are never overwritten by this file.
 #
-# No settings yet: the reset interval (24 hours) is added with the self-service reset in P6.
 # The file must exist because the service imports it (`spring.config.import: nacos:account.yaml`).
-account: {}
+account:
+  # Self-service reset (design.md 5.1.2, P6-T07). A changed interval applies to the next reset started; the lock
+  # of a reset already started keeps its expiry. The other settings (account.reset.*, ResetProperties) keep their
+  # defaults: poll-interval 2s, max-run-time 10m, stuck-after 5m, sell-rounds 3, recovery-interval 1m.
+  reset:
+    interval: 24h

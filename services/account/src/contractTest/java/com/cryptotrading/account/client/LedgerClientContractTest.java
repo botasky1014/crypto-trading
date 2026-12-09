@@ -1,10 +1,12 @@
 package com.cryptotrading.account.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cryptotrading.api.ledger.BalanceResponse;
 import com.cryptotrading.api.ledger.FundingStatus;
 import com.cryptotrading.api.ledger.ProvisionResponse;
+import com.cryptotrading.api.ledger.ResetAccountResponse;
 import com.cryptotrading.common.web.client.InternalHttpClients;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -15,6 +17,7 @@ import java.net.InetSocketAddress;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -22,9 +25,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.cloud.contract.stubrunner.junit.StubRunnerExtension;
 import org.springframework.cloud.contract.stubrunner.spring.StubRunnerProperties.StubsMode;
+import org.springframework.web.client.HttpClientErrorException;
 
 /**
- * Consumer side of ledger's provision contracts (contracts/account, P5-T10): the real {@link LedgerClient} against
+ * Consumer side of ledger's contracts with account (contracts/account): provision (P5-T10), balances and reset
+ * (P6-T07): the real {@link LedgerClient} against
  * the WireMock server Stub Runner starts from ledger's stubs (only the contracts for account).
  */
 class LedgerClientContractTest {
@@ -88,5 +93,29 @@ class LedgerClientContractTest {
         assertThat(response.fundingStatus()).isEqualTo(FundingStatus.INSUFFICIENT_PLATFORM_FUNDS);
         assertThat(response.newlyFunded()).isFalse();
         assertThat(response.balances()).extracting(BalanceResponse::asset).containsExactly("USD");
+    }
+
+    @Test
+    void theBalances() {
+        List<BalanceResponse> balances = client.balances("user-funded");
+
+        assertThat(balances).extracting(BalanceResponse::asset).containsExactly("BTC", "USD");
+        assertThat(balances.get(0).available()).isEqualByComparingTo("0.5");
+    }
+
+    @Test
+    void aReset() {
+        ResetAccountResponse response = client.reset("user-funded", 7);
+
+        assertThat(response.fundingStatus()).isEqualTo(FundingStatus.FUNDED);
+        assertThat(response.balances())
+                .filteredOn(b -> b.asset().equals("USD"))
+                .singleElement()
+                .satisfies(usd -> assertThat(usd.available()).isEqualByComparingTo("1000"));
+    }
+
+    @Test
+    void aResetWhileBalancesAreFrozenIsAConflict() {
+        assertThatThrownBy(() -> client.reset("user-frozen", 8)).isInstanceOf(HttpClientErrorException.Conflict.class);
     }
 }

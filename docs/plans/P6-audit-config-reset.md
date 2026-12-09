@@ -285,9 +285,26 @@
 **验证：** 用户持有 BTC 与挂单 → 发起重置 → 挂单被撤、BTC 卖出、余额恢复 1,000 USD；24 小时内再次重置返回 429 并提示下次可用时间。
 
 **Checklist：**
-- [ ] 每一步可重入
-- [ ] 零头处理正确
-- [ ] 24 小时限制正确
+- [x] 每一步可重入
+- [x] 零头处理正确
+- [x] 24 小时限制正确
+
+**完成说明（2026-12-09）：**
+- 用户决定（2026-12-09）：卖不出去的资产最多卖 3 轮，剩下的作为零头转给 PLATFORM；PLATFORM 的 USD 不足时重置照常完成，余额 0 USD、`INSUFFICIENT_PLATFORM_FUNDS`，由管理员补发；审计在开始和结束各记一条 `ACCOUNT_RESET`。细节写进了 design.md 5.1.2 和 7.2。
+- ledger：`GET /internal/accounts/{userId}/balances`；`POST /internal/accounts/{userId}/reset`（`AccountResetServiceImpl`，按 `resetId` 幂等，有冻结 409 `RESET_NOT_READY`；DUST → RECLAIM → 再划拨，审计 `FUNDS_DUST` / `FUNDS_RECLAIM` / `FUNDS_ALLOCATE`）。
+- order：新契约库 `libs/order-api`（`OrderInternalApi`）；`InternalOrderController` 的 `POST /internal/orders`（只接受 `RESET`，复用下单的幂等键，重复调用即查询）和 `POST /internal/users/{userId}/cancel-all`（`CancelService.cancelAll`），审计执行者 `system:account-reset`、代该用户。
+- account：
+  - `account_reset`（V5，同一用户只能有一条 `RUNNING`，部分唯一索引）+ `shedlock`；
+  - `ResetServiceImpl`（检查开户状态、`SET NX` 24 小时锁、读余额、建记录）、`ResetRecords`（每步一个事务，带版本号）、`ResetSnapshots`（资源类型 `ACCOUNT_RESET`）、`reset/ResetSaga`（步骤见 design.md 5.1.2）、`job/ResetRecoveryJob`；
+  - 账户新依赖 Redis（`spring.data.redis.password`）和 ShedLock；Nacos `account.yaml` 加了 `account.reset.interval: 24h`（已有的 Nacos 配置不会被覆盖，没有这项时用默认值 24h）。
+- 可重入：一个步骤的外部调用成功后、推进记录前崩溃，再执行一次结果相同（撤单幂等；卖单幂等键 = 重置 ID + 轮次 + 资产；ledger 按重置 ID 幂等；`FINISH` 先删状态键再标记完成）。
+- 零头：可用量按 `qtyIncrement` 向下取整后小于 `minOrderSize` 的不卖，由 ledger 作为 `DUST` 转给 PLATFORM。
+- 测试：
+  - `AccountResetIntegrationTest`（PostgreSQL + Redis，`ResetWorld` 模拟 ledger 和 order）：完整流程和审计、24 小时 429、卖出一直失败 3 轮后转零头、PLATFORM 不足、恢复任务接管中途停下的重置、未开户 409；
+  - ledger `InternalApiIntegrationTest` 和 order 的撤单、下单集成测试各补了重置用例；
+  - 契约：ledger `contracts/account/`（balances、reset、reset_not_ready），order `contracts/account/`（reset_sell、cancel_all），account 的 `LedgerClientContractTest` / `OrderClientContractTest`；
+  - 每一步崩溃后恢复、重置后对账恒等式留给 P6-T08。
+- 实测（alpaca-mock，经 gateway，admin 账号）：先市价买入 100 USD 的 BTC（0.0022 BTC），再挂一笔限价买单（冻结 21.80 USD）→ `POST /api/me/reset` 202 → 约 5 秒完成：挂单 `CANCELED`，BTC 由 `source = RESET` 的市价卖单全部卖出，余额只剩 1,000 USD，档案 `ACTIVE` / `FUNDED`；`step_results` 记录了每一步，strategy 记为跳过。再次重置 429 `RESET_TOO_SOON`，`nextAvailableAt` 为开始时间加 24 小时，Redis 锁 TTL 约 86,400 秒，`account:status:{sub}` 已删除。audit-service 中依次有 `ACCOUNT_RESET`（开始，用户本人）、`ORDER_CANCEL` / `ORDER_CREATE`（`system:account-reset` 代用户）、`FUNDS_DUST`、`FUNDS_RECLAIM`、`FUNDS_ALLOCATE`、`ACCOUNT_RESET`（结束，`system:account-reset` 代用户）。
 
 ---
 

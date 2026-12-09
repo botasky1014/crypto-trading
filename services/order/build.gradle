@@ -17,6 +17,8 @@ dependencies {
     // service discovery, the client secret from Vault).
     implementation project(':libs:risk-proto')
     implementation project(':libs:ledger-api')
+    // Internal API for account (cancel-all, system orders of a reset; P6-T07).
+    implementation project(':libs:order-api')
     // Submitting to Alpaca (P5-T04): the platform key from Vault, the shared rate limiter (Redis), and the
     // order.events messages through the outbox (Kafka, Avro).
     implementation project(':libs:alpaca-spring-boot-starter')
@@ -53,6 +55,7 @@ dependencies {
     integrationTestImplementation project(':libs:common-mybatis')
     integrationTestImplementation project(':libs:common-web')
     integrationTestImplementation project(':libs:risk-proto')
+    integrationTestImplementation project(':libs:order-api')
     integrationTestImplementation project(':libs:events-schema')
     integrationTestImplementation project(':libs:common-audit')
     integrationTestImplementation project(':libs:alpaca-spring-boot-starter')
@@ -81,6 +84,10 @@ dependencies {
     contractTestImplementation project(':libs:ledger-api')
     contractTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
     contractTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
+    // Producer of the internal REST contracts with account (P6-T07): MockMvc with the security rules.
+    contractTestImplementation project(':libs:order-api')
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
     consumedStubs project(path: ':services:ledger', configuration: 'contractStubs')
 }
 

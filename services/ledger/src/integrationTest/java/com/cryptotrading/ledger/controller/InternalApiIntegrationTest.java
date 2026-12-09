@@ -232,6 +232,127 @@ class InternalApiIntegrationTest {
         assertThat(result).bodyJson().extractingPath("$.code").isEqualTo("INVALID_ACCOUNT");
     }
 
+    private MvcTestResult reset(String userId, String resetId) {
+        return mvc.post()
+                .uri("/internal/accounts/{userId}/reset", userId)
+                .with(ledgerScope())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"resetId\":\"" + resetId + "\"}")
+                .exchange();
+    }
+
+    /** Moves an amount between the user and the outside world (a test stand-in for trading). */
+    private void external(String userId, String asset, String amount) {
+        postings.post(new Posting(
+                EntryType.RECONCILE,
+                "TEST",
+                "external",
+                List.of(
+                        new PostingLeg(userId, asset, AccountType.AVAILABLE, new BigDecimal(amount)),
+                        new PostingLeg(userId, asset, AccountType.EXTERNAL, new BigDecimal(amount).negate()))));
+    }
+
+    private BigDecimal available(String userId, String asset) {
+        return jdbc.queryForObject(
+                "SELECT available FROM account_balance WHERE user_id = ? AND asset = ?",
+                BigDecimal.class,
+                userId,
+                asset);
+    }
+
+    @Test
+    void resetMovesWhatIsLeftToPlatformAndAllocatesAgain() {
+        provision(ALICE);
+        external(ALICE, "BTC", "0.00001234");
+        external(ALICE, "USD", "200");
+        jdbc.execute("TRUNCATE audit_outbox");
+
+        MvcTestResult first = reset(ALICE, "7");
+
+        assertThat(first).hasStatusOk();
+        assertThat(first).bodyJson().extractingPath("$.fundingStatus").isEqualTo("FUNDED");
+        assertThat(available(ALICE, "USD")).isEqualByComparingTo("1000");
+        assertThat(available(ALICE, "BTC")).isEqualByComparingTo("0");
+        // PLATFORM: 1500 - 1000 (opening) + 1200 (reclaimed) - 1000 (allocated again); the BTC dust.
+        assertThat(available("0", "USD")).isEqualByComparingTo("700");
+        assertThat(available("0", "BTC")).isEqualByComparingTo("0.00001234");
+        assertThat(jdbc.queryForList(
+                        "SELECT DISTINCT entry_type FROM ledger_entry WHERE ref_type = 'RESET' AND ref_id = '7'",
+                        String.class))
+                .containsExactlyInAnyOrder("DUST", "RECLAIM", "ALLOCATE");
+        assertThat(AuditRecords.of(jdbc, "BALANCE", ALICE))
+                .extracting(e -> e.getAction() + ":" + e.getOnBehalfOf() + ":" + e.getReason())
+                .containsExactly(
+                        "FUNDS_DUST:" + ALICE + ":RESET:7",
+                        "FUNDS_RECLAIM:" + ALICE + ":RESET:7",
+                        "FUNDS_ALLOCATE:" + ALICE + ":account reset 7");
+
+        Long entries = jdbc.queryForObject("SELECT count(*) FROM ledger_entry", Long.class);
+        MvcTestResult again = reset(ALICE, "7");
+        assertThat(again).bodyJson().extractingPath("$.fundingStatus").isEqualTo("FUNDED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ledger_entry", Long.class))
+                .isEqualTo(entries);
+        assertThat(available(ALICE, "USD")).isEqualByComparingTo("1000");
+        LedgerTestInfrastructure.assertConsistent(jdbc);
+
+        assertThat(mvc.get()
+                        .uri("/internal/accounts/{userId}/balances", ALICE)
+                        .with(ledgerScope())
+                        .exchange())
+                .bodyJson()
+                .extractingPath("$[*].asset")
+                .asArray()
+                .contains("BTC", "USD");
+    }
+
+    @Test
+    void resetWaitsForFrozenBalances() {
+        provision(ALICE);
+        freeze("{\"orderId\": 77, \"userId\": \"" + ALICE + "\", \"asset\": \"USD\", \"amount\": \"10\"}");
+
+        MvcTestResult response = reset(ALICE, "8");
+
+        assertThat(response).hasStatus(409);
+        assertThat(response).bodyJson().extractingPath("$.code").isEqualTo("RESET_NOT_READY");
+        assertThat(available(ALICE, "USD")).isEqualByComparingTo("990");
+    }
+
+    @Test
+    void resetWithPlatformShortOfUsdLeavesTheUserAtZero() {
+        provision(ALICE);
+        external(ALICE, "USD", "-900");
+
+        MvcTestResult response = reset(ALICE, "9");
+
+        // PLATFORM: 500 + 100 reclaimed = 600 < 1000.
+        assertThat(response).bodyJson().extractingPath("$.fundingStatus").isEqualTo("INSUFFICIENT_PLATFORM_FUNDS");
+        assertThat(available(ALICE, "USD")).isEqualByComparingTo("0");
+        assertThat(available("0", "USD")).isEqualByComparingTo("600");
+        assertThat(reset(ALICE, "9"))
+                .bodyJson()
+                .extractingPath("$.fundingStatus")
+                .isEqualTo("INSUFFICIENT_PLATFORM_FUNDS");
+        LedgerTestInfrastructure.assertConsistent(jdbc);
+    }
+
+    @Test
+    void resetOfAnAccountNeverOpenedIsNotFound() {
+        assertThat(reset(ALICE, "10"))
+                .hasStatus(404)
+                .bodyJson()
+                .extractingPath("$.code")
+                .isEqualTo("ACCOUNT_NOT_FOUND");
+        assertThat(mvc.get()
+                        .uri("/internal/accounts/{userId}/balances", ALICE)
+                        .with(ledgerScope())
+                        .exchange())
+                .hasStatusOk()
+                .bodyJson()
+                .extractingPath("$")
+                .asArray()
+                .isEmpty();
+    }
+
     @Test
     void freezeIsCreatedRepeatedAndReleased() {
         provision(ALICE);

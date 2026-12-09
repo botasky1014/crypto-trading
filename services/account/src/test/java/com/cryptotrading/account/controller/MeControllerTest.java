@@ -20,6 +20,7 @@ import com.cryptotrading.account.model.enums.PriceColor;
 import com.cryptotrading.account.model.enums.Theme;
 import com.cryptotrading.account.model.enums.UserStatus;
 import com.cryptotrading.account.service.ProfileService;
+import com.cryptotrading.account.service.ResetService;
 import com.cryptotrading.common.web.security.CurrentUser;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
@@ -41,6 +42,10 @@ class MeControllerTest {
 
     @Autowired
     MockMvc mockMvc;
+
+    /** The reset endpoints (P6-T07) are tested in the integration tests. */
+    @MockitoBean
+    ResetService resetService;
 
     @MockitoBean
     ProfileService profileService;

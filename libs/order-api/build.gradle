@@ -1,0 +1,15 @@
+// Contract of order's internal REST API (design.md 7.2; P6-T07): the HTTP Interface that callers (account; strategy
+// from P7) use through common-web's InternalHttpClients, and its request / response records, which order's
+// controller returns. Services share these records instead of their own DTOs.
+plugins {
+    id 'java-library'
+    id 'crypto-trading.java-conventions'
+    id 'crypto-trading.test-conventions'
+}
+
+dependencies {
+    // @HttpExchange annotations.
+    api 'org.springframework:spring-web'
+    // Bean Validation on the requests, checked by order's controller.
+    api 'jakarta.validation:jakarta.validation-api'
+}

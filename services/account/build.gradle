@@ -13,6 +13,12 @@ dependencies {
     // Opening the user's account in ledger (P4-T05): ledger's internal API contract, client_credentials tokens
     // (common-web InternalHttpClients), service discovery, and the client secret from Vault.
     implementation project(':libs:ledger-api')
+    // Self-service reset (P6-T07): order's internal API, Redis (reset lock, trading status, asset rules, push), the
+    // recovery job on one instance at a time.
+    implementation project(':libs:order-api')
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis'
+    implementation 'net.javacrumbs.shedlock:shedlock-spring'
+    implementation 'net.javacrumbs.shedlock:shedlock-provider-jdbc-template'
     implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
     implementation 'org.springframework.cloud:spring-cloud-starter-loadbalancer'
     implementation 'org.springframework.cloud:spring-cloud-starter-vault-config'
@@ -43,6 +49,10 @@ dependencies {
     integrationTestImplementation project(':libs:common-web')
     integrationTestImplementation project(':libs:common-mybatis')
     integrationTestImplementation project(':libs:ledger-api')
+    integrationTestImplementation project(':libs:order-api')
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-redis'
+    integrationTestImplementation 'com.redis:testcontainers-redis'
+    integrationTestImplementation 'org.awaitility:awaitility'
     integrationTestImplementation project(':libs:common-kafka')
     integrationTestImplementation project(':libs:common-audit')
     integrationTestImplementation 'io.micrometer:micrometer-core'
@@ -59,6 +69,9 @@ dependencies {
     contractTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
     contractTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
     consumedStubs project(path: ':services:ledger', configuration: 'contractStubs')
+    // The reset's calls to order (P6-T07).
+    contractTestImplementation project(':libs:order-api')
+    consumedStubs project(path: ':services:order', configuration: 'contractStubs')
 }
 
 tasks.named('compileJava', JavaCompile).configure {

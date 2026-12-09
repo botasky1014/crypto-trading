@@ -7,11 +7,13 @@ import static org.awaitility.Awaitility.await;
 import com.cryptotrading.alpaca.client.AlpacaTradingApi;
 import com.cryptotrading.alpaca.stream.StreamState;
 import com.cryptotrading.alpaca.stream.TradeUpdatesStream;
+import com.cryptotrading.api.order.CancelAllResponse;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.leader.LeaderState;
 import com.cryptotrading.common.web.paging.PageResponse;
 import com.cryptotrading.events.audit.AuditEvent;
 import com.cryptotrading.events.order.OrderEvent;
+import com.cryptotrading.order.controller.InternalOrderController;
 import com.cryptotrading.order.exception.OrderErrorCode;
 import com.cryptotrading.order.mapper.OrderMapper;
 import com.cryptotrading.order.model.dto.OrderDetailResponse;
@@ -109,6 +111,9 @@ class OrderCancelIntegrationTest {
 
     @Autowired
     OrderQueryService queries;
+
+    @Autowired
+    InternalOrderController internal;
 
     @MockitoBean
     JwtDecoder jwtDecoder;
@@ -211,6 +216,27 @@ class OrderCancelIntegrationTest {
         return AuditRecords.of(jdbc, "ORDER", Long.toString(id)).stream()
                 .filter(e -> e.getAction().equals("ORDER_CANCEL"))
                 .toList();
+    }
+
+    @Test
+    void cancelAllOfAResetCancelsEveryOpenOrderOfTheUser() {
+        long first = accepted("alice");
+        long second = accepted("alice");
+        long bobs = accepted("bob");
+
+        CancelAllResponse response = internal.cancelAll("alice");
+
+        assertThat(response.cancelRequested()).isEqualTo(2);
+        await().atMost(WAIT).until(() -> internal.cancelAll("alice").openOrders() == 0);
+        assertThat(status(first)).isEqualTo("CANCELED");
+        assertThat(status(second)).isEqualTo("CANCELED");
+        assertThat(status(bobs)).isEqualTo("ACCEPTED");
+        // P6-T07: recorded as the reset, on behalf of the user; the repeats requested nothing more.
+        assertThat(cancelRecords(first)).singleElement().satisfies(event -> {
+            assertThat(event.getActorType()).isEqualTo("SYSTEM");
+            assertThat(event.getActorId()).isEqualTo("system:account-reset");
+            assertThat(event.getOnBehalfOf()).isEqualTo("alice");
+        });
     }
 
     @Test

@@ -27,7 +27,9 @@ public enum LedgerErrorCode implements ErrorCode {
     /** No reconciliation difference with this id. */
     RECONCILE_DIFF_NOT_FOUND(404),
     /** The difference was confirmed or resolved already. */
-    RECONCILE_DIFF_NOT_OPEN(409);
+    RECONCILE_DIFF_NOT_OPEN(409),
+    /** An account reset found frozen balances: the reset's orders are not settled yet; try again shortly (P6-T07). */
+    RESET_NOT_READY(409);
 
     private final int httpStatus;
 

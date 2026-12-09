@@ -4,6 +4,8 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 
 import com.cryptotrading.ledger.controller.InternalAccountController;
 import com.cryptotrading.ledger.controller.InternalFreezeController;
+import com.cryptotrading.ledger.service.AccountResetService;
+import com.cryptotrading.ledger.service.BalanceQueryService;
 import com.cryptotrading.ledger.service.FreezeService;
 import com.cryptotrading.ledger.service.ProvisionService;
 import io.restassured.module.mockmvc.RestAssuredMockMvc;
@@ -33,6 +35,12 @@ public abstract class LedgerContractBase {
 
     @MockitoBean
     protected ProvisionService provisionService;
+
+    @MockitoBean
+    protected AccountResetService resetService;
+
+    @MockitoBean
+    protected BalanceQueryService balanceQueries;
 
     @BeforeEach
     void setUpMockMvc() {
