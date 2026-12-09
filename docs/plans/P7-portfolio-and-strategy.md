@@ -129,8 +129,32 @@
 **实现要点：** 净值曲线（Lightweight Charts 面积图，1 天 / 7 天 / 30 天切换）；资产分布环形图（ECharts）；持仓列表（数量、平均成本、现价、浮动盈亏金额与比例，颜色按涨跌偏好）；实时刷新。
 
 **Checklist：**
-- [ ] 数据与接口一致
-- [ ] 亮暗主题、中英文正确
+- [x] 数据与接口一致
+- [x] 亮暗主题、中英文正确
+
+**完成情况（2026-12-09）：**
+- `/portfolio`（`modules/portfolio`）从上到下：
+  - 四个汇总：总资产、浮动盈亏、今日已实现盈亏、累计已实现盈亏；
+  - 净值曲线（`components/EquityChart.vue`，Lightweight Charts 面积图，保留署名）：1 天 / 7 天 / 30 天切换（`RangeTabs`，默认 7 天，切换时保留旧曲线直到新数据到达）；
+  - 资产分布环形图（`AllocationChart.vue`，ECharts `PieChart`）和图例：按市值从大到小，超过 6 项时最小的合并为"其他"；
+  - 持仓表（`HoldingsTable.vue`）：数量、平均成本、现价、市值、浮动盈亏金额与比例，按涨跌颜色偏好着色；USD 没有成本和盈亏，显示 `-`；
+  - 原有的余额表（可用 / 冻结）保留在最下面。
+- 实时刷新：
+  - 数量、成本、已实现盈亏来自 `GET /api/portfolio`。收到 `user:balances` 推送后等 1 秒再重新查询（`PORTFOLIO_REFRESH_DELAY_MS`），因为 ledger 读模型和推送消费的是同一批 `ledger.events`，要给它一点时间更新。持仓和净值曲线的查询 key 都以 `['ledger', 'portfolio']` 开头，一起刷新。
+  - 价格用 `useLivePrices` 订阅持有资产的 `ticker:<资产>/USD`（随持仓列表增减订阅）。`utils/valuation.ts` 的 `revalue` 按 ledger 的同一套规则重新估值：市值 = 数量 × 价格，没有价格时取成本；盈亏比例保留 2 位、占比保留 4 位，都用 HALF_EVEN。
+  - 净值曲线的最后一个点是当前净值，随实时估值移动（`utils/equity.ts` 的 `curvePoints`）。
+- 新增颜色令牌 `--chart-1` … `--chart-6`（亮暗两套，避开涨跌的红绿色相），供分类图表使用。
+- 测试：
+  - `valuation.spec.ts`（5 个）、`equity.spec.ts`（2 个）；
+  - `PortfolioView.spec.ts` 新增 5 个：汇总、持仓与分布和接口一致；7 天曲线和范围切换；ticker 推送后重新估值，曲线末端随之移动；余额推送后延迟重新查询；中文的空持仓。
+  - `pnpm -C web test`（170 个）、`lint`、`build` 与 `./gradlew build` 通过。
+- 本机验证（admin，mock）：
+  - 页面上的汇总、持仓各列、分布百分比与 `GET /api/portfolio` 一致，按 2 位小数截断。
+  - ticker 推送后 BTC 现价 45,283.70 → 45,172.80，总资产随之从 999.72 变为 999.35。
+  - 切换到 30 天发出 `range=30d` 请求。
+  - 下一笔 20 USD 的 BTC 买单后，持仓数量在不刷新页面的情况下变为 0.00378223，和接口一致。
+  - 暗色中文、亮色英文 + 绿涨红跌都检查过，浏览器控制台没有错误。
+  - 当前只有一条每小时快照，曲线只有两个点；没有快照时曲线下方显示提示。
 
 ---
 

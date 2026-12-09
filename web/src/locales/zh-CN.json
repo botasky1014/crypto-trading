@@ -228,6 +228,40 @@
       "available": "可用",
       "frozen": "冻结",
       "empty": "暂无资金。"
+    },
+    "totals": {
+      "equity": "总资产",
+      "unrealizedPnl": "浮动盈亏",
+      "realizedPnlToday": "今日已实现盈亏",
+      "realizedPnlTotal": "累计已实现盈亏"
+    },
+    "equity": {
+      "title": "净值",
+      "description": "以美元计的总资产，每小时记录一次。最后一个点随实时价格变化。",
+      "chart": "净值曲线",
+      "range": "时间范围",
+      "ranges": {
+        "1d": "1 天",
+        "7d": "7 天",
+        "30d": "30 天"
+      },
+      "noHistory": "还没有每小时的记录，整点时会记录第一条。"
+    },
+    "allocation": {
+      "title": "资产分布",
+      "chart": "资产分布图",
+      "other": "其他"
+    },
+    "holdings": {
+      "title": "持仓",
+      "description": "平均成本包含手续费，盈亏按最新成交价计算。",
+      "asset": "资产",
+      "qty": "数量",
+      "avgCost": "平均成本",
+      "price": "现价",
+      "value": "市值（USD）",
+      "unrealizedPnl": "浮动盈亏",
+      "empty": "暂无持仓。"
     }
   },
   "admin": {

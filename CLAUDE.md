@@ -164,6 +164,7 @@
   - 需要登录的路由加 `meta: { requiresAuth: true }`；管理员页面放在 `modules/admin`，路由加 `meta: { requiresAuth: true, requiresAdmin: true }`（非 admin 看到"页面不存在"），界面上判断角色用 auth store 的 `isAdmin`（来自访问令牌 `realm_access.roles`）。测试里 `signIn(username, roles)` 生成带角色的假令牌。
   - 订单（P5-T09）：接口和类型在 `modules/orders/api/orders.ts`（所有订单查询的 key 以 `ORDERS_QUERY_KEY` 开头，变化后整体失效），`user:orders`（列表型，每条一个订单变化）用 `useOrderUpdates()` 取用（重新查询 + 提示），每个显示订单的页面调用一次。拒单原因用 `useRejectReason()`（`orders.rejectReasons.<码>`），新增原因码时两个语言包都要加。下单面板的校验在 `modules/trade/utils/orderForm.ts`，服务端规则（risk R02 / R03、冻结金额）变化时同步修改。提示用 `shared/stores/toasts.ts` 的 `useToastStore().show(...)`。`request()` 的额外请求头用 `headers` 选项（如 `Idempotency-Key`）。
   - 用户私有频道（`user:balances` 等）同样用 `useMarketChannel` 取用，不会发送订阅；`user:balances` 是列表型频道（每条一个资产）。余额用 `modules/portfolio/api/portfolio.ts` 的 `useBalances()`，资产显示精度用 `shared/composables/useAssetDigits`。
+  - 持仓（P7-T03）：`usePortfolio()`（余额推送 1 秒后重新查询）、`useEquityCurve(range)`、`useLivePrices(assets)`（一组资产的 `ticker:<资产>/USD`）；按实时价格估值用 `modules/portfolio/utils/valuation.ts` 的 `revalue`（规则与 ledger 一致，改 ledger 估值规则时同步修改）。分类图表颜色用令牌 `--chart-1` … `--chart-6`。
   - shadcn-vue 的 `Input` / `Textarea` 的 v-model 在下一个 tick 才更新父组件，测试里改值后先 `flushPromises` 再提交。
   - 测试用 Vitest + MSW（`src/test/server.ts`），挂载组件用 `src/test/render.ts`；测试里的中文断言读 `zh-CN.json` 的值。
   - E2E 用 Playwright（`web/e2e/`），每个阶段往里加场景；文案从语言包读取，Keycloak 页面用字段 id 定位。要管理员的场景用 `support.ts` 的 `devAdmin()` + `signInToKeycloak()`（密码取环境变量或 `.env.local` 的 `KEYCLOAK_DEV_ADMIN_PASSWORD`，不要写进代码）；会改配置的场景只改自己的注释行（`admin.spec.ts`）。

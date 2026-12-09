@@ -36,6 +36,14 @@
   --price-green: oklch(0.6 0.16 155);
   --up: var(--price-red);
   --down: var(--price-green);
+
+  /* Categorical chart colors (asset allocation, P7-T03); away from the rising / falling hues. */
+  --chart-1: oklch(0.55 0.2 264);
+  --chart-2: oklch(0.72 0.16 75);
+  --chart-3: oklch(0.55 0.2 305);
+  --chart-4: oklch(0.65 0.12 220);
+  --chart-5: oklch(0.65 0.18 345);
+  --chart-6: oklch(0.7 0.01 260);
 }
 
 .dark {
@@ -60,6 +68,13 @@
 
   --price-red: oklch(0.68 0.19 25);
   --price-green: oklch(0.7 0.16 155);
+
+  --chart-1: oklch(0.68 0.17 264);
+  --chart-2: oklch(0.8 0.14 75);
+  --chart-3: oklch(0.7 0.17 305);
+  --chart-4: oklch(0.75 0.11 220);
+  --chart-5: oklch(0.74 0.16 345);
+  --chart-6: oklch(0.6 0.01 260);
 }
 
 [data-price-color='green-up'] {

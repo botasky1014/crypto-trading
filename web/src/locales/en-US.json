@@ -228,6 +228,40 @@
       "available": "Available",
       "frozen": "Frozen",
       "empty": "You have no funds yet."
+    },
+    "totals": {
+      "equity": "Total value",
+      "unrealizedPnl": "Unrealized P&L",
+      "realizedPnlToday": "Realized P&L today",
+      "realizedPnlTotal": "Realized P&L total"
+    },
+    "equity": {
+      "title": "Equity",
+      "description": "Total value in USD, recorded every hour. The last point moves with live prices.",
+      "chart": "Equity curve",
+      "range": "Range",
+      "ranges": {
+        "1d": "1D",
+        "7d": "7D",
+        "30d": "30D"
+      },
+      "noHistory": "No hourly records yet. The first one is taken at the top of the hour."
+    },
+    "allocation": {
+      "title": "Allocation",
+      "chart": "Asset allocation chart",
+      "other": "Other"
+    },
+    "holdings": {
+      "title": "Holdings",
+      "description": "Average cost includes fees. Profit is valued at the last trade price.",
+      "asset": "Asset",
+      "qty": "Quantity",
+      "avgCost": "Avg. cost",
+      "price": "Price",
+      "value": "Value (USD)",
+      "unrealizedPnl": "Unrealized P&L",
+      "empty": "You have no holdings yet."
     }
   },
   "admin": {
