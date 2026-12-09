@@ -432,9 +432,35 @@
 **实现要点：** `/strategies`：实例列表（类型、交易对、状态、累计信号数）；创建表单按类型的 JSON Schema 动态生成；启动、暂停、删除；信号记录与对应订单链接。
 
 **Checklist：**
-- [ ] 三种策略都可从界面创建并运行
-- [ ] 达到上限时界面提示
-- [ ] E2E：创建定投策略并看到首笔订单
+- [x] 三种策略都可从界面创建并运行
+- [x] 达到上限时界面提示
+- [x] E2E：创建定投策略并看到首笔订单
+
+**完成说明（2026-12-09）：**
+- 代码在 `web/src/modules/strategies/`：
+  - `api/strategies.ts`：查询与操作（key 以 `STRATEGIES_QUERY_KEY` 开头，操作后整体失效）；
+  - `utils/paramsForm.ts`：把类型的 JSON Schema 变成字段（`enum` → 下拉、`integer` → 整数带上下限、其余 → 小数带 `pattern`），客户端按 schema 校验，服务端 `INVALID_STRATEGY_PARAMS` 的 `errors` 按字段显示（每个字段取第一条）；
+  - `utils/paramText.ts`：参数名、选项、规则的文案，单位取交易对的基础 / 计价资产；
+  - 组件：`StrategyTable`、`CreateStrategyDialog`、`SignalsCard`（分页，订单号打开 `OrderDetailDrawer`）、`StrategyStatusBadge`。
+- `ApiError` 新增 `properties`：Problem Details 里除标准字段和 `code` / `traceId` 以外的字段（如 `errors`、`limit`）。
+- 页面行为：
+  - 启动时 409 `STRATEGY_LIMIT_REACHED` 提示上限（`limit` 取自响应）。
+  - 只有暂停的实例能删除（二次确认）；暂停网格时提示会撤销其挂单。
+  - 后端的 `reason` 是英文自由文本，按多语言规则不显示；信号状态先查 `orders.status.*`，再查 `strategies.signals.status.*`（`SKIPPED` / `INVALID`）。
+- 刷新：
+  - `user:orders` 推送时重新读列表。
+  - 有运行中的实例时每 5 秒重新读列表：执行器跳过的信号、本地拒单不发订单事件，信号数照样会变。
+  - 信号列表里有未终态订单时每 3 秒重新读：信号的订单状态由 strategy 消费 `order.events` 写入，可能晚于推送。
+- 语言包加了 `strategies.*` 和六个错误码；E2E 前置检查加了 strategy。
+- 验证：
+  - 单元测试：`paramsForm.spec.ts`（字段、校验、提交值、服务端错误）、`StrategiesView.spec.ts`（列表、按 schema 创建、服务端字段错误、上限提示、信号与订单链接、删除确认）、`http.spec.ts`（`properties`）。`pnpm -C web test`（180 个）、`lint`、`build` 通过。
+  - E2E `strategies.spec.ts`（连 mock）：
+    - 新用户创建 1d 定投并启动，首笔买单在 mock 成交，信号显示"已成交"，点订单号看到成交明细；暂停、删除后列表为空。
+    - 均线交叉和网格（42000–48000、3 格）都从表单创建并启动；网格在 42000 / 44000 挂买单，暂停后挂单被撤销。
+  - 全部 5 个 E2E 场景通过；`./gradlew build` 通过。
+  - 中途发现：网格范围起初设为 20000–100000，买单超出风控 R04 价格带（±10%），全部 `REJECTED_LOCAL`，不发订单事件，列表的信号数一直不更新。因此加了运行中定时重读，测试改用价格带内的范围。
+  - 本机重启了 account、audit-service：IP 变过，它们在 Nacos 里还是旧地址，经 gateway 返回 500。重启 account 已经用户同意。
+  - 浏览器目视检查未做：开发账号登录失败，代为注册测试用户的操作被拦下。
 
 ---
 

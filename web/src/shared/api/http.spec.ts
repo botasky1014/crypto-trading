@@ -70,6 +70,7 @@ describe('request', () => {
             detail: 'Request validation failed',
             code: 'VALIDATION_FAILED',
             traceId: 'abc123',
+            errors: [{ field: 'amount', rule: 'minNotional' }],
           },
           { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
         ),
@@ -83,6 +84,8 @@ describe('request', () => {
       code: 'VALIDATION_FAILED',
       traceId: 'abc123',
       detail: 'Request validation failed',
+      // Fields beyond the standard ones are kept.
+      properties: { errors: [{ field: 'amount', rule: 'minNotional' }] },
     })
   })
 

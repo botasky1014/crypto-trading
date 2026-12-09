@@ -371,7 +371,13 @@
     "CONFIG_NOT_MANAGED": "这个配置不能在这里修改。",
     "INVALID_YAML": "YAML 格式不正确。",
     "CONFIG_CHANGED": "打开之后有人修改了这个配置。请加载最新版本后重新修改。",
-    "CONFIG_SERVICE_UNAVAILABLE": "暂时无法连接配置服务，请稍后再试。"
+    "CONFIG_SERVICE_UNAVAILABLE": "暂时无法连接配置服务，请稍后再试。",
+    "STRATEGY_NOT_FOUND": "该策略已不存在。",
+    "INVALID_STRATEGY_PARAMS": "部分参数不合法。",
+    "STRATEGY_RUNNING": "请先暂停该策略。",
+    "STRATEGY_LIMIT_REACHED": "运行中的策略已达上限，请先暂停一个。",
+    "SYMBOL_NOT_TRADABLE": "该交易对当前不可交易。",
+    "PAIR_RULES_UNAVAILABLE": "暂时无法获取交易对规则，请稍后重试。"
   },
   "orders": {
     "side": {
@@ -559,5 +565,117 @@
     "reload": "加载最新版本",
     "unsaved": "先保存或撤销当前修改，再选择其他配置。",
     "saved": "{dataId} 已保存"
+  },
+  "strategies": {
+    "create": "新建策略",
+    "empty": "还没有策略。新建一个即可自动交易，新建后处于暂停状态。",
+    "limitReached": "最多同时运行 {limit} 个策略，请先暂停一个再启动。",
+    "columns": {
+      "type": "类型",
+      "symbol": "交易对",
+      "params": "参数",
+      "status": "状态",
+      "signals": "信号",
+      "actions": "操作",
+      "created": "创建时间"
+    },
+    "types": {
+      "MA_CROSS": "均线交叉",
+      "GRID": "网格",
+      "DCA": "定投"
+    },
+    "typeDescriptions": {
+      "MA_CROSS": "快线上穿慢线时买入，下穿时卖出持仓（只看已收盘的 K 线）。",
+      "GRID": "在当前价以下的格位挂限价买单；每笔买单成交后在上一格卖出，卖出后再买回。",
+      "DCA": "每隔固定时间以市价买入固定金额，启动时买入第一笔。"
+    },
+    "status": {
+      "RUNNING": "运行中",
+      "PAUSED": "已暂停",
+      "DELETED": "已删除"
+    },
+    "actions": {
+      "start": "启动",
+      "pause": "暂停",
+      "delete": "删除",
+      "signals": "信号"
+    },
+    "params": {
+      "timeframe": "K 线周期",
+      "fastPeriod": "快线周期（根）",
+      "slowPeriod": "慢线周期（根）",
+      "amount": "每次买入金额（{quote}）",
+      "lowerPrice": "价格下限（{quote}）",
+      "upperPrice": "价格上限（{quote}）",
+      "gridCount": "格数",
+      "qtyPerGrid": "每格数量（{base}）",
+      "interval": "间隔"
+    },
+    "options": {
+      "1m": "1 分钟",
+      "5m": "5 分钟",
+      "15m": "15 分钟",
+      "1h": "1 小时",
+      "1d": "1 天",
+      "1w": "1 周"
+    },
+    "rules": {
+      "required": "必填。",
+      "enum": "请选择一个选项。",
+      "integer": "请输入整数。",
+      "minimum": "不能小于 {min}。",
+      "maximum": "不能大于 {max}。",
+      "pattern": "请输入正数，例如 25 或 0.001。",
+      "type": "取值不合法。",
+      "additionalProperties": "不是该类型的参数。",
+      "positive": "必须大于 0。",
+      "priceIncrement": "必须是交易对价格最小变动单位的整数倍。",
+      "qtyIncrement": "必须是交易对数量最小变动单位的整数倍。",
+      "stepTooSmall": "网格过密：相邻格位的间距小于交易对的价格最小变动单位。",
+      "minOrderSize": "低于交易对的最小下单量。",
+      "minNotional": "低于交易对的最小下单金额。",
+      "maxNotional": "超过单笔订单金额上限（200,000 USD）。",
+      "greaterThanFast": "必须比快线周期长。",
+      "greaterThanLower": "必须高于价格下限。",
+      "notAllowed": "不提供该间隔。"
+    },
+    "form": {
+      "title": "新建策略",
+      "description": "新建的策略处于暂停状态，可在列表中启动。",
+      "type": "策略类型",
+      "symbol": "交易对",
+      "submit": "创建",
+      "created": "策略已创建，准备好后即可启动。"
+    },
+    "toast": {
+      "started": "策略已启动",
+      "paused": "策略已暂停",
+      "pausedGrid": "策略已暂停，正在撤销其挂单",
+      "deleted": "策略已删除"
+    },
+    "delete": {
+      "title": "删除该策略？",
+      "description": "{symbol} 上的{type}策略将从列表中移除，其信号和订单仍保留在历史记录中。",
+      "confirm": "删除"
+    },
+    "signals": {
+      "title": "{symbol} 上{type}策略的信号",
+      "empty": "还没有信号。",
+      "close": "收起信号",
+      "columns": {
+        "time": "时间",
+        "side": "方向",
+        "order": "订单",
+        "size": "数量 / 金额",
+        "price": "限价",
+        "status": "订单状态"
+      },
+      "market": "市价",
+      "noOrder": "—",
+      "status": {
+        "SKIPPED": "已跳过",
+        "INVALID": "被拒绝"
+      }
+    }
   }
 }

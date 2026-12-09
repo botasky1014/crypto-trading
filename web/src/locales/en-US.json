@@ -371,7 +371,13 @@
     "CONFIG_NOT_MANAGED": "This config cannot be changed here.",
     "INVALID_YAML": "The YAML is not valid.",
     "CONFIG_CHANGED": "Someone changed this config after you opened it. Load the latest version and make your change again.",
-    "CONFIG_SERVICE_UNAVAILABLE": "The config service cannot be reached. Try again later."
+    "CONFIG_SERVICE_UNAVAILABLE": "The config service cannot be reached. Try again later.",
+    "STRATEGY_NOT_FOUND": "This strategy no longer exists.",
+    "INVALID_STRATEGY_PARAMS": "Some parameters are not valid.",
+    "STRATEGY_RUNNING": "Pause the strategy first.",
+    "STRATEGY_LIMIT_REACHED": "Too many strategies are running. Pause one first.",
+    "SYMBOL_NOT_TRADABLE": "This pair cannot be traded right now.",
+    "PAIR_RULES_UNAVAILABLE": "The pair's trading rules are not available right now. Try again in a moment."
   },
   "orders": {
     "side": {
@@ -559,5 +565,117 @@
     "reload": "Load the latest version",
     "unsaved": "Save or undo your changes before picking another config.",
     "saved": "{dataId} saved"
+  },
+  "strategies": {
+    "create": "New strategy",
+    "empty": "No strategies yet. Create one to trade automatically; it starts paused.",
+    "limitReached": "At most {limit} strategies can run at the same time. Pause one before starting another.",
+    "columns": {
+      "type": "Type",
+      "symbol": "Pair",
+      "params": "Parameters",
+      "status": "Status",
+      "signals": "Signals",
+      "actions": "Actions",
+      "created": "Created"
+    },
+    "types": {
+      "MA_CROSS": "Moving average crossover",
+      "GRID": "Grid",
+      "DCA": "Dollar-cost averaging"
+    },
+    "typeDescriptions": {
+      "MA_CROSS": "Buys when the fast average crosses above the slow one and sells the position when it crosses below (closed bars only).",
+      "GRID": "Places limit buys at the grid levels below the price; each filled buy is sold one level higher, and bought back again.",
+      "DCA": "Buys a fixed amount at market every interval, the first buy when started."
+    },
+    "status": {
+      "RUNNING": "Running",
+      "PAUSED": "Paused",
+      "DELETED": "Deleted"
+    },
+    "actions": {
+      "start": "Start",
+      "pause": "Pause",
+      "delete": "Delete",
+      "signals": "Signals"
+    },
+    "params": {
+      "timeframe": "Bar",
+      "fastPeriod": "Fast average (bars)",
+      "slowPeriod": "Slow average (bars)",
+      "amount": "Amount per buy ({quote})",
+      "lowerPrice": "Lower price ({quote})",
+      "upperPrice": "Upper price ({quote})",
+      "gridCount": "Number of grids",
+      "qtyPerGrid": "Quantity per grid ({base})",
+      "interval": "Interval"
+    },
+    "options": {
+      "1m": "1 minute",
+      "5m": "5 minutes",
+      "15m": "15 minutes",
+      "1h": "1 hour",
+      "1d": "1 day",
+      "1w": "1 week"
+    },
+    "rules": {
+      "required": "Required.",
+      "enum": "Choose one of the options.",
+      "integer": "Enter a whole number.",
+      "minimum": "At least {min}.",
+      "maximum": "At most {max}.",
+      "pattern": "Enter a positive number, e.g. 25 or 0.001.",
+      "type": "Not a valid value.",
+      "additionalProperties": "Not a parameter of this type.",
+      "positive": "Must be greater than 0.",
+      "priceIncrement": "Must be a multiple of the pair's price step.",
+      "qtyIncrement": "Must be a multiple of the pair's quantity step.",
+      "stepTooSmall": "The grid is too fine: the step between levels is below the pair's price step.",
+      "minOrderSize": "Below the pair's minimum order size.",
+      "minNotional": "Below the pair's minimum order value.",
+      "maxNotional": "Above the largest order value allowed (200,000 USD).",
+      "greaterThanFast": "Must be longer than the fast average.",
+      "greaterThanLower": "Must be above the lower price.",
+      "notAllowed": "This interval is not offered."
+    },
+    "form": {
+      "title": "New strategy",
+      "description": "The strategy is created paused; start it from the list.",
+      "type": "Strategy type",
+      "symbol": "Pair",
+      "submit": "Create",
+      "created": "Strategy created. Start it when you are ready."
+    },
+    "toast": {
+      "started": "Strategy started",
+      "paused": "Strategy paused",
+      "pausedGrid": "Strategy paused; its open orders are being canceled",
+      "deleted": "Strategy deleted"
+    },
+    "delete": {
+      "title": "Delete this strategy?",
+      "description": "{type} on {symbol} is removed from the list. Its signals and orders stay in your history.",
+      "confirm": "Delete"
+    },
+    "signals": {
+      "title": "Signals of {type} on {symbol}",
+      "empty": "No signals yet.",
+      "close": "Hide signals",
+      "columns": {
+        "time": "Time",
+        "side": "Side",
+        "order": "Order",
+        "size": "Quantity / amount",
+        "price": "Limit price",
+        "status": "Order status"
+      },
+      "market": "Market",
+      "noOrder": "—",
+      "status": {
+        "SKIPPED": "Skipped",
+        "INVALID": "Refused"
+      }
+    }
   }
 }

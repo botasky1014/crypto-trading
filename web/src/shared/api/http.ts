@@ -13,6 +13,8 @@ export class ApiError extends Error {
     readonly code: string,
     readonly traceId?: string,
     readonly detail?: string,
+    /** Other fields of the Problem Details, e.g. `errors` of a validation failure or `limit`. */
+    readonly properties: Readonly<Record<string, unknown>> = {},
   ) {
     super(detail ?? code)
     this.name = 'ApiError'
@@ -101,7 +103,22 @@ async function toApiError(response: Response): Promise<ApiError> {
     code,
     typeof body.traceId === 'string' ? body.traceId : undefined,
     typeof body.detail === 'string' ? body.detail : undefined,
+    extraProperties(body),
   )
+}
+
+const STANDARD_FIELDS = new Set([
+  'type',
+  'title',
+  'status',
+  'detail',
+  'instance',
+  'code',
+  'traceId',
+])
+
+function extraProperties(body: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(body).filter(([key]) => !STANDARD_FIELDS.has(key)))
 }
 
 /** Same mapping as the backend's CommonErrorCode.fromHttpStatus, for bodies without a code. */

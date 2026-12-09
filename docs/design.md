@@ -1504,7 +1504,7 @@ services/order/
 | `/trade/:symbol` | 交易：K 线（周期切换）、订单簿、最新成交、下单面板（市价 / 限价）、当前委托 | ticker、book、bars、user:orders |
 | `/portfolio` | 资产总览：净值曲线、资产分布环形图、持仓列表 | ticker、user:balances |
 | `/orders` | 订单历史（筛选、分页） | user:orders |
-| `/strategies` | 策略实例列表、创建（均线交叉 / 网格 / 定投）、启停、信号记录 | — |
+| `/strategies` | 策略实例列表、创建（均线交叉 / 网格 / 定投）、启停、信号记录（P7-T10：创建表单由类型的 JSON Schema 生成，服务端参数错误按字段显示；信号的订单号打开订单详情） | — |
 | `/settings` | 语言、主题、涨跌颜色；重置账户（显示下次可重置时间）；我的操作记录 | user:notice |
 | `/admin/audit` | 审计日志查询（admin） | — |
 | `/admin/configs` | 业务配置修改（admin，必填原因） | — |

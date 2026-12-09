@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P7 读模型与策略进行中，P7-T01 持仓与盈亏读模型、P7-T02 风控 R06 / R07、P7-T03 资产页完整版、P7-T04 strategy 服务骨架与策略管理、P7-T05 分片调度与状态快照、P7-T06 均线交叉策略、P7-T07 定投策略、P7-T09 信号与下单执行器、P7-T08 网格策略已完成） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P7 读模型与策略进行中，P7-T01 持仓与盈亏读模型、P7-T02 风控 R06 / R07、P7-T03 资产页完整版、P7-T04 strategy 服务骨架与策略管理、P7-T05 分片调度与状态快照、P7-T06 均线交叉策略、P7-T07 定投策略、P7-T09 信号与下单执行器、P7-T08 网格策略、P7-T10 策略页已完成） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
@@ -119,11 +119,11 @@
    | `/admin/audit` | 审计日志查询与修改前后对比（admin） | audit-service |
    | `/admin/configs` | 业务配置修改：编辑 YAML、差异预览、必填原因（admin） | account |
    | `/settings` | 个人资料、偏好、重置账户（二次确认、进度）、我的操作记录 | account、audit-service |
-   | `/strategies` | 占位页（P7 实现） | |
+   | `/strategies` | 策略：创建（表单按参数 schema 生成）、启动 / 暂停 / 删除、信号与对应订单 | strategy、order |
 
    页面支持中英文切换。
 
-   E2E 测试（需要 `core mq mock` 和 gateway、account、ledger、market-data、order、risk、audit-service 全部在运行，启动前会逐个检查；`smoke.spec.ts` 覆盖注册登录、开户、行情、语言切换，`trading.spec.ts` 覆盖下单、撤单、订单历史，`reset.spec.ts` 覆盖自助重置，`admin.spec.ts` 用开发账号 `admin`（密码从 `.env.local` 读取）修改配置后在审计页查到记录）：首次先 `pnpm -C web exec playwright install chromium`，之后 `pnpm -C web e2e`。失败时截图、录像在 `web/test-results/`，报告用 `pnpm -C web e2e:report` 打开。
+   E2E 测试（需要 `core mq mock` 和 gateway、account、ledger、market-data、order、risk、audit-service、strategy 全部在运行，启动前会逐个检查；`smoke.spec.ts` 覆盖注册登录、开户、行情、语言切换，`trading.spec.ts` 覆盖下单、撤单、订单历史，`reset.spec.ts` 覆盖自助重置，`strategies.spec.ts` 覆盖三种策略的创建、运行与定投首笔订单，`admin.spec.ts` 用开发账号 `admin`（密码从 `.env.local` 读取）修改配置后在审计页查到记录）：首次先 `pnpm -C web exec playwright install chromium`，之后 `pnpm -C web e2e`。失败时截图、录像在 `web/test-results/`，报告用 `pnpm -C web e2e:report` 打开。
 
 8. 查看指标：
 
