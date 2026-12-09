@@ -532,7 +532,7 @@ Alpaca 的手续费按平台账户整体交易量分档、日终入账，且模�
   - 已实现盈亏按 UTC 日期汇总。
   - 没有价格的资产按成本估值。
   - 重建命令 `POST /api/admin/portfolio/rebuild` 从 `ledger_entry` 还原同样的变更重放（Kafka、Outbox 保留期都不够），净值快照不重建。
-  - `pf:summary:{userId}` 的字段：`equity`、`realizedPnlToday`、`day`、`asOf`、`value:<资产>`、`share:<资产>`。
+  - `pf:summary:{userId}` 的字段：`initialFunds`（P7-T02）、`equity`、`realizedPnlToday`、`day`、`asOf`、`value:<资产>`、`share:<资产>`。
 
 ### 5.5 风控（risk）
 
@@ -565,7 +565,7 @@ message CheckResponse {
 | R03 | 单笔金额 ≤ 20 万美元（Alpaca 上限） | — |
 | R04 | 限价单价格偏离最新价不超过阈值 | ±10% |
 | R05 | 单用户每分钟下单次数上限 | 30 次 |
-| R06 | 当日已实现亏损上限（占初始资金比例） | 50% |
+| R06 | 当日已实现亏损上限（占初始资金比例，买单） | 50% |
 | R07 | 单币种持仓占总资产比例上限（买单） | 80% |
 | R08 | 限价单不得与平台内同一交易对的反向挂单价格交叉（买单限价 ≥ 最低卖挂单价、卖单限价 ≤ 最高买挂单价时拒绝）。平台共用一个 Alpaca 账户，交叉的订单会被 Alpaca 的自成交防护拒绝（Q11）；市价单不受限制。由 order 在调用 risk 之前用自己的数据库检查（P5-T03） | — |
 
@@ -581,7 +581,13 @@ message CheckResponse {
   - 没有参考价时：限价单跳过 R04（金额按限价算）；市价单金额无法确定，R02 的金额下限和 R03 跳过，R04 拒绝（`message` 以 `NO_REFERENCE_PRICE` 开头）。RESET 订单不执行 R04，所以重置卖单不需要参考价。
   - R03 上限 `risk.max-order-notional`（200,000 USD，不放进 `risk.yaml`）。R04 偏离 = |限价 − 参考价| ÷ 参考价，大于阈值拒绝。
   - R05 用滑动窗口近似：每次检查对当前分钟的 `risk:cnt:{userId}:{分钟}` 执行 INCR（第一次设 2 分钟过期），并读取上一分钟的计数；窗口内次数 = 当前分钟计数 + 上一分钟计数 × 上一分钟仍在窗口里的比例，大于上限拒绝。只有走到 R05 的订单才计数（被 R01–R04 拒绝的不算），被 R05 拒绝的也计数。
-  - R06、R07 由 `risk.daily-loss-limit.enabled` / `risk.concentration-limit.enabled` 控制，默认关闭。持仓读模型（P7）之前没有数据，打开开关也会放行；P7-T02 接入读模型时再确认 R06 是否只限制买单（目前对所有订单生效）。R07 只检查买单：（该资产现值 + 本单金额）÷ 总资产 大于阈值拒绝。
+  - R06、R07 由 `risk.daily-loss-limit.enabled` / `risk.concentration-limit.enabled` 控制（代码默认关闭，Nacos `risk.yaml` 从 P7-T02 起打开）。R07：（该资产现值 + 本单金额）÷ 总资产 大于阈值拒绝。
+  - **R06 / R07 的数据（P7-T02，用户决定 2026-12-09）：**
+    - 两条规则都只检查买单。R06 触发后用户仍可卖出减仓。
+    - 初始资金 = 上次重置以来划拨给用户的 USD：开户、管理员补发、重置后的重新开户都累加，重置收回 USD（`RECLAIM`）时归零。由 ledger 读模型维护（`portfolio_account`）。
+    - R06：当天（UTC）已实现亏损 ≥ 初始资金 × 比例时拒绝；`day` 不是今天的汇总不计亏损。
+    - risk 先读 `pf:summary:{userId}`；缓存缺失或字段不全时，用服务 client `svc-risk`（scope `internal.ledger`）调 ledger 的 `GET /internal/portfolio/{userId}/summary`，ledger 同时回填缓存。
+    - 缓存和 ledger 都拿不到数据时返回 `UNAVAILABLE`，不放行。
   - 截止时间：调用方的 deadline 随 gRPC 请求传入，每条规则开始前检查，过期或已取消就停止并返回 `DEADLINE_EXCEEDED` / `CANCELLED`。读 Redis 失败时返回 `UNAVAILABLE`，不放行。
   - R08 由 order 实现（P5-T03，2026-12-07 确定），不经过 risk：挂单价格取 order 库中同一交易对、所有用户的未完结限价单（`status_rank` 1–6，即已冻结到撤单中），新限价买单 ≥ 最低卖单价、或新限价卖单 ≤ 最高买单价时 `REJECTED_LOCAL`（`rejectReason = R08`），在调用 risk 之前判断。市价单不检查。
   - `risk.yaml` 的参数绑定到可变的 `@ConfigurationProperties`，Nacos 修改后下一次检查就生效（实测约 1 秒），不需要重启。gRPC 端口 9095（Netty、明文、在平台内网）；注册到 Nacos 的端口是 HTTP 8084（只有 Actuator），gRPC 端口放在元数据 `grpc-port`。服务端开启了 gRPC 反射和健康检查（`grpc.health.v1.Health`）。
@@ -957,10 +963,11 @@ sequenceDiagram
 | account → ledger | REST | `POST /internal/accounts/{userId}/provision`、`GET /internal/accounts/{userId}/balances`、`POST /internal/accounts/{userId}/reset` |
 | account → order | REST | `POST /internal/users/{userId}/cancel-all`、`POST /internal/orders`（系统卖单） |
 | account → strategy | REST | `POST /internal/users/{userId}/pause-all` |
+| risk → ledger | REST | `GET /internal/portfolio/{userId}/summary`（R06 / R07，`pf:summary` 缓存缺失时，P7-T02） |
 
 内部调用使用 Keycloak client_credentials 令牌 + mTLS，按 scope 授权。
 
-- **实现（P4-T04）：** 每个服务的 `/internal/**` 要求 scope `internal.<服务名>`（common-web 默认规则，`crypto-trading.security.internal-scope` 可改）。授予：`svc-account` → `internal.ledger`、`internal.order`、`internal.strategy`；`svc-order` → `internal.ledger`；`svc-strategy` → `internal.order`（P7 策略下单）。服务客户端的令牌只带 `basic` 和这些 scope，没有 realm 角色，所以也调不了 `/api/admin/**`；用户令牌没有 internal scope。调用方用 common-web 的 `InternalHttpClients`（HTTP Interface + LoadBalancer，client_credentials 令牌自动获取、全服务共用、过期前 60 秒或收到 401 / 403 后重新获取）。
+- **实现（P4-T04）：** 每个服务的 `/internal/**` 要求 scope `internal.<服务名>`（common-web 默认规则，`crypto-trading.security.internal-scope` 可改）。授予：`svc-account` → `internal.ledger`、`internal.order`、`internal.strategy`；`svc-order` → `internal.ledger`；`svc-strategy` → `internal.order`（P7 策略下单）；`svc-risk` → `internal.ledger`（P7-T02，读取持仓汇总）。服务客户端的令牌只带 `basic` 和这些 scope，没有 realm 角色，所以也调不了 `/api/admin/**`；用户令牌没有 internal scope。调用方用 common-web 的 `InternalHttpClients`（HTTP Interface + LoadBalancer，client_credentials 令牌自动获取、全服务共用、过期前 60 秒或收到 401 / 403 后重新获取）。
 - gateway 在安全检查和路由之前对 `/internal` 及其下所有路径直接返回 404，即使 Nacos 里误加了路由也不会转发。
 - `POST /internal/accounts/{userId}/provision` 总是返回 200：`fundingStatus`（`FUNDED` / `INSUFFICIENT_PLATFORM_FUNDS`）、`newlyFunded`（只有真正划拨的那次为 true）、用户各资产余额。资金不足时只建余额行、不划拨，之后可以再调。`POST /internal/freezes` 新建返回 201、重复返回 200；`DELETE /internal/freezes/{orderId}` 幂等返回 204。
 - 重置相关（P6-T07）：ledger `GET /internal/accounts/{userId}/balances` 返回各资产余额；`POST /internal/accounts/{userId}/reset`（`resetId`）按重置 ID 幂等，有冻结余额时 409 `RESET_NOT_READY`，返回 `fundingStatus` 和新余额。order `POST /internal/orders` 只接受 `source = RESET`，一律 202 返回订单当前状态（`finished` 表示已终态），同一 `(userId, idempotencyKey)` 重复调用返回同一订单；`POST /internal/users/{userId}/cancel-all` 对可撤订单置 `CANCEL_REQUESTED` 并发撤单，返回仍未终态的订单数 `openOrders`。两者都以 `system:account-reset` 代用户记审计。

@@ -146,6 +146,25 @@ class CostRulesTest {
         assertThat(CostRules.align(missed, BigDecimal.ZERO, false)).isEqualTo(Holding.EMPTY);
     }
 
+    @Test
+    void initialFundsAreTheUsdAllocatedSinceTheLastReset() {
+        BigDecimal funds = BigDecimal.ZERO;
+        funds = CostRules.initialFunds(funds, event("USD", "1000", "ALLOCATE"));
+        // An admin top-up adds.
+        funds = CostRules.initialFunds(funds, event("USD", "500", "ALLOCATE"));
+        assertThat(funds).isEqualByComparingTo("1500");
+        // Trading, fees and freezes keep them.
+        funds = CostRules.initialFunds(funds, event("USD", "-12.5", "FEE"));
+        funds = CostRules.initialFunds(funds, event("USD", "-100", "FREEZE"));
+        funds = CostRules.initialFunds(funds, event("BTC", "1", "ALLOCATE"));
+        assertThat(funds).isEqualByComparingTo("1500");
+        // A reset takes all USD back and opens again.
+        funds = CostRules.initialFunds(funds, event("USD", "-1387.5", "RECLAIM"));
+        assertThat(funds).isZero();
+        funds = CostRules.initialFunds(funds, event("USD", "1000", "ALLOCATE"));
+        assertThat(funds).isEqualByComparingTo("1000");
+    }
+
     private void buy(String qty, String price) {
         BigDecimal amount = new BigDecimal(qty);
         BigDecimal value = amount.multiply(new BigDecimal(price));

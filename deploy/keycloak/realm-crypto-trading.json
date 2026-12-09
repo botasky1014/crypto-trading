@@ -363,6 +363,7 @@
       "web": [],
       "security-admin-console": [],
       "admin-cli": [],
+      "svc-risk": [],
       "account-console": [],
       "broker": [
         {
@@ -1018,6 +1019,43 @@
       "attributes": {
         "realm_client": "false",
         "client.secret.creation.time": "1796626302",
+        "backchannel.logout.session.required": "true",
+        "client_credentials.use_refresh_token": "false",
+        "backchannel.logout.revoke.offline.tokens": "false"
+      },
+      "authenticationFlowBindingOverrides": {},
+      "fullScopeAllowed": true,
+      "nodeReRegistrationTimeout": -1,
+      "defaultClientScopes": [
+        "internal.ledger",
+        "basic"
+      ],
+      "optionalClientScopes": []
+    },
+    {
+      "id": "3bd40679-8adc-467c-b22d-d6c00158c7dd",
+      "clientId": "svc-risk",
+      "name": "svc-risk (service account)",
+      "surrogateAuthRequired": false,
+      "enabled": true,
+      "alwaysDisplayInConsole": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KEYCLOAK_CLIENT_SECRET_SVC_RISK}",
+      "redirectUris": [],
+      "webOrigins": [],
+      "notBefore": 0,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "publicClient": false,
+      "frontchannelLogout": false,
+      "protocol": "openid-connect",
+      "attributes": {
+        "realm_client": "false",
+        "client.secret.creation.time": "1796796060",
         "backchannel.logout.session.required": "true",
         "client_credentials.use_refresh_token": "false",
         "backchannel.logout.revoke.offline.tokens": "false"

@@ -6,11 +6,12 @@ risk:
   max-price-deviation: 0.10
   # R05: orders per user in a sliding minute.
   max-orders-per-minute: 30
-  # R06: realized loss of the day as a share of the initial funds. Needs the portfolio read model (P7-T02).
+  # R06: realized loss of the day (UTC) as a share of the initial funds (USD allocated since the last reset); buys only.
+  # Figures from ledger's portfolio read model (P7-T02).
   daily-loss-limit:
-    enabled: false
+    enabled: true
     ratio: 0.5
-  # R07: share of one asset in the user's assets after a buy. Needs the portfolio read model (P7-T02).
+  # R07: share of one asset in the user's assets after a buy (P7-T02).
   concentration-limit:
-    enabled: false
+    enabled: true
     ratio: 0.8

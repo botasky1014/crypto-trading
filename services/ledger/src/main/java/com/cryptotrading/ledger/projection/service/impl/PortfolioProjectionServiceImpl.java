@@ -4,6 +4,7 @@ import com.cryptotrading.common.core.money.Decimals;
 import com.cryptotrading.ledger.projection.client.PortfolioSummaryCache;
 import com.cryptotrading.ledger.projection.mapper.PendingLegMapper;
 import com.cryptotrading.ledger.projection.mapper.PnlDailyMapper;
+import com.cryptotrading.ledger.projection.mapper.PortfolioAccountMapper;
 import com.cryptotrading.ledger.projection.mapper.PositionMapper;
 import com.cryptotrading.ledger.projection.mapper.ProjectionReplayMapper;
 import com.cryptotrading.ledger.projection.model.CostRules;
@@ -42,6 +43,7 @@ public class PortfolioProjectionServiceImpl implements PortfolioProjectionServic
     private final PositionMapper positions;
     private final PendingLegMapper pendingLegs;
     private final PnlDailyMapper pnl;
+    private final PortfolioAccountMapper accounts;
     private final ProjectionReplayMapper replay;
     private final PortfolioSummaryCache summaries;
     private final Clock clock;
@@ -50,12 +52,14 @@ public class PortfolioProjectionServiceImpl implements PortfolioProjectionServic
             PositionMapper positions,
             PendingLegMapper pendingLegs,
             PnlDailyMapper pnl,
+            PortfolioAccountMapper accounts,
             ProjectionReplayMapper replay,
             PortfolioSummaryCache summaries,
             ObjectProvider<Clock> clock) {
         this.positions = positions;
         this.pendingLegs = pendingLegs;
         this.pnl = pnl;
+        this.accounts = accounts;
         this.replay = replay;
         this.summaries = summaries;
         this.clock = clock.getIfAvailable(Clock::systemUTC);
@@ -129,6 +133,7 @@ public class PortfolioProjectionServiceImpl implements PortfolioProjectionServic
             Holding.Change change = CostRules.single(holding(current), event);
             save(event, change.holding());
             addRealized(event.userId(), event.occurredAt(), change.realized());
+            updateInitialFunds(event);
             return true;
         }
         PendingLeg waiting = pendingLegs.selectOther(event.txId(), event.userId(), event.asset());
@@ -150,6 +155,19 @@ public class PortfolioProjectionServiceImpl implements PortfolioProjectionServic
         save(event, changes.second().holding());
         addRealized(event.userId(), event.occurredAt(), changes.realized());
         return true;
+    }
+
+    /** ALLOCATE / RECLAIM of USD; serialized by the lock on the user's USD position. */
+    private void updateInitialFunds(ProjectionEvent event) {
+        if (!event.isUsd()) {
+            return;
+        }
+        BigDecimal stored = accounts.selectInitialFunds(event.userId());
+        BigDecimal current = stored == null ? BigDecimal.ZERO : stored;
+        BigDecimal next = CostRules.initialFunds(current, event);
+        if (stored == null || !Decimals.eq(current, next)) {
+            accounts.upsert(event.userId(), next, clock.instant());
+        }
     }
 
     private static boolean isApplied(@Nullable Position position, long version) {

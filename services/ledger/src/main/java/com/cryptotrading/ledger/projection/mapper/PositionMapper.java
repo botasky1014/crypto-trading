@@ -45,6 +45,6 @@ public interface PositionMapper {
     List<String> selectUsersWithHoldings();
 
     /** Empties the read model before a rebuild; the lock is held until the rebuild commits. */
-    @Update("TRUNCATE position, position_pending_leg, pnl_daily")
+    @Update("TRUNCATE position, position_pending_leg, pnl_daily, portfolio_account")
     void truncate();
 }

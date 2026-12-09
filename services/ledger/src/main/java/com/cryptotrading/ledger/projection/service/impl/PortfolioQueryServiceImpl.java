@@ -1,10 +1,12 @@
 package com.cryptotrading.ledger.projection.service.impl;
 
+import com.cryptotrading.api.ledger.PortfolioSummaryResponse;
 import com.cryptotrading.common.core.money.Decimals;
 import com.cryptotrading.ledger.projection.client.MarketPriceClient;
 import com.cryptotrading.ledger.projection.client.PortfolioSummaryCache;
 import com.cryptotrading.ledger.projection.mapper.EquitySnapshotMapper;
 import com.cryptotrading.ledger.projection.mapper.PnlDailyMapper;
+import com.cryptotrading.ledger.projection.mapper.PortfolioAccountMapper;
 import com.cryptotrading.ledger.projection.mapper.PositionMapper;
 import com.cryptotrading.ledger.projection.model.ProjectionEvent;
 import com.cryptotrading.ledger.projection.model.dto.EquityCurveResponse;
@@ -47,6 +49,7 @@ public class PortfolioQueryServiceImpl implements PortfolioQueryService {
 
     private final PositionMapper positions;
     private final PnlDailyMapper pnl;
+    private final PortfolioAccountMapper accounts;
     private final EquitySnapshotMapper snapshots;
     private final MarketPriceClient prices;
     private final PortfolioSummaryCache summaries;
@@ -55,12 +58,14 @@ public class PortfolioQueryServiceImpl implements PortfolioQueryService {
     public PortfolioQueryServiceImpl(
             PositionMapper positions,
             PnlDailyMapper pnl,
+            PortfolioAccountMapper accounts,
             EquitySnapshotMapper snapshots,
             MarketPriceClient prices,
             PortfolioSummaryCache summaries,
             ObjectProvider<Clock> clock) {
         this.positions = positions;
         this.pnl = pnl;
+        this.accounts = accounts;
         this.snapshots = snapshots;
         this.prices = prices;
         this.summaries = summaries;
@@ -106,8 +111,21 @@ public class PortfolioQueryServiceImpl implements PortfolioQueryService {
                     pnlAmount,
                     pnlPercent));
         }
-        cacheSummary(userId, valuation, today, realizedToday, now);
+        cacheSummary(userId, initialFunds(userId), valuation, today, realizedToday, now);
         return new PortfolioResponse(valuation.equity(), realizedToday, realizedTotal, unrealized, now, views);
+    }
+
+    @Override
+    public PortfolioSummaryResponse summary(String userId) {
+        Instant now = clock.instant();
+        List<Position> holdings = positions.selectHoldings(userId);
+        Valuation valuation = value(holdings, prices.lastPrices(assets(holdings)));
+        LocalDate today = LocalDate.ofInstant(now, ZoneOffset.UTC);
+        BigDecimal realizedToday = pnl.sumDay(userId, today);
+        BigDecimal initialFunds = initialFunds(userId);
+        cacheSummary(userId, initialFunds, valuation, today, realizedToday, now);
+        return new PortfolioSummaryResponse(
+                userId, initialFunds, valuation.equity(), realizedToday, today, now, valuation.values());
     }
 
     @Override
@@ -180,9 +198,20 @@ public class PortfolioQueryServiceImpl implements PortfolioQueryService {
                 .toList();
     }
 
+    private BigDecimal initialFunds(String userId) {
+        BigDecimal stored = accounts.selectInitialFunds(userId);
+        return stored == null ? BigDecimal.ZERO : stored;
+    }
+
     private void cacheSummary(
-            String userId, Valuation valuation, LocalDate today, BigDecimal realizedToday, Instant now) {
+            String userId,
+            BigDecimal initialFunds,
+            Valuation valuation,
+            LocalDate today,
+            BigDecimal realizedToday,
+            Instant now) {
         Map<String, String> fields = new LinkedHashMap<>();
+        fields.put(PortfolioSummaryCache.INITIAL_FUNDS, initialFunds.toPlainString());
         fields.put(PortfolioSummaryCache.EQUITY, valuation.equity().toPlainString());
         fields.put(PortfolioSummaryCache.REALIZED_PNL_TODAY, realizedToday.toPlainString());
         fields.put(PortfolioSummaryCache.DAY, today.toString());

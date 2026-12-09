@@ -1,5 +1,6 @@
 package com.cryptotrading.ledger.projection.service;
 
+import com.cryptotrading.api.ledger.PortfolioSummaryResponse;
 import com.cryptotrading.ledger.projection.model.dto.EquityCurveResponse;
 import com.cryptotrading.ledger.projection.model.dto.PortfolioResponse;
 import java.time.Instant;
@@ -9,6 +10,9 @@ public interface PortfolioQueryService {
 
     /** The user's holdings and profit; also refreshes {@code pf:summary:{userId}}. */
     PortfolioResponse portfolio(String userId);
+
+    /** Figures for risk R06 / R07; also refreshes {@code pf:summary:{userId}}. */
+    PortfolioSummaryResponse summary(String userId);
 
     /** Hourly equity of the last {@code range} (1d, 7d, 30d) and the current equity. */
     EquityCurveResponse equity(String userId, String range);

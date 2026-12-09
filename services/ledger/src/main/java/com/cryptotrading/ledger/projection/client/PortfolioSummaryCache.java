@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Redis Hash {@code pf:summary:{userId}} (10 s, design.md 5.4.7 / 6.3), read by risk R06 / R07 (P7-T02). Fields:
- * {@value #EQUITY}, {@value #REALIZED_PNL_TODAY}, {@value #DAY} (the UTC day of that profit), {@value #AS_OF}, and per
+ * {@value #INITIAL_FUNDS} (USD allocated since the last reset), {@value #EQUITY}, {@value #REALIZED_PNL_TODAY}, {@value #DAY} (the UTC day of that profit), {@value #AS_OF}, and per
  * held asset {@code value:<ASSET>} (USD) and {@code share:<ASSET>} (0–1). Written when the summary is computed, removed
  * when an event changes the user's positions. Redis errors are logged, never thrown: the cache is optional.
  */
@@ -23,6 +23,7 @@ public class PortfolioSummaryCache {
 
     public static final String PREFIX = "pf:summary:";
     public static final Duration TTL = Duration.ofSeconds(10);
+    public static final String INITIAL_FUNDS = "initialFunds";
     public static final String EQUITY = "equity";
     public static final String REALIZED_PNL_TODAY = "realizedPnlToday";
     public static final String DAY = "day";

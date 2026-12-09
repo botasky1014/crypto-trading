@@ -3,6 +3,8 @@
 // (8084) serves Actuator only.
 plugins {
     id 'crypto-trading.spring-service'
+    // Consumer of ledger's portfolio summary contract (P7-T02).
+    id 'crypto-trading.contract-test'
 }
 
 dependencies {
@@ -21,6 +23,14 @@ dependencies {
     implementation 'com.alibaba.cloud:spring-cloud-starter-alibaba-nacos-config'
     // RISK_RULE_APPLIED audit records, sent straight to audit.events (no database, so no outbox; P6-T05).
     implementation project(':libs:common-kafka')
+    // R06 / R07 (P7-T02): when Redis pf:summary:{userId} is missing, ledger's internal API with risk's service client
+    // (svc-risk, client_credentials tokens of common-web InternalHttpClients), service discovery, and the client
+    // secret from Vault (AppRole risk).
+    implementation project(':libs:common-web')
+    implementation project(':libs:ledger-api')
+    implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
+    implementation 'org.springframework.cloud:spring-cloud-starter-loadbalancer'
+    implementation 'org.springframework.cloud:spring-cloud-starter-vault-config'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
 
@@ -35,4 +45,14 @@ dependencies {
     integrationTestImplementation 'org.springframework.cloud:spring-cloud-context'
     integrationTestImplementation 'org.awaitility:awaitility'
     integrationTestImplementation project(':libs:events-schema')
+
+    integrationTestImplementation project(':libs:common-web')
+    integrationTestImplementation project(':libs:ledger-api')
+
+    // Contract tests (P7-T02): LedgerPortfolioClient against ledger's stubs for risk.
+    contractTestImplementation project(':libs:common-web')
+    contractTestImplementation project(':libs:ledger-api')
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
+    consumedStubs project(path: ':services:ledger', configuration: 'contractStubs')
 }

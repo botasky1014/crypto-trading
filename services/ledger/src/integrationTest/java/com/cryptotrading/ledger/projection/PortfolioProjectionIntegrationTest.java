@@ -197,6 +197,27 @@ class PortfolioProjectionIntegrationTest {
     }
 
     @Test
+    void theSummaryForRiskCarriesTheInitialFunds() {
+        replayEvents();
+        redis.opsForHash().put("md:last:BTC/USD", "price", "80000");
+
+        var summary = queries.summary(ALICE);
+
+        assertThat(summary.initialFunds()).isEqualByComparingTo("10000");
+        assertThat(summary.equity())
+                .isEqualByComparingTo(queries.portfolio(ALICE).equity());
+        assertThat(summary.realizedPnlToday()).isEqualByComparingTo(realizedToday());
+        assertThat(summary.day()).isEqualTo(LocalDate.now(ZoneOffset.UTC));
+        assertThat(summary.assetValues()).containsOnlyKeys("BTC", "USD");
+        assertThat(new BigDecimal((String) redis.opsForHash().get("pf:summary:" + ALICE, "initialFunds")))
+                .isEqualByComparingTo("10000");
+
+        // The rebuild gives the same.
+        projection.rebuild();
+        assertThat(queries.summary(ALICE).initialFunds()).isEqualByComparingTo("10000");
+    }
+
+    @Test
     void theHourlySnapshotIsTakenOncePerHour() {
         replayEvents();
         redis.opsForHash().put("md:last:BTC/USD", "price", "80000");

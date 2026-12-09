@@ -36,6 +36,8 @@ public record ProjectionEvent(
     public static final String FEE = "FEE";
     public static final String FEE_ADJUST = "FEE_ADJUST";
     public static final String DUST = "DUST";
+    public static final String ALLOCATE = "ALLOCATE";
+    public static final String RECLAIM = "RECLAIM";
 
     public boolean isUsd() {
         return USD.equals(asset);

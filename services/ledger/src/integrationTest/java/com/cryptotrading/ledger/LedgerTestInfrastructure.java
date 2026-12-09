@@ -78,7 +78,8 @@ public final class LedgerTestInfrastructure {
     public static void truncate(JdbcTemplate jdbc) {
         jdbc.execute(
                 "TRUNCATE ledger_entry, account_balance, balance_freeze, outbox, audit_outbox, reconcile_diff, reconcile_run,"
-                        + " consumed_event, position, position_pending_leg, pnl_daily, equity_snapshot");
+                        + " consumed_event, position, position_pending_leg, pnl_daily, equity_snapshot,"
+                        + " portfolio_account");
         jdbc.update("UPDATE shedlock SET lock_until = locked_at");
     }
 

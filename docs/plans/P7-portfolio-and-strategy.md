@@ -83,8 +83,44 @@
 **验证：** 构造亏损与持仓集中的数据，下单被对应规则拒绝。
 
 **Checklist：**
-- [ ] 两条规则各有通过与拒绝测试
-- [ ] 配置开关打开
+- [x] 两条规则各有通过与拒绝测试
+- [x] 配置开关打开
+
+**完成情况（2026-12-09）：**
+- 用户决定（2026-12-09）：
+  - R06 只限制买单（design.md 5.5 留待本任务确认），触发后仍可卖出减仓；R07 本来就只查买单。
+  - 初始资金 = 上次重置以来划拨给用户的 USD（开户、管理员补发、重置后重新开户），由 ledger 读模型维护。
+  - 缓存缺失时，risk 用新的服务 client `svc-risk` 调 ledger 内部接口。
+- ledger（读模型）：
+  - Flyway `V5__portfolio_initial_funds.sql`：`portfolio_account`（初始资金），由 USD 的 `ALLOCATE` 累加、`RECLAIM` 归零（`CostRules.initialFunds`），重建时一起清空重放。
+  - `pf:summary:{userId}` 增加字段 `initialFunds`。
+  - 内部接口 `GET /internal/portfolio/{userId}/summary`（`projection/controller/InternalPortfolioController`），返回 `libs/ledger-api` 的 `PortfolioSummaryResponse`（初始资金、总资产、当日已实现盈亏及其日期、各资产市值），同时回填缓存。没有持仓的用户返回 0，不是 404。
+  - 契约 `contracts/risk/`（`RiskBase`）：有持仓和没有持仓两种情况。
+- risk：
+  - `PortfolioServiceImpl` 替换了空实现：先读 `pf:summary:{userId}`；缓存缺失或字段不全（例如本任务之前写入、没有 `initialFunds`）时经 `client/LedgerPortfolioClient` 调 ledger。Redis 出错或 ledger 不可用都返回 gRPC `UNAVAILABLE`，不放行。
+  - 当日亏损只取 `day` 等于今天（UTC）的值。
+  - R06 改为只检查买单。卖单和 `RESET` 订单不需要持仓数据，所以 ledger 不可用时卖单照常通过。
+  - risk 新增依赖 common-web、ledger-api、OAuth2 client、LoadBalancer、Vault。
+  - Spring Security 进入 classpath 后，Spring gRPC 会默认要求令牌，所有 `Check` 都返回 `UNAUTHENTICATED`。所以在 `application.yml` 排除了 `GrpcServerSecurityAutoConfiguration` 和 `GrpcServerOAuth2ResourceServerAutoConfiguration`，gRPC 接口与之前一样不认证（平台内网）。原有的 11 个 gRPC 集成测试覆盖了这一点。
+- `svc-risk` 的接入：
+  - Keycloak client（`scripts/keycloak-service-clients.sh`，scope `internal.ledger`；realm 文件已导出，密钥是占位符）；
+  - Vault（`vault-init.sh` 的 `CLIENT_SECRET_READERS` 和 AppRole `risk`）；
+  - `.env.example` 新增 `KEYCLOAK_CLIENT_SECRET_SVC_RISK`、`VAULT_ROLE_ID_RISK`、`VAULT_SECRET_ID_RISK`；
+  - Compose 的 keycloak 环境变量；`deploy/keycloak/README.md`。
+- 配置：`deploy/nacos/dev/risk.yaml` 两个开关改为 `true`。本机 Nacos 中的配置经 account 的管理接口（`PUT /api/admin/configs/risk.yaml`，有审计）修改，保留了其中 E2E 写入的注释行；risk 记录了 `RISK_RULE_APPLIED`。
+- 验证：
+  - 单元测试：`RiskCheckServiceImplTest` 中 R06 的卖单不受限，以及原有 R06 / R07 的通过与拒绝用例；`PortfolioServiceImplTest`（4 个）覆盖缓存解析、亏损的正负与日期、字段不全；`CostRulesTest` 覆盖初始资金规则。
+  - 集成测试：
+    - ledger `PortfolioProjectionIntegrationTest`：汇总的初始资金为 10,000，重建后不变；
+    - risk `PortfolioRulesIntegrationTest`（7 个，真实 gRPC + Redis + 模拟 ledger）：R06 拒绝买单、放行卖单；只计当天亏损；R07 80% 通过、85% 拒绝；缓存缺失时调 ledger；不完整的缓存不用；缓存和 ledger 都没有时 `UNAVAILABLE`（卖单照常通过）；`RESET` 订单不检查。
+  - 契约测试：ledger 生产方 18 个、risk 消费方 2 个通过。
+  - `./gradlew build`、ledger（68 个）与 risk（18 个）集成测试通过。
+  - 本机环境（mock，admin 账户）：
+    - `scripts/dev.sh up core` 生成了新密钥并创建 `svc-risk`。重启 ledger（V5）和 risk 后，执行了一次重建：16 个用户的初始资金都是 1000。
+    - 打开开关后：
+      - 700 USD 的 BTC 市价买单被 R07 拒绝。risk 给出的占比是 82.47%，手工计算 (124.29 + 700) ÷ 999.39 也是这个值；这次缓存已过期，ledger 的指标记录了一次 `/internal/portfolio/{userId}/summary` 200。
+      - 20 USD 的买单通过。
+    - 把 R06 比例临时改成 0.001（上限 1 USD，admin 当天已实现亏损 1.27 USD）：买单被 R06 拒绝，卖单通过；改回 0.5 后买单通过。
 
 ---
 

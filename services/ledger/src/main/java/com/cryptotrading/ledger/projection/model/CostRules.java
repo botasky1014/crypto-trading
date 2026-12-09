@@ -106,6 +106,21 @@ public final class CostRules {
         return new Holding.Change(change.holding(), BigDecimal.ZERO);
     }
 
+    /**
+     * The user's initial funds after a USD event (risk R06, P7-T02; user decision 2026-12-09): USD allocated since the
+     * last reset. ALLOCATE adds; RECLAIM (the reset taking every USD back) starts again at 0; anything else keeps them.
+     */
+    public static BigDecimal initialFunds(BigDecimal current, ProjectionEvent event) {
+        if (!event.isUsd()) {
+            return current;
+        }
+        return switch (event.entryType()) {
+            case ProjectionEvent.ALLOCATE -> current.add(event.qtyDelta());
+            case ProjectionEvent.RECLAIM -> BigDecimal.ZERO;
+            default -> current;
+        };
+    }
+
     /** A USD balance: costs what it holds. */
     public static Holding usd(BigDecimal qty) {
         return new Holding(qty, qty);

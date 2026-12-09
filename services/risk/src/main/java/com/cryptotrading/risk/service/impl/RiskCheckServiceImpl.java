@@ -205,13 +205,16 @@ class RiskCheckServiceImpl implements RiskCheckService {
         return CheckResult.pass();
     }
 
-    /** R06 and R07, each behind its switch; without portfolio figures both pass. */
+    /** R06 and R07, each behind its switch and only for buys. */
     private CheckResult checkPortfolio(Context context) {
         RiskProperties.RatioRule lossLimit = properties.getDailyLossLimit();
         RiskProperties.RatioRule concentration = properties.getConcentrationLimit();
         OrderCheck order = context.order;
-        boolean concentrationApplies = concentration.isEnabled() && order.side() == OrderSide.BUY;
-        if (!lossLimit.isEnabled() && !concentrationApplies) {
+        // Both only limit buys (user decision 2026-12-09 for R06): after the loss limit the user can still sell.
+        boolean buy = order.side() == OrderSide.BUY;
+        boolean lossLimitApplies = lossLimit.isEnabled() && buy;
+        boolean concentrationApplies = concentration.isEnabled() && buy;
+        if (!lossLimitApplies && !concentrationApplies) {
             return CheckResult.pass();
         }
         context.beforeRule(RiskRule.R06);
@@ -221,7 +224,7 @@ class RiskCheckServiceImpl implements RiskCheckService {
             return CheckResult.pass();
         }
         PortfolioSnapshot snapshot = found.get();
-        if (lossLimit.isEnabled()) {
+        if (lossLimitApplies) {
             BigDecimal limit = snapshot.initialFunds().multiply(lossLimit.getRatio());
             if (Decimals.isPositive(snapshot.initialFunds()) && Decimals.ge(snapshot.realizedLossToday(), limit)) {
                 return CheckResult.reject(

@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | `web` | public，授权码 + PKCE（S256） | `http://localhost:5173/*`（前端）、`http://localhost:8080/swagger-ui/*`（Swagger UI）、`http://localhost:12345/http-client/callback`（IntelliJ HTTP Client，P1-T03 的 `http-client.env.json` 使用同一地址） |
 | `grafana` | confidential | `http://localhost:3000/login/generic_oauth`；令牌（ID、访问、userinfo）带 `roles` 声明，供 P1-T08 判断 `admin` |
-| `svc-account`、`svc-order`、`svc-strategy` | confidential，只开 client_credentials（P4-T04） | 无；默认 scope 只有 `basic` 和授予的 internal scope，令牌没有 realm 角色 |
+| `svc-account`、`svc-order`、`svc-strategy`、`svc-risk` | confidential，只开 client_credentials（P4-T04；`svc-risk` 在 P7-T02 加入） | 无；默认 scope 只有 `basic` 和授予的 internal scope，令牌没有 realm 角色 |
 
 服务 client 与 client scope（design.md 7.2、8.1）：
 
@@ -25,5 +25,6 @@
 | `svc-account` | `basic`、`internal.ledger`、`internal.order`、`internal.strategy` | `KEYCLOAK_CLIENT_SECRET_SVC_ACCOUNT` |
 | `svc-order` | `basic`、`internal.ledger` | `KEYCLOAK_CLIENT_SECRET_SVC_ORDER` |
 | `svc-strategy` | `basic`、`internal.order` | `KEYCLOAK_CLIENT_SECRET_SVC_STRATEGY` |
+| `svc-risk` | `basic`、`internal.ledger`（读取持仓汇总，R06 / R07） | `KEYCLOAK_CLIENT_SECRET_SVC_RISK` |
 
 - realm 已存在时（文件不会重新导入），`scripts/keycloak-service-clients.sh` 在运行中的 Keycloak 里幂等地创建 / 更新这些 scope 和 client，并把密钥设为 `.env.local` 中的值；`scripts/dev.sh up core` 每次都会执行它。

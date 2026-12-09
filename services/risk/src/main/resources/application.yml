@@ -5,15 +5,25 @@ server:
 spring:
   application:
     name: risk
+  autoconfigure:
+    # Spring Security is only here for the service client of ledger's internal API (P7-T02). Without these
+    # exclusions Spring gRPC would require a token on every RiskService call; the gRPC API stays unauthenticated
+    # inside the platform network (design.md 5.5), like before.
+    exclude:
+      - org.springframework.boot.grpc.server.autoconfigure.security.GrpcServerSecurityAutoConfiguration
+      - org.springframework.boot.grpc.server.autoconfigure.security.GrpcServerOAuth2ResourceServerAutoConfiguration
   threads:
     virtual:
       enabled: true
   config:
-    # Required imports: startup fails if Nacos or a config is missing.
+    # Required imports: startup fails if Nacos, a config or the Vault secret is missing.
     # common.yaml: middleware addresses; risk.yaml: rule parameters (design.md 5.5, refreshed without restart).
+    # The Vault secret is the client secret of Keycloak client svc-risk (field
+    # crypto-trading.internal-client.client-secret, scripts/vault-init.sh), for ledger's portfolio summary (P7-T02).
     import:
       - nacos:common.yaml
       - nacos:risk.yaml
+      - vault://secret/crypto-trading/keycloak/svc-risk
   cloud:
     nacos:
       # Namespace `dev`, account svc-dev (read config, register); see services/account.
@@ -31,6 +41,14 @@ spring:
         # The registered port is the HTTP (Actuator) port; callers find the gRPC port here.
         metadata:
           grpc-port: ${spring.grpc.server.port}
+    vault:
+      # AppRole `risk` (scripts/vault-init.sh): read-only access to its Keycloak client secret (P7-T02).
+      uri: ${VAULT_ADDR:http://127.0.0.1:8200}
+      authentication: APPROLE
+      app-role:
+        role-id: ${VAULT_ROLE_ID_RISK:}
+        secret-id: ${VAULT_SECRET_ID_RISK:}
+      fail-fast: true
   data:
     redis:
       # Host and port come from common.yaml; the password is a secret (.env.local).
@@ -39,3 +57,8 @@ spring:
     server:
       # design.md / plan.md 4: gRPC on 9095 (Netty, plaintext inside the platform network).
       port: 9095
+
+crypto-trading:
+  internal-client:
+    # The summary is on the order path (R06 / R07): a slow ledger must not hold the check for long.
+    read-timeout: 2s

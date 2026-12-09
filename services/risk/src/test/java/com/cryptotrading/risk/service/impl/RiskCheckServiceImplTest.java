@@ -337,6 +337,14 @@ class RiskCheckServiceImplTest {
         }
 
         @Test
+        void sellsAreNotLimited() {
+            // User decision 2026-12-09: after the loss limit the user can still sell to exit positions.
+            properties.getDailyLossLimit().setEnabled(true);
+
+            assertThat(check(limit(OrderSide.SELL, "0.001", "50000")).passed()).isTrue();
+        }
+
+        @Test
         void whenOnWithoutPortfolioFiguresPasses() {
             properties.getDailyLossLimit().setEnabled(true);
             snapshot = null;

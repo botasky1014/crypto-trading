@@ -39,6 +39,13 @@ public interface LedgerInternalApi {
     @PostExchange("/accounts/{userId}/reset")
     ResetAccountResponse reset(@PathVariable String userId, @RequestBody ResetAccountRequest request);
 
+    /**
+     * The user's portfolio summary for risk R06 / R07 (P7-T02), computed from the read model at the last prices; also
+     * refreshes the Redis cache {@code pf:summary:{userId}}. Always 200 (zeros for a user without holdings).
+     */
+    @GetExchange("/portfolio/{userId}/summary")
+    PortfolioSummaryResponse portfolioSummary(@PathVariable String userId);
+
     /** Freezes for an order (design.md 5.3.2): 201 created, 200 the same freeze existed; 409 on shortage / conflict. */
     @PostExchange("/freezes")
     FreezeResponse freeze(@RequestBody FreezeRequest request);
