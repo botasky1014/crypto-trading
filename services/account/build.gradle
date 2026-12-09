@@ -74,6 +74,26 @@ dependencies {
     consumedStubs project(path: ':services:order', configuration: 'contractStubs')
 }
 
+// The reset crash scenario (P6-T08, ResetCrashScenarioTest) starts account as separate processes it can kill -9, from
+// the service's own runtime classpath (system property scenario.service-classpath; not the test suite's, whose test
+// configurations must not be scanned), like order's and market-data's failover tests.
+tasks.named('integrationTest', Test).configure {
+    def serviceClasspath = sourceSets.main.runtimeClasspath
+    inputs.files(serviceClasspath).withPropertyName('serviceClasspath').withNormalizer(ClasspathNormalizer)
+    jvmArgumentProviders.add(new ServiceClasspathArgument(serviceClasspath: serviceClasspath))
+}
+
+class ServiceClasspathArgument implements CommandLineArgumentProvider {
+
+    @Internal
+    FileCollection serviceClasspath
+
+    @Override
+    Iterable<String> asArguments() {
+        ["-Dscenario.service-classpath=${serviceClasspath.asPath}".toString()]
+    }
+}
+
 tasks.named('compileJava', JavaCompile).configure {
     // Every target property of a MapStruct mapper must be mapped explicitly.
     options.compilerArgs.add('-Amapstruct.unmappedTargetPolicy=ERROR')

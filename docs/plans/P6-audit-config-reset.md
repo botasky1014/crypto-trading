@@ -317,7 +317,19 @@
 - 全过程后对账恒等式成立。
 
 **Checklist：**
-- [ ] 场景 7 全部断言通过
+- [x] 场景 7 全部断言通过
+
+**完成说明（2026-12-09）：**
+- 用户决定（2026-12-09）：测试按服务拆分（各服务测自己的部分，服务之间靠 P6-T07 的契约测试衔接），account 的崩溃用真实进程 `kill -9`。
+- account `ResetCrashScenarioTest`（断点续做）：
+  - account 作为独立进程从自己的运行时 classpath 启动（Gradle 系统属性 `scenario.service-classpath`，写法同 order / market-data 的故障切换测试，`ChildProcess` 复制了一份）；ledger、order、strategy 由测试 JVM 里的 `ResetWorld` 模拟，它在设好的 `CrashPoint` 杀掉当前进程。
+  - 一次重置依次在 6 处被杀：`SET_STATUS` 之后、`CANCEL_ORDERS` 之后、卖单已下单冻结但响应丢失、`SELL_ASSETS` 之后、ledger 已重置但响应丢失、strategy 已暂停但响应丢失；每次由新进程的恢复任务（`stuck-after` 设为 2 秒）接管，第 7 个进程完成重置。
+  - 断言：每次被杀时重置仍是 `RUNNING`、Redis `account:status:{userId}` 一直存在（order 据此拒单，P6-T06 的 `OrderPlacementIntegrationTest` 覆盖）；重复执行的步骤没有重复的效果（只下了一笔 BTC 卖单，ledger 重置只生效一次，ETH 零头没有卖）；结束后余额 1,000 USD、状态键已删、档案 `ACTIVE` / `FUNDED`，结束审计只有一条。
+  - `FINISH` 没有外部调用、单独设崩溃点：它先删状态键、再在一个事务里标记完成，崩溃后重做也只是重复删键和通知。
+  - 重置由一条卡住的 `RUNNING` 记录开始（请求路径见 P6-T07 的 `AccountResetIntegrationTest`）。整个测试约 30 秒。
+- ledger `scenario/ResetScenarioTest`（零头与对账）：真实 ledger，Alpaca 账户由测试按成交独立计算（手续费 0.25%，按资产单位向上取整）。用户买入 BTC、ETH，重置卖出全部 BTC 和 ETH 中达到最小下单量的部分（`source = RESET`，经 `OrderFilled` 入账）→ 重置：0.000075 ETH 作为 `DUST` 转给 PLATFORM，PLATFORM USD 增加"用户 USD − 1,000"，用户回到 1,000 USD；前后不变式 1、3 成立，对账（不变式 4）`OK` 无差异；重复调用重置不再记分录。
+- 重置期间拒单：order 的 `ResetTradingGuardTest`、`OrderPlacementIntegrationTest.ordersOfAResettingAccountAreRejectedExceptTheResetsOwn`（P6-T06）。
+- 同时修改了 `ResetWorld`：卖单在第二次读余额时成交（这样崩溃后的实例能看到冻结并等待），ledger 重置按 `resetId` 幂等，增加 strategy 的 `pause-all`。
 
 ---
 

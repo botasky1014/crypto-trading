@@ -15,6 +15,7 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -22,8 +23,9 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Stand-in for ledger and order as an account reset sees them (P6-T07), one JDK HTTP server: balances per user,
  * open orders that cancel-all cancels on the next call, market sells that are FUNDS_FROZEN (the amount frozen) when
- * placed and FILLED at {@value #PRICE} USD (settled) the next time the balances are read, and ledger's reset (409 RESET_NOT_READY while
- * anything is frozen, dust and USD to PLATFORM, 1,000 USD again unless {@link #PLATFORM_SHORT}).
+ * placed and FILLED at {@value #PRICE} USD (settled) the second time the balances are read, and ledger's reset (409 RESET_NOT_READY while
+ * anything is frozen, dust and USD to PLATFORM, 1,000 USD again unless {@link #PLATFORM_SHORT}; repeated for the
+ * same reset id it changes nothing), strategy's pause-all, and the crash points of {@link ResetCrashScenarioTest}.
  */
 final class ResetWorld {
 
@@ -46,6 +48,43 @@ final class ResetWorld {
 
     static final Set<String> PLATFORM_SHORT = ConcurrentHashMap.newKeySet();
     static final AtomicInteger ORDER_IDS = new AtomicInteger(100);
+    /** Users whose pause-all was called (strategy, when its address is configured). */
+    static final List<String> PAUSE_CALLS = new CopyOnWriteArrayList<>();
+    /** Reset ids ledger applied: a repeated reset changes nothing (ledger is idempotent per reset id). */
+    static final Set<String> APPLIED_RESETS = ConcurrentHashMap.newKeySet();
+    /** Open sells already seen frozen once: they are filled the next time the balances are read. */
+    private static final Set<String> SEEN_FROZEN = ConcurrentHashMap.newKeySet();
+
+    /** Where {@link ResetCrashScenarioTest} kills account: when a call arrives, or after the stub did its work. */
+    enum CrashPoint {
+        CANCEL_ALL_ARRIVED,
+        BALANCES_ARRIVED,
+        SELL_PLACED,
+        LEDGER_RESET_ARRIVED,
+        LEDGER_RESET_APPLIED,
+        PAUSE_ALL_DONE
+    }
+
+    /** The armed crash: the action runs (kills the caller) and the call gets no answer. */
+    record Crash(CrashPoint point, Runnable action) {}
+
+    private static volatile @Nullable Crash crash;
+
+    static void arm(CrashPoint point, Runnable action) {
+        crash = new Crash(point, action);
+    }
+
+    /** True (and the crash done, disarmed) when {@code point} is armed. */
+    private static boolean crashes(CrashPoint point, HttpExchange exchange) {
+        Crash armed = crash;
+        if (armed == null || armed.point() != point) {
+            return false;
+        }
+        crash = null;
+        armed.action().run();
+        exchange.close();
+        return true;
+    }
 
     static final HttpServer SERVER = start();
 
@@ -61,6 +100,10 @@ final class ResetWorld {
         registry.add("crypto-trading.internal-client.urls.order", () -> base);
     }
 
+    static String baseUrl() {
+        return "http://127.0.0.1:" + SERVER.getAddress().getPort();
+    }
+
     static void reset() {
         BALANCES.clear();
         OPEN_ORDERS.clear();
@@ -71,6 +114,10 @@ final class ResetWorld {
         RESET_CALLS.clear();
         REJECT_SELLS.clear();
         PLATFORM_SHORT.clear();
+        PAUSE_CALLS.clear();
+        APPLIED_RESETS.clear();
+        SEEN_FROZEN.clear();
+        crash = null;
     }
 
     static void balance(String userId, String asset, String available) {
@@ -87,7 +134,7 @@ final class ResetWorld {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
             server.createContext("/internal/accounts/", ResetWorld::accounts);
-            server.createContext("/internal/users/", ResetWorld::cancelAll);
+            server.createContext("/internal/users/", ResetWorld::users);
             server.createContext("/internal/orders", ResetWorld::order);
             server.start();
             return server;
@@ -109,19 +156,34 @@ final class ResetWorld {
                         """.formatted(userId, balances(rows)));
             }
             case "balances" -> {
+                if (crashes(CrashPoint.BALANCES_ARRIVED, exchange)) {
+                    return;
+                }
                 fillOpenSells(userId);
                 respond(exchange, 200, balances(rows));
             }
             case "reset" -> {
-                RESET_CALLS.add(userId);
-                if (rows.values().stream().anyMatch(r -> r[1].signum() > 0)) {
-                    respond(exchange, 409, "{\"status\":409,\"code\":\"RESET_NOT_READY\"}");
+                if (crashes(CrashPoint.LEDGER_RESET_ARRIVED, exchange)) {
                     return;
                 }
-                rows.replaceAll((asset, r) -> new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO});
+                RESET_CALLS.add(userId);
+                String resetId = JSON.readTree(exchange.getRequestBody().readAllBytes())
+                        .path("resetId")
+                        .asString();
                 boolean funded = !PLATFORM_SHORT.contains(userId);
-                if (funded) {
-                    rows.put("USD", new BigDecimal[] {new BigDecimal("1000"), BigDecimal.ZERO});
+                if (!APPLIED_RESETS.contains(resetId)) {
+                    if (rows.values().stream().anyMatch(r -> r[1].signum() > 0)) {
+                        respond(exchange, 409, "{\"status\":409,\"code\":\"RESET_NOT_READY\"}");
+                        return;
+                    }
+                    rows.replaceAll((asset, r) -> new BigDecimal[] {BigDecimal.ZERO, BigDecimal.ZERO});
+                    if (funded) {
+                        rows.put("USD", new BigDecimal[] {new BigDecimal("1000"), BigDecimal.ZERO});
+                    }
+                    APPLIED_RESETS.add(resetId);
+                }
+                if (crashes(CrashPoint.LEDGER_RESET_APPLIED, exchange)) {
+                    return;
                 }
                 respond(exchange, 200, """
                         {"userId":"%s","fundingStatus":"%s","balances":%s}
@@ -132,8 +194,21 @@ final class ResetWorld {
         }
     }
 
-    private static synchronized void cancelAll(HttpExchange exchange) throws IOException {
-        String userId = exchange.getRequestURI().getPath().split("/", -1)[3];
+    private static synchronized void users(HttpExchange exchange) throws IOException {
+        String[] parts = exchange.getRequestURI().getPath().split("/", -1);
+        String userId = parts[3];
+        if (parts[4].equals("pause-all")) {
+            PAUSE_CALLS.add(userId);
+            if (crashes(CrashPoint.PAUSE_ALL_DONE, exchange)) {
+                return;
+            }
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+            return;
+        }
+        if (crashes(CrashPoint.CANCEL_ALL_ARRIVED, exchange)) {
+            return;
+        }
         CANCEL_ALL_CALLS.add(userId);
         // Canceled by Alpaca shortly after the request: open on the first call, gone on the next.
         int open = OPEN_ORDERS.getOrDefault(userId, 0);
@@ -164,6 +239,9 @@ final class ResetWorld {
             }
         }
         ORDER_STATUS.put(key, status);
+        if (first == null && crashes(CrashPoint.SELL_PLACED, exchange)) {
+            return;
+        }
         boolean finished = !status.equals("FUNDS_FROZEN");
         respond(exchange, 202, """
                 {"orderId":%d,"status":"%s","finished":%s,"qty":"%s","filledQty":"%s","rejectReason":%s}
@@ -176,10 +254,15 @@ final class ResetWorld {
                         status.equals("REJECTED_LOCAL") ? "\"R03\"" : "null"));
     }
 
-    /** Alpaca fills the user's open sells and ledger settles them (between two looks at the balances). */
+    /**
+     * Alpaca fills the user's open sells and ledger settles them: a sell is seen frozen by the first look at the
+     * balances after it was placed and filled by the next one.
+     */
     private static void fillOpenSells(String userId) {
         ORDERS.forEach((key, request) -> {
-            if (request.path("userId").asString().equals(userId) && "FUNDS_FROZEN".equals(ORDER_STATUS.get(key))) {
+            if (request.path("userId").asString().equals(userId)
+                    && "FUNDS_FROZEN".equals(ORDER_STATUS.get(key))
+                    && !SEEN_FROZEN.add(key)) {
                 String symbol = request.path("symbol").asString();
                 BigDecimal qty = new BigDecimal(request.path("qty").asString());
                 Map<String, BigDecimal[]> rows = BALANCES.get(userId);

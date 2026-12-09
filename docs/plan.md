@@ -133,7 +133,7 @@ design.md 第 13 节的 12 个关键场景在以下任务中实现自动化测�
 | 4 | 冻结后 Alpaca 拒单，冻结全部释放 | P5-T05 |
 | 5 | 同一用户 50 并发下单 | P5-T10 |
 | 6 | 资金池不足开户、对账恒等式 | P4-T06、P4-T08 |
-| 7 | 重置断点续做、重置期间拒单、零头转移 | P6-T08 |
+| 7 | 重置断点续做、重置期间拒单、零头转移 | P6-T08（account `ResetCrashScenarioTest`、ledger `ResetScenarioTest`、order `OrderPlacementIntegrationTest`） |
 | 8 | 审计与业务同事务 | P6-T02 |
 | 9 | 审计哈希链篡改检测、扩容不分叉 | P6-T03 |
 | 10 | 压测期间自动扩缩容 | P9-T09 |
