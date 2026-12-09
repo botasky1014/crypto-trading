@@ -1,6 +1,7 @@
 package com.cryptotrading.risk.service.impl;
 
 import com.cryptotrading.common.core.money.Decimals;
+import com.cryptotrading.common.observability.logging.LogFields;
 import com.cryptotrading.risk.config.RiskProperties;
 import com.cryptotrading.risk.model.dto.AssetRules;
 import com.cryptotrading.risk.model.dto.CheckResult;
@@ -64,9 +65,22 @@ class RiskCheckServiceImpl implements RiskCheckService {
 
     @Override
     public CheckResult check(OrderCheck order, BooleanSupplier expired) {
-        Context context = new Context(order, expired);
+        try (var user = LogFields.userId(order.userId())) {
+            return check(order, new Context(order, expired));
+        }
+    }
+
+    private CheckResult check(OrderCheck order, Context context) {
         CheckResult result = run(context);
-        if (!result.passed()) {
+        if (result.passed()) {
+            // One line per order, in the trace of the placing request (P8-T03).
+            log.info(
+                    "Order of user {} for {} {} {} passed the risk checks",
+                    order.userId(),
+                    order.side(),
+                    order.type(),
+                    order.symbol());
+        } else {
             log.info(
                     "Order of user {} for {} rejected by {}: {}",
                     order.userId(),

@@ -23,8 +23,8 @@
 **实现记录（2026-12-10）：**
 - 配置文件：`deploy/compose/otel-collector/config.yml`、`tempo/tempo.yml`、`loki/loki.yml`、`alloy/config.alloy`；Grafana 数据源 `deploy/grafana/provisioning/datasources/{prometheus,tempo,loki}.yml`。版本与兼容性要点见 `docs/verification/compatibility.md` P8-T01。
 - Collector（contrib 0.166.0）：OTLP 4317 / 4318 发布到宿主机，只有 traces 管道（`memory_limiter` → `batch` → Tempo），尾部采样在 P8-T02 加（已加，见 P8-T02）。
-- Tempo 3.1.1 单进程（`-target=all`），保留 24 小时，没开 metrics generator；Loki 3.7.11 保留 48 小时；Alloy 1.22.0 采集仓库根目录 `logs/*.json`（已加入 `.gitignore`，`dev.sh up obs` 会先创建），文件名即 `service_name` 标签，`trace_id` 作为结构化元数据。Keycloak 容器日志在 P8-T03 加。
-- 关联：Prometheus `exemplarTraceIdDestinations`（标签 `trace_id` → Tempo，Prometheus 加 `--enable-feature=exemplar-storage`）；Tempo `tracesToLogsV2`（`service.name` → `service_name`，按 traceId 过滤）；Loki 派生字段（结构化元数据 `trace_id` → Tempo）。
+- Tempo 3.1.1 单进程（`-target=all`），保留 24 小时，没开 metrics generator；Loki 3.7.11 保留 48 小时；Alloy 1.22.0 采集仓库根目录 `logs/*.json`（已加入 `.gitignore`，`dev.sh up obs` 会先创建），文件名即 `service_name` 标签，`trace_id` 作为结构化元数据。Keycloak 日志在 P8-T03 加（写到同一目录的 `keycloak.json`）。
+- 关联：Prometheus `exemplarTraceIdDestinations`（标签 `trace_id` → Tempo，Prometheus 加 `--enable-feature=exemplar-storage`）；Tempo `tracesToLogsV2`（`service.name` → `service_name`，按 traceId 过滤；P8-T03 改为跨服务查询）；Loki 派生字段（结构化元数据 `trace_id` → Tempo）。
 - Loki、Collector 镜像没有 shell，健康检查用一次性容器 `obs-healthcheck-tools` 放进数据卷的静态 busybox；Tempo 用自带的 `-health`；Alloy 用 bash `/dev/tcp`。
 - Prometheus 新增抓取任务 `observability`（四个组件的自身指标，Compose 网络内地址）。
 
@@ -92,10 +92,28 @@
 
 **验证：** Grafana Explore 中按 traceId 查到该请求在各服务的日志；查到 Keycloak 的登录事件。
 
+**实现记录（2026-12-10）：**
+- 日志文件：`crypto-trading.spring-service` 插件的 `bootRun` 在没有 `SPRING_PROFILES_INCLUDE` 时设为 `dev`，并以环境变量 `CRYPTO_TRADING_LOG_DIR` 传入仓库根目录 `logs/` 的绝对路径（`bootRun` 的工作目录是模块目录）。`ObservabilityDefaults` 在 `dev` profile 下加 `logging.file.name=${CRYPTO_TRADING_LOG_DIR:logs}/${spring.application.name}.json`、`logging.structured.format.file=ecs`，按 20 MB 滚动、保留 3 个、合计不超过 100 MB；压缩的旧文件不匹配 Alloy 的 `*.json`。测试和子进程测试（`ChildProcess`）没有 `dev` profile，不写文件。
+- `trace.id` / `span.id`：Micrometer 默认往 MDC 放 `traceId` / `spanId`。`TracingAutoConfiguration` 注册自己的 `Slf4JEventListener("trace.id", "span.id")`（替换 Boot 的同名 bean），ECS 输出嵌套为 `"trace":{"id":...}`，Alloy 的 `trace_id` 提取（P8-T01）不用改。`service.name` 由 Boot 的 ECS 格式自带。
+- `user.id`：common-web 的 `UserLogFieldFilter`（安全过滤链中 Bearer 认证之后）把用户令牌的 `sub` 放进 MDC，请求结束移除；服务 client 令牌（`SCOPE_internal.*`）不放。gateway（WebFlux）不经过它。ledger 处理订单事件、冻结，risk 检查订单时用事件或请求里的用户 ID 设置（`LogFields.userId`）。
+- `order.id`：`LogFields.orderId(id)`（try-with-resources）/ `LogFields.withOrderId(id, work)`。order 的下单、提交、重新提交、成交回报、恢复（`UNKNOWN` 查询、停在 `NEW`、未完结订单轮询）、撤单，ledger 的冻结和订单结算已加。catch 块里的日志要在设置范围内，所以轮询把单个订单的处理拆成 `pollOne` 整个放进 `withOrderId`。
+- 为了能按 traceId 看到一笔订单的经过，补了几行 INFO 日志（每笔订单各一行）：risk 检查通过、ledger 冻结 / 结算 / 释放冻结、order 下单结果 / Alpaca 接受 / 每条成交回报。
+- Keycloak：Compose 中 `KC_LOG=console,file`、`KC_LOG_FILE=/opt/keycloak/log/keycloak.json`、`KC_LOG_FILE_OUTPUT=json`、`KC_LOG_FILE_JSON_FORMAT=ecs`，日志目录绑定挂载仓库 `logs/`（`dev.sh up core` / `up obs` 先创建），和服务日志走同一条 Alloy 管道（`service_name="keycloak"`）。没有经 Docker socket 采集容器标准输出（那等于把宿主机 Docker 的控制权交给 Alloy）。realm 文件里已经开了用户事件、管理事件（含详情）和 `jboss-logging` 监听器，运行中的 realm 确认一致；`KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL=info` 让成功事件（登录、换取令牌）以 INFO 记录（默认 DEBUG，不输出）。
+- Tempo → Loki：`tracesToLogsV2` 原来按 span 的 `service.name` 只查该服务的日志流，Trace 上的按钮因此只查根 span 的服务（gateway，没有每个请求的日志），什么都查不到。改为自定义查询 `{service_name=~".+"} | trace_id="${__trace.traceId}"`（`deploy/grafana/provisioning/datasources/tempo.yml`，按钮名变为 "Related logs"），span 上的链接也查整个 Trace 在所有服务的日志。数据源 provisioning 不热加载，改后要重启 Grafana。
+- 敏感信息：`scripts/log-secret-patterns.txt`（JWT、`Bearer` / `Basic` 认证头、Vault 令牌、`password=` / `client_secret` 这类键值对；正则同时适用于 `grep -E` 和 Java）。`scripts/check-log-secrets.sh [文件或目录]`（默认 `logs/`）按这些模式扫描，并查找 `.env.local` 中密钥类键（`*PASSWORD*`、`*SECRET*`、`*TOKEN*`、`*_KEY*`、`*KEY_ID*`，长度 ≥ 8）的原值，只输出文件、行号和模式或键名；发现返回 1。common-observability 的 `LogSecretPatternsTest` 读同一个模式文件（Gradle 以系统属性传入路径），检查模式能识别各类凭据样本、不误报打码值和普通日志，并在 Spring MVC、Tomcat 打开 DEBUG 时发一个带 Bearer 令牌（请求头和 `access_token` 参数）的请求，断言输出中没有凭据。
+
+**验证结果（2026-12-10）：**
+- `scripts/dev.sh up core mq obs mock` 后启动 8 个服务（`bootRun`），`logs/` 下有 8 个服务的 `<服务名>.json` 和 `keycloak.json`；Loki 的 `service_name` 有 9 个值。
+- 以 admin 在浏览器下单（订单 237，BTC/USD 市价买入，alpaca-mock 成交）。Loki `{service_name=~".+"} | trace_id="487dc6c0…"` 按时间顺序查到 8 行：risk 检查通过（`user.id`）→ ledger 冻结（`order.id`、`user.id`）→ order 下单结果 → Alpaca 接受 → 成交回报 `new` / `fill` → ledger 结算 → 释放冻结。
+- Grafana Explore：Loki 日志行展开后的 Tempo 链接打开该 Trace（gateway 为根，8 个服务、165 个 span）；在 Trace 上点 "Related logs" 打开 Loki，查询为上面的跨服务查询，查到同样 8 行。
+- Keycloak：用户在 Grafana 登录后，`{service_name="keycloak"} | json | log_logger="org.keycloak.events" | message=~"type=\"LOGIN\".*"` 查到 `clientId="grafana"` 的 `LOGIN` 事件（INFO）；管理事件（`operationType=…`）也在。按事件类型筛选要过滤解析后的 `message`，`|=` 作用在原始 JSON 行上，引号是转义过的。事件日志里没有令牌：`token_id`、`refresh_token_id` 是令牌的 `jti`，管理事件不含 representation。
+- `scripts/check-log-secrets.sh` 扫描上述 9 个文件 2,811 行：没有发现凭据。`LogSecretPatternsTest` 通过。
+- `./gradlew build` 通过。
+
 **Checklist：**
-- [ ] 日志与 Trace 互相跳转
-- [ ] Keycloak 事件可查
-- [ ] 敏感信息扫描测试通过
+- [x] 日志与 Trace 互相跳转（Loki → Tempo、Tempo → Loki 在 Explore 中点击验证）
+- [x] Keycloak 事件可查
+- [x] 敏感信息扫描测试通过
 
 ---
 

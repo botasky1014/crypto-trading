@@ -16,8 +16,16 @@ tasks.named('bootRun', BootRun).configure {
     // Resolved at execution time: an environment captured at configuration time would be stored in the
     // configuration cache, and later changes to .env.local or the shell environment would be ignored.
     def envFile = isolated.rootProject.projectDirectory.file('.env.local').asFile
+    def logDir = isolated.rootProject.projectDirectory.dir('logs').asFile
     doFirst {
         environment(System.getenv())
+        // Profile `dev` (P8-T03): common-observability also writes the ECS JSON log to logs/<service>.json in the
+        // repository root, which Alloy (Compose `obs`) sends to Loki. An explicit SPRING_PROFILES_INCLUDE wins.
+        if (!System.getenv('SPRING_PROFILES_INCLUDE')) {
+            environment('SPRING_PROFILES_INCLUDE', 'dev')
+        }
+        logDir.mkdirs()
+        environment('CRYPTO_TRADING_LOG_DIR', logDir.absolutePath)
         if (envFile.isFile()) {
             envFile.readLines().each { line ->
                 def matcher = line =~ /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/

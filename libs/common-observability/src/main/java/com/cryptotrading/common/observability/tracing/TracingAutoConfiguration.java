@@ -1,5 +1,6 @@
 package com.cryptotrading.common.observability.tracing;
 
+import com.cryptotrading.common.observability.logging.LogFields;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationPredicate;
 import io.micrometer.tracing.Span;
@@ -27,7 +28,9 @@ import org.springframework.core.env.Environment;
  * Scheduled task and Spring Security observations are switched off in {@code ObservabilityDefaults}. A dropped
  * observation records neither a span nor its metric; none of these metrics is used by a dashboard or an alert.
  */
-@AutoConfiguration
+@AutoConfiguration(
+        beforeName =
+                "org.springframework.boot.micrometer.tracing.opentelemetry.autoconfigure.OpenTelemetryTracingAutoConfiguration")
 public class TracingAutoConfiguration {
 
     /** Observations (name or name prefix) that are kept only inside a span. */
@@ -66,6 +69,23 @@ public class TracingAutoConfiguration {
         // Tracer.NOOP answers a no-op span rather than null.
         Span span = current.currentSpan();
         return span != null && !span.isNoop();
+    }
+
+    /**
+     * Puts the trace and span ID into the MDC as {@code trace.id} / {@code span.id} (design.md 9.5) instead of
+     * Micrometer's {@code traceId} / {@code spanId}: Spring Boot's ECS log format nests dotted MDC keys, so log lines
+     * carry the ECS fields {@code "trace":{"id":...}} and {@code "span":{"id":...}} like {@code user.id} and
+     * {@code order.id} ({@code LogFields}). Replaces Spring Boot's listener (same type, missing-bean condition).
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "io.micrometer.tracing.otel.bridge.Slf4JEventListener")
+    static class EcsTraceFields {
+
+        @Bean
+        @ConditionalOnMissingBean
+        io.micrometer.tracing.otel.bridge.Slf4JEventListener otelSlf4JEventListener() {
+            return new io.micrometer.tracing.otel.bridge.Slf4JEventListener(LogFields.TRACE_ID, LogFields.SPAN_ID);
+        }
     }
 
     static String actuatorPath(Environment environment) {

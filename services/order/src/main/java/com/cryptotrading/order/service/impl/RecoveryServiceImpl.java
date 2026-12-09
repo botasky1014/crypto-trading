@@ -6,6 +6,7 @@ import com.cryptotrading.alpaca.error.AlpacaNotFoundException;
 import com.cryptotrading.alpaca.ratelimit.AlpacaRateLimiter;
 import com.cryptotrading.alpaca.ratelimit.RateLimitDecision;
 import com.cryptotrading.alpaca.ratelimit.RateLimitPriority;
+import com.cryptotrading.common.observability.logging.LogFields;
 import com.cryptotrading.common.observability.tracing.TraceContinuation;
 import com.cryptotrading.order.client.LedgerClient;
 import com.cryptotrading.order.config.OrderProperties;
@@ -115,7 +116,10 @@ class RecoveryServiceImpl implements RecoveryService {
             }
             handled++;
             // In the trace of the order's placing request (P8-T02).
-            traces.inSpan(SPAN_UNKNOWN, order.getTraceParent(), () -> recoverUnknown(order));
+            traces.inSpan(
+                    SPAN_UNKNOWN,
+                    order.getTraceParent(),
+                    () -> LogFields.withOrderId(Objects.requireNonNull(order.getId()), () -> recoverUnknown(order)));
         }
         return handled;
     }
@@ -158,31 +162,35 @@ class RecoveryServiceImpl implements RecoveryService {
                 break;
             }
             handled++;
-            long orderId = Objects.requireNonNull(order.getId());
-            try {
-                var reported = alpaca.getOrderByClientOrderId(Objects.requireNonNull(order.getClientOrderId()));
-                TradeUpdateOutcome outcome = snapshots.applySnapshot(orderId, reported);
-                if (outcome == TradeUpdateOutcome.APPLIED) {
-                    log.info("Open order {} caught up with Alpaca ({})", orderId, reported.status());
-                }
-                metrics.recovery(JOB_POLL, outcome.name().toLowerCase(Locale.ROOT));
-                // A cancel Alpaca did not get (P5-T08): CANCEL_REQUESTED here, still open there.
-                if (order.getStatus() == OrderStatus.CANCEL_REQUESTED && STILL_OPEN.contains(reported.status())) {
-                    boolean sent = cancels.resend(order);
-                    metrics.recovery(JOB_POLL, sent ? "cancel_resent" : "cancel_not_resent");
-                }
-            } catch (AlpacaNotFoundException e) {
-                log.error("Open order {} ({}) is not at Alpaca", orderId, order.getClientOrderId());
-                metrics.recovery(JOB_POLL, "not_found");
-            } catch (AlpacaException e) {
-                log.warn("Open order {}: Alpaca query failed, next poll: {}", orderId, e.toString());
-                metrics.recovery(JOB_POLL, "query_failed");
-            } catch (RuntimeException e) {
-                log.error("Polling open order {} failed", orderId, e);
-                metrics.recovery(JOB_POLL, "failed");
-            }
+            LogFields.withOrderId(Objects.requireNonNull(order.getId()), () -> pollOne(order));
         }
         return handled;
+    }
+
+    private void pollOne(Order order) {
+        long orderId = Objects.requireNonNull(order.getId());
+        try {
+            var reported = alpaca.getOrderByClientOrderId(Objects.requireNonNull(order.getClientOrderId()));
+            TradeUpdateOutcome outcome = snapshots.applySnapshot(orderId, reported);
+            if (outcome == TradeUpdateOutcome.APPLIED) {
+                log.info("Open order {} caught up with Alpaca ({})", orderId, reported.status());
+            }
+            metrics.recovery(JOB_POLL, outcome.name().toLowerCase(Locale.ROOT));
+            // A cancel Alpaca did not get (P5-T08): CANCEL_REQUESTED here, still open there.
+            if (order.getStatus() == OrderStatus.CANCEL_REQUESTED && STILL_OPEN.contains(reported.status())) {
+                boolean sent = cancels.resend(order);
+                metrics.recovery(JOB_POLL, sent ? "cancel_resent" : "cancel_not_resent");
+            }
+        } catch (AlpacaNotFoundException e) {
+            log.error("Open order {} ({}) is not at Alpaca", orderId, order.getClientOrderId());
+            metrics.recovery(JOB_POLL, "not_found");
+        } catch (AlpacaException e) {
+            log.warn("Open order {}: Alpaca query failed, next poll: {}", orderId, e.toString());
+            metrics.recovery(JOB_POLL, "query_failed");
+        } catch (RuntimeException e) {
+            log.error("Polling open order {} failed", orderId, e);
+            metrics.recovery(JOB_POLL, "failed");
+        }
     }
 
     @Override
@@ -191,7 +199,10 @@ class RecoveryServiceImpl implements RecoveryService {
                 unchangedFor(List.of(OrderStatus.NEW), properties.getRecovery().getStuckNewAfter(), 0);
         int rejected = 0;
         for (Order order : stuck) {
-            if (traces.inSpan(SPAN_STUCK_NEW, order.getTraceParent(), () -> releaseStuckNew(order))) {
+            if (traces.inSpan(
+                    SPAN_STUCK_NEW,
+                    order.getTraceParent(),
+                    () -> LogFields.withOrderId(Objects.requireNonNull(order.getId()), () -> releaseStuckNew(order)))) {
                 rejected++;
             }
         }

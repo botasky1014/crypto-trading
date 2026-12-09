@@ -2,8 +2,9 @@
 //
 // Services run on the host (IDE / bootRun), so their standard output cannot be collected. In the
 // `dev` profile they also write ECS JSON logs to ./logs/<service>.json (P8-T03, design.md 9.2);
-// the repository's logs/ directory is mounted at /var/log/crypto-trading. Keycloak container logs
-// are added in P8-T03; in k3d (P9) Alloy reads Pod standard output instead.
+// the repository's logs/ directory is mounted at /var/log/crypto-trading. Keycloak (Compose `core`)
+// writes its ECS JSON log, including the realm's user and admin events, to the same directory as
+// keycloak.json (P8-T03). In k3d (P9) Alloy reads Pod standard output instead.
 
 logging {
   level  = "warn"

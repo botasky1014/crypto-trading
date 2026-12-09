@@ -22,6 +22,7 @@ import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.servlet.DispatcherServlet;
 import tools.jackson.databind.json.JsonMapper;
@@ -136,6 +137,8 @@ public class CommonSecurityAutoConfiguration {
                 // Bearer tokens only: no session, no cookies, so CSRF protection does not apply.
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable)
+                // user.id in the log lines of the request (P8-T03).
+                .addFilterAfter(new UserLogFieldFilter(), BearerTokenAuthenticationFilter.class)
                 .build();
     }
 }

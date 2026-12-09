@@ -10,6 +10,7 @@ import com.cryptotrading.alpaca.ratelimit.RateLimitPriority;
 import com.cryptotrading.api.order.CancelAllResponse;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.core.error.CommonErrorCode;
+import com.cryptotrading.common.observability.logging.LogFields;
 import com.cryptotrading.order.converter.OrderConverter;
 import com.cryptotrading.order.exception.OrderErrorCode;
 import com.cryptotrading.order.mapper.OrderMapper;
@@ -66,6 +67,10 @@ class CancelServiceImpl implements CancelService {
 
     @Override
     public OrderResponse cancel(String userId, long orderId) {
+        return LogFields.withOrderId(orderId, () -> cancelOrder(userId, orderId));
+    }
+
+    private OrderResponse cancelOrder(String userId, long orderId) {
         Order order = orders.selectById(orderId);
         boolean own = order != null && userId.equals(order.getUserId());
         if (own && order.getStatus() == OrderStatus.CANCEL_REQUESTED) {

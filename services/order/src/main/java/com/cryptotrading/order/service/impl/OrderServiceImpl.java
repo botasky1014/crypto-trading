@@ -2,6 +2,7 @@ package com.cryptotrading.order.service.impl;
 
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.core.money.Decimals;
+import com.cryptotrading.common.observability.logging.LogFields;
 import com.cryptotrading.order.client.LedgerClient;
 import com.cryptotrading.order.client.RiskClient;
 import com.cryptotrading.order.converter.OrderConverter;
@@ -92,7 +93,17 @@ class OrderServiceImpl implements OrderService {
             return current(Objects.requireNonNull(idempotency.findOrderId(userId, idempotencyKey)));
         }
         metrics.orderPlaced(order);
-        process(order);
+        LogFields.withOrderId(Objects.requireNonNull(order.getId()), () -> {
+            process(order);
+            log.info(
+                    "Order {} placed: {} {} {} ({}) -> {}",
+                    order.getId(),
+                    order.getSide(),
+                    order.getType(),
+                    order.getSymbol(),
+                    order.getSource(),
+                    order.getStatus());
+        });
         return OrderConverter.toResponse(order);
     }
 

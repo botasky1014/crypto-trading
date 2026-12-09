@@ -19,8 +19,9 @@ dependencies {
     // push every metric over OTLP as well (metrics are scraped by Prometheus, design.md 9.1).
     implementation 'org.springframework.boot:spring-boot-micrometer-tracing-opentelemetry'
     implementation 'io.micrometer:micrometer-tracing'
-    // The Micrometer Tracing -> OpenTelemetry bridge (the Boot module above only auto-configures it).
-    runtimeOnly 'io.micrometer:micrometer-tracing-bridge-otel'
+    // The Micrometer Tracing -> OpenTelemetry bridge (the Boot module above only auto-configures it); compiled
+    // against for the MDC listener with ECS key names (P8-T03).
+    implementation 'io.micrometer:micrometer-tracing-bridge-otel'
     // OTLP span exporter with the JDK HttpClient sender instead of OkHttp (no OkHttp / Kotlin on the classpath).
     runtimeOnly('io.opentelemetry:opentelemetry-exporter-otlp') {
         exclude group: 'io.opentelemetry', module: 'opentelemetry-exporter-sender-okhttp'
@@ -36,6 +37,12 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-micrometer-metrics-test'
     testImplementation 'org.springframework.boot:spring-boot-micrometer-tracing-test'
-    testImplementation 'io.micrometer:micrometer-tracing-bridge-otel'
     testImplementation 'io.opentelemetry:opentelemetry-sdk-testing'
+}
+
+// The credential patterns shared with scripts/check-log-secrets.sh (P8-T03), for LogSecretPatternsTest.
+def logSecretPatterns = layout.settingsDirectory.file('scripts/log-secret-patterns.txt')
+tasks.named('test') {
+    inputs.file(logSecretPatterns).withPropertyName('logSecretPatterns').withPathSensitivity(PathSensitivity.NONE)
+    systemProperty 'log-secret-patterns', logSecretPatterns.asFile.absolutePath
 }

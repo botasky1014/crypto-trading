@@ -75,6 +75,13 @@ class OrderSettlementServiceImpl implements OrderSettlementService {
         String quote = update.symbol().substring(base.length() + 1);
         ledger.settleTrade(
                 new TradeSettlement(update.orderId(), update.userId(), update.side(), base, quote, qty, price));
+        log.info(
+                "Order {}: settled {} {} {} at {}",
+                update.orderId(),
+                update.side(),
+                qty.stripTrailingZeros().toPlainString(),
+                base,
+                price.stripTrailingZeros().toPlainString());
 
         // The fee is taken from what the user received and, per fill, rounded up to the asset's unit, as Alpaca does
         // (docs/verification/alpaca-findings.md, P5-T12), so the user never holds more than the account does. It is
@@ -110,6 +117,7 @@ class OrderSettlementServiceImpl implements OrderSettlementService {
             return;
         }
         ledger.unfreeze(update.orderId());
+        log.info("Order {} is {}: remaining freeze released", update.orderId(), update.status());
     }
 
     /** BTC of BTC/USD. */

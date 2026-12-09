@@ -49,4 +49,29 @@ class ObservabilityDefaultsTest {
 
         assertThat(environment.getProperty("management.metrics.tags.instance")).isEqualTo("localhost:8080");
     }
+
+    @Test
+    void devProfileAlsoLogsToTheServiceFile() {
+        StandardEnvironment environment = new StandardEnvironment();
+        environment
+                .getPropertySources()
+                .addFirst(new MapPropertySource(
+                        "service",
+                        java.util.Map.of("spring.application.name", "order", "CRYPTO_TRADING_LOG_DIR", "/repo/logs")));
+        environment.setActiveProfiles("mock", "dev");
+        defaults.postProcessEnvironment(environment, new SpringApplication());
+
+        assertThat(environment.getProperty("logging.file.name")).isEqualTo("/repo/logs/order.json");
+        assertThat(environment.getProperty("logging.structured.format.file")).isEqualTo("ecs");
+    }
+
+    @Test
+    void withoutDevProfileThereIsNoLogFile() {
+        StandardEnvironment environment = new StandardEnvironment();
+        environment.setActiveProfiles("mock");
+        defaults.postProcessEnvironment(environment, new SpringApplication());
+
+        assertThat(environment.getProperty("logging.file.name")).isNull();
+        assertThat(environment.getProperty("logging.structured.format.file")).isNull();
+    }
 }

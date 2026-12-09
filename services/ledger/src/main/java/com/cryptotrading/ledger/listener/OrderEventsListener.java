@@ -1,6 +1,7 @@
 package com.cryptotrading.ledger.listener;
 
 import com.cryptotrading.common.audit.AuditContext;
+import com.cryptotrading.common.observability.logging.LogFields;
 import com.cryptotrading.events.Topics;
 import com.cryptotrading.events.order.OrderEvent;
 import com.cryptotrading.ledger.model.dto.OrderUpdate;
@@ -41,7 +42,11 @@ public class OrderEventsListener {
         if (!OrderUpdate.FILLED_EVENT.equals(update.eventType()) && !update.isFinal()) {
             return;
         }
-        // FUNDS_RELEASE records of final orders name this listener as their actor (P6-T04).
-        AuditContext.runAsSystem(AUDIT_ACTOR, () -> settlement.apply(update));
+        // FUNDS_RELEASE records of final orders name this listener as their actor (P6-T04). The log lines of the
+        // settlement carry the order and its user (P8-T03).
+        try (var order = LogFields.orderId(event.getOrderId());
+                var user = LogFields.userId(event.getUserId())) {
+            AuditContext.runAsSystem(AUDIT_ACTOR, () -> settlement.apply(update));
+        }
     }
 }

@@ -16,7 +16,7 @@
 # sets up the Nacos service accounts (svc-dev, config-admin), creates the extra database login roles
 # (DB_ROLES) and runs scripts/vault-init.sh and scripts/keycloak-service-clients.sh.
 # `up mock` first builds the alpaca-mock image (./gradlew :tools:alpaca-mock:jibDockerBuild).
-# `up obs` creates logs/ in the repository root first (service JSON logs, read by Alloy).
+# `up core` / `up obs` create logs/ in the repository root first (JSON logs of the services and Keycloak, read by Alloy).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -283,8 +283,9 @@ cmd_up() {
       "$ROOT_DIR/gradlew" -p "$ROOT_DIR" -q :tools:alpaca-mock:jibDockerBuild \
         -Djib.dockerClient.executable="$(command -v docker)"
     fi
-    # Alloy reads the services' JSON logs from here (bind mount); create it as the current user.
-    [ "$p" = obs ] && mkdir -p "$ROOT_DIR/logs"
+    # JSON logs: Keycloak (`core`) writes logs/keycloak.json, Alloy (`obs`) reads the directory (bind mounts);
+    # create it as the current user before Docker would.
+    case "$p" in core | obs) mkdir -p "$ROOT_DIR/logs" ;; esac
   done
   docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "${args[@]}" up -d --wait --wait-timeout 300
   for p in "$@"; do

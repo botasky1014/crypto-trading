@@ -144,6 +144,16 @@ services:
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_HEALTH_ENABLED: "true"
       KC_METRICS_ENABLED: "true"
+      # Logs (P8-T03): also an ECS JSON file in the repository's logs/ (bind mount below), which Alloy (`obs`)
+      # sends to Loki as service_name="keycloak", like the services' logs/<service>.json. Collecting the container
+      # output instead would need the Docker socket in Alloy. Rotated files (keycloak.json.1, ...) are not read.
+      KC_LOG: console,file
+      KC_LOG_FILE: /opt/keycloak/log/keycloak.json
+      KC_LOG_FILE_OUTPUT: json
+      KC_LOG_FILE_JSON_FORMAT: ecs
+      # User and admin events of the realm (eventsEnabled / adminEventsEnabled, listener jboss-logging): successful
+      # ones (LOGIN, CODE_TO_TOKEN, ...) are logged at INFO instead of DEBUG; failures stay at WARN.
+      KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL: info
       # Admin of the `master` realm (Keycloak admin console).
       KC_BOOTSTRAP_ADMIN_USERNAME: kc-admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set in .env.local}
@@ -160,6 +170,7 @@ services:
       - "127.0.0.1:8180:8180"
     volumes:
       - ../keycloak/realm-crypto-trading.json:/opt/keycloak/data/import/realm-crypto-trading.json:ro
+      - ../../logs:/opt/keycloak/log
     mem_limit: 1g
     depends_on:
       postgres:

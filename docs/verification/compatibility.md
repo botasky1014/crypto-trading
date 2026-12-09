@@ -504,7 +504,7 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **Loki 3.7**：结构化元数据默认开启（schema v13 + tsdb）。`trace_id` 放结构化元数据而不是标签（每个请求一个值，做标签会让流数爆炸），查询写 `{service_name="x"} | trace_id="..."`。保留期要同时设 `limits_config.retention_period` 和 `compactor.retention_enabled` + `delete_request_store: filesystem`。`-verify-config` 可以离线检查配置。
 - **Grafana 13 数据源关联**：
   - Loki 派生字段用 `matcherType: label`、`matcherRegex: trace_id`（按结构化元数据匹配），`url: "$${__value.raw}"`——provisioning 文件里 `$` 会被当作环境变量展开，必须写成 `$$`。派生字段由前端处理，经 `/api/ds/query` 查询时返回的字段上看不到链接，要在 Explore 里看。
-  - Tempo `tracesToLogsV2` 用 `tags: [{key: service.name, value: service_name}]` + `filterByTraceID`，生成的查询是 `{service_name="<服务>"} | ... contains "<traceId>" ... or trace_id="<traceId>"`，所以 Loki 的 `service_name` 标签必须等于 span 的 `service.name`（`spring.application.name`）。
+  - Tempo `tracesToLogsV2` 用 `tags: [{key: service.name, value: service_name}]` + `filterByTraceID`，生成的查询是 `{service_name="<服务>"} | ... contains "<traceId>" ... or trace_id="<traceId>"`，所以 Loki 的 `service_name` 标签必须等于 span 的 `service.name`（`spring.application.name`）。P8-T03 改为自定义查询：Trace 级的按钮用的是根 span 的服务（gateway），查不到其他服务的日志。
   - 经 `/api/ds/query` 按 ID 查 Trace 时 `queryType` 要写 `traceId`；写 `traceql` 会把 ID 当成 TraceQL 解析，返回 400。
 - **Alloy 1.22**：`local.file_match` → `discovery.relabel`（从 `__path__` 取文件名作为 `service_name`）→ `loki.source.file`。不要设 `tail_from_end = true`：新出现的文件会从末尾开始读，丢掉文件创建到被发现之间（最多一个 `sync_period`）写入的行；读取位置存在 `--storage.path`（数据卷 `alloy-data`），重启不会重复发送。`alloy fmt` 用制表符缩进，仓库文件用空格，内容一致即可。
 
@@ -523,3 +523,14 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **Collector `tail_sampling`（0.166）**：策略之间是"或"（任一策略要保留就保留）；`probabilistic` 按 trace ID 哈希，同一 Trace 的决定稳定；`decision_cache` 让决定之后到达的 span 沿用决定（下单几小时后的成交回报仍属同一 Trace）。配置里可以用 `${env:OTEL_SAMPLING_PERCENTAGE:-10}` 默认值语法。指标 `otelcol_processor_tail_sampling_count_traces_sampled{policy,decision}` 可以核对各策略的命中数。
 - **Tempo 查询**：`GET /api/v2/traces/<id>` 查不到时返回 200 和 `{"trace":{}}`，不是 404，脚本判断时要看 `trace.resourceSpans`。
 
+
+## P8-T03：Spring Boot 4.1 ECS 日志字段、Keycloak 26.8 JSON 日志与事件（2026-12-10）
+
+没有新增依赖版本（`micrometer-tracing-bridge-otel` 由 runtimeOnly 改为 implementation，版本仍由 Spring Boot BOM 管理）。
+
+- **Spring Boot 4.1 的 ECS 格式**：MDC 的键按点号嵌套（`ContextPairs.nested`），`user.id` 输出为 `"user":{"id":...}`。Micrometer Tracing 往 MDC 里放的是 `traceId` / `spanId`，原样输出就不是 ECS 字段。`logging.structured.json.rename.traceId=trace.id` 可以改名，但输出是扁平的 `"trace.id"` 键，和其他嵌套字段不一致；改用自己的 `io.micrometer.tracing.otel.bridge.Slf4JEventListener("trace.id", "span.id")` bean（Boot 的同类型 bean 是 `@ConditionalOnMissingBean`，自动配置要排在 `OpenTelemetryTracingAutoConfiguration` 之前），输出为 `"trace":{"id":...},"span":{"id":...}`，Micrometer 的旧键不再出现。
+- **按 profile 加默认值**：`EnvironmentPostProcessor` 没有声明顺序时排在配置数据处理之后，这时 `application.yml`、环境变量里的 profile 都已确定，可以用 `environment.matchesProfiles("dev")` 判断。`logging.file.name` 里可以用 `${CRYPTO_TRADING_LOG_DIR:logs}` 这样的占位符；`bootRun` 的工作目录是模块目录，所以日志目录由 Gradle 以绝对路径传入。`SPRING_PROFILES_INCLUDE` 环境变量与 `application.yml` 的 `spring.profiles.active` 叠加，不会替换 `mock` / `paper`。
+- **MDC 与 try-with-resources**：`MDC.putCloseable` 在 `catch` 块执行前就已关闭，所以 catch 里的错误日志没有该字段。要让错误日志也带 `order.id`，把整个 try / catch 放进 `LogFields.withOrderId(id, ...)`。
+- **Keycloak 26.8 日志**：`KC_LOG=console,file`、`KC_LOG_FILE`、`KC_LOG_FILE_OUTPUT=json`、`KC_LOG_FILE_JSON_FORMAT=ecs`。Quarkus 的 ECS 输出是扁平键（`"log.level"`、`"log.logger"`），Loki 的 `| json` 解析后是 `log_level`、`log_logger`。文件默认 10 MB 滚动、保留 5 个（`keycloak.json.1` …，不匹配 Alloy 的 `*.json`）。`jboss-logging` 事件监听器默认把成功事件记为 DEBUG，26.x 的 SPI 选项写法是 `KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL=info`（双下划线分隔 SPI、提供者和选项名）。用户事件和管理事件的开关是 realm 设置（`eventsEnabled` / `adminEventsEnabled`），本项目的 realm 文件里已经打开；管理事件的日志只有操作类型、资源路径等，不含 representation；用户事件里的 `token_id`、`refresh_token_id` 是令牌的 `jti`（ID），不是令牌本身。
+- **Keycloak 容器日志的采集方式**：Docker Desktop for Mac 的容器日志在虚拟机里，Alloy 只能经 Docker socket（`discovery.docker` + `loki.source.docker`）读取，等于把宿主机 Docker 的控制权交给 Alloy。改为让 Keycloak 写文件到绑定挂载的仓库 `logs/`（Docker Desktop 的文件共享会映射权限，容器内的 keycloak 用户可写），和服务日志走同一条 Alloy 管道。
+- **Grafana 13 的 Tempo → Loki 自定义查询**：`tracesToLogsV2.customQuery: true` + `query: '{service_name=~".+"} | trace_id="$${__trace.traceId}"'`（provisioning 文件里 `$` 写成 `$$`），Trace 上的按钮名从 "Logs for this trace" 变成 "Related logs"，span 上的链接也用这个查询。数据源 provisioning 只在 Grafana 启动时读取，改后要重启容器（仪表盘是每 30 秒重新加载）。

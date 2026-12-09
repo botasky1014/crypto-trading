@@ -8,6 +8,7 @@ import com.cryptotrading.alpaca.model.trading.PlaceOrderRequest;
 import com.cryptotrading.alpaca.ratelimit.AlpacaRateLimiter;
 import com.cryptotrading.alpaca.ratelimit.RateLimitDecision;
 import com.cryptotrading.alpaca.ratelimit.RateLimitPriority;
+import com.cryptotrading.common.observability.logging.LogFields;
 import com.cryptotrading.common.observability.tracing.TraceContinuation;
 import com.cryptotrading.order.config.OrderProperties;
 import com.cryptotrading.order.mapper.OrderMapper;
@@ -88,7 +89,7 @@ class SubmitServiceImpl implements SubmitService {
             return;
         }
         // Continues the trace of the placing request (P8-T02): risk, freeze, POST to Alpaca in one trace.
-        traces.inSpan(SPAN_SUBMIT, order.getTraceParent(), () -> submit(order));
+        traces.inSpan(SPAN_SUBMIT, order.getTraceParent(), () -> LogFields.withOrderId(orderId, () -> submit(order)));
     }
 
     private void submit(Order order) {
@@ -127,7 +128,8 @@ class SubmitServiceImpl implements SubmitService {
         if (order == null || order.getStatus() != OrderStatus.UNKNOWN) {
             return false;
         }
-        return traces.inSpan(SPAN_RESUBMIT, order.getTraceParent(), () -> resubmit(order));
+        return traces.inSpan(
+                SPAN_RESUBMIT, order.getTraceParent(), () -> LogFields.withOrderId(orderId, () -> resubmit(order)));
     }
 
     private boolean resubmit(Order order) {
@@ -177,6 +179,7 @@ class SubmitServiceImpl implements SubmitService {
         // trade update pending_new / new arrives before the response), so this is not tied to records.accept (P5-T11).
         metrics.submitted(order, Duration.ofNanos(System.nanoTime() - started));
         String alpacaOrderId = placed.id().toString();
+        log.info("Order {} accepted by Alpaca as {} ({})", orderId, alpacaOrderId, placed.status());
         if (records.accept(order, alpacaOrderId)) {
             return;
         }
