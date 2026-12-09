@@ -17,9 +17,16 @@ export function sampleMe(preferences: Partial<Preferences> = {}): Me {
   }
 }
 
-/** Mock of the gateway: GET /api/me and PUT /api/me/preferences, as the account service answers. */
+/**
+ * Mock of the gateway: GET /api/me and PUT /api/me/preferences, as the account service answers;
+ * the settings page's reset (never reset) and activity (none) by default.
+ */
 export const server = setupServer(
   http.get(`${API}/api/me`, () => HttpResponse.json(sampleMe())),
+  http.get(`${API}/api/me/reset`, () => HttpResponse.json({ latest: null, nextAvailableAt: null })),
+  http.get(`${API}/api/me/activity`, () =>
+    HttpResponse.json({ items: [], page: 1, size: 10, total: 0 }),
+  ),
   http.put(`${API}/api/me/preferences`, async ({ request }) =>
     HttpResponse.json((await request.json()) as Preferences),
   ),

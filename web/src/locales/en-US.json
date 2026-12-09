@@ -127,7 +127,9 @@
     "strategies": "Strategies",
     "settings": "Settings",
     "notFound": "Page not found",
-    "adminPlatform": "Platform funds"
+    "adminPlatform": "Platform funds",
+    "adminAudit": "Audit log",
+    "adminConfigs": "Business configs"
   },
   "comingSoon": {
     "badge": "Coming soon",
@@ -176,6 +178,42 @@
       "GREEN_UP": "Green up, red down",
       "rising": "Rising",
       "falling": "Falling"
+    },
+    "reset": {
+      "title": "Reset account",
+      "description": "Start over with the opening 1,000 USD. Possible once every 24 hours.",
+      "start": "Reset account",
+      "confirmTitle": "Reset your account?",
+      "confirmDescription": "This cannot be undone. When you confirm:",
+      "effects": {
+        "orders": "All your open orders are canceled.",
+        "assets": "All your other assets are sold at the market price; amounts too small to sell go to the platform.",
+        "usd": "Your USD goes back to the platform and you get the opening 1,000 USD again.",
+        "limit": "The next reset is possible 24 hours later."
+      },
+      "confirm": "Reset",
+      "running": "Resetting your account… Trading is paused until it is done.",
+      "steps": {
+        "SET_STATUS": "Pause trading",
+        "CANCEL_ORDERS": "Cancel open orders",
+        "SELL_ASSETS": "Sell other assets",
+        "LEDGER_RESET": "Restore the opening USD",
+        "PAUSE_STRATEGIES": "Pause strategies",
+        "FINISH": "Resume trading"
+      },
+      "last": "Last reset: {time}",
+      "next": "Next reset possible at {time}",
+      "notOpened": "Your account is not opened yet.",
+      "doneTitle": "Your account was reset",
+      "doneFunded": "You have 1,000 USD again.",
+      "doneShort": "The platform is short of funds right now; your USD will arrive once an administrator tops up."
+    },
+    "activity": {
+      "title": "My activity",
+      "description": "Changes you made and changes made for you, newest first.",
+      "none": "No activity yet.",
+      "you": "You",
+      "system": "System"
     }
   },
   "funding": {
@@ -254,7 +292,8 @@
       "amountInvalid": "Enter a positive amount with at most 2 decimals.",
       "submit": "Top up",
       "done": "Gave {amount} USD to {userId}. Their available USD is now {balance}."
-    }
+    },
+    "nav": "Administration pages"
   },
   "common": {
     "loading": "Loading…",
@@ -291,7 +330,14 @@
     "INSUFFICIENT_PLATFORM_FUNDS": "The platform pool does not have enough funds.",
     "RECONCILE_RUNNING": "A reconciliation is already running. Try again in a moment.",
     "RECONCILE_DIFF_NOT_FOUND": "This difference was not found.",
-    "RECONCILE_DIFF_NOT_OPEN": "This difference is no longer open."
+    "RECONCILE_DIFF_NOT_OPEN": "This difference is no longer open.",
+    "RESET_TOO_SOON": "You reset your account less than 24 hours ago. Try again later.",
+    "ACCOUNT_NOT_OPENED": "Your account is not opened yet, so there is nothing to reset.",
+    "LEDGER_UNAVAILABLE": "Balances cannot be read right now. Try again later.",
+    "CONFIG_NOT_MANAGED": "This config cannot be changed here.",
+    "INVALID_YAML": "The YAML is not valid.",
+    "CONFIG_CHANGED": "Someone changed this config after you opened it. Load the latest version and make your change again.",
+    "CONFIG_SERVICE_UNAVAILABLE": "The config service cannot be reached. Try again later."
   },
   "orders": {
     "side": {
@@ -392,5 +438,87 @@
       "alpacaStatus": "The exchange rejected the order (HTTP {status}).",
       "unknown": "The order was rejected ({code})."
     }
+  },
+  "diff": {
+    "unchanged": "No changes.",
+    "skipped": "⋯ {count} unchanged line | ⋯ {count} unchanged lines"
+  },
+  "audit": {
+    "columns": {
+      "time": "Time",
+      "action": "Action",
+      "actor": "Actor",
+      "resource": "Resource",
+      "service": "Service",
+      "result": "Result",
+      "by": "By"
+    },
+    "results": {
+      "SUCCESS": "Success",
+      "FAILURE": "Failed",
+      "DENIED": "Denied"
+    },
+    "actions": {
+      "ACCESS_DENIED": "Access denied",
+      "ACCOUNT_PROVISION": "Account opened",
+      "ACCOUNT_RESET": "Account reset",
+      "AUDIT_QUERY": "Audit search",
+      "BALANCE_ADJUST": "Balance adjusted",
+      "BALANCE_INIT": "Platform balance initialized",
+      "CONFIG_UPDATE": "Config changed",
+      "FEE_ADJUST": "Fee adjusted",
+      "FUNDS_ALLOCATE": "Funds allocated",
+      "FUNDS_DUST": "Dust moved to platform",
+      "FUNDS_FREEZE": "Funds frozen",
+      "FUNDS_RECLAIM": "Funds returned to platform",
+      "FUNDS_RELEASE": "Funds released",
+      "ORDER_CANCEL": "Order canceled",
+      "ORDER_CREATE": "Order placed",
+      "ORDER_RECOVER": "Order recovered",
+      "PROFILE_UPDATE": "Profile updated",
+      "RISK_RULE_APPLIED": "Risk rules applied"
+    },
+    "filter": {
+      "actor": "Actor ID",
+      "action": "Action",
+      "resourceType": "Resource type",
+      "resourceId": "Resource ID",
+      "result": "Result",
+      "anyResult": "Any result",
+      "from": "From",
+      "to": "To (exclusive)",
+      "search": "Search",
+      "clear": "Clear"
+    },
+    "none": "No audit records match.",
+    "total": "{total} records",
+    "onBehalfOf": "for {user}",
+    "detail": {
+      "service": "Service",
+      "actor": "Actor",
+      "onBehalfOf": "On behalf of",
+      "resource": "Resource",
+      "reason": "Reason",
+      "errorCode": "Error code",
+      "clientIp": "Client IP",
+      "userAgent": "User agent",
+      "traceId": "Trace ID",
+      "chain": "Chain / sequence",
+      "changes": "Before → after"
+    }
+  },
+  "configs": {
+    "pick": "Business configs",
+    "pickHint": "Pick a config to edit.",
+    "missing": "Not created",
+    "new": "This config does not exist yet; saving creates it.",
+    "modifiedAt": "Last changed {time}",
+    "content": "YAML",
+    "preview": "Changes",
+    "save": "Save",
+    "undo": "Undo changes",
+    "reload": "Load the latest version",
+    "unsaved": "Save or undo your changes before picking another config.",
+    "saved": "{dataId} saved"
   }
 }

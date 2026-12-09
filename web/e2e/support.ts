@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 import type { Page } from '@playwright/test'
 
@@ -25,4 +27,31 @@ export async function registerInKeycloak(page: Page, user: ReturnType<typeof new
   await page.locator('#firstName').fill('E2E')
   await page.locator('#lastName').fill('Tester')
   await page.locator('input[type="submit"], button[type="submit"]').click()
+}
+
+/**
+ * The dev admin from the realm file (`admin`, roles admin + user); its password is
+ * `KEYCLOAK_DEV_ADMIN_PASSWORD` from the environment or the repository's `.env.local`.
+ */
+export function devAdmin() {
+  const key = 'KEYCLOAK_DEV_ADMIN_PASSWORD'
+  let password = process.env[key]
+  if (!password) {
+    const envFile = resolve(import.meta.dirname, '../../.env.local')
+    const line = existsSync(envFile)
+      ? readFileSync(envFile, 'utf8')
+          .split('\n')
+          .find((entry) => entry.startsWith(`${key}=`))
+      : undefined
+    password = line?.slice(key.length + 1).replace(/^["']|["']$/g, '')
+  }
+  if (!password) throw new Error(`${key} is not set (environment or .env.local)`)
+  return { username: 'admin', password }
+}
+
+/** Signs in on the Keycloak login page with an existing user. */
+export async function signInToKeycloak(page: Page, user: { username: string; password: string }) {
+  await page.locator('#username').fill(user.username)
+  await page.locator('#password').fill(user.password)
+  await page.locator('#kc-login').click()
 }

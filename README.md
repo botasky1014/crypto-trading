@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P6 审计、配置管理与重置进行中，已完成 P6-T01 审计事件契约、P6-T02 `common-audit` 公共库、P6-T03 audit-service、P6-T04 各服务审计、P6-T05 业务配置管理接口、P6-T06 重置期间拒单、P6-T07 自助重置 Saga、P6-T08 重置场景测试） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P6 审计、配置管理与重置进行中，已完成 P6-T01 审计事件契约、P6-T02 `common-audit` 公共库、P6-T03 audit-service、P6-T04 各服务审计、P6-T05 业务配置管理接口、P6-T06 重置期间拒单、P6-T07 自助重置 Saga、P6-T08 重置场景测试、P6-T09 设置页 / 审计页 / 配置页） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
@@ -116,11 +116,14 @@
    | `/orders` | 订单历史和成交明细 | order |
    | `/portfolio` | 资产页 v0：各币种余额 | ledger |
    | `/admin/platform` | 资金池管理：PLATFORM 余额、可开户人数、对账结果与差异确认（需要 `admin` 角色，开发账号 `admin`） | ledger |
-   | `/strategies`、`/settings` | 占位页（P6、P7 实现） | |
+   | `/admin/audit` | 审计日志查询与修改前后对比（admin） | audit-service |
+   | `/admin/configs` | 业务配置修改：编辑 YAML、差异预览、必填原因（admin） | account |
+   | `/settings` | 个人资料、偏好、重置账户（二次确认、进度）、我的操作记录 | account、audit-service |
+   | `/strategies` | 占位页（P7 实现） | |
 
    页面支持中英文切换。
 
-   E2E 测试（需要 `core mq mock` 和 gateway、account、ledger、market-data、order、risk 全部在运行，启动前会逐个检查；`smoke.spec.ts` 覆盖注册登录、开户、行情、语言切换，`trading.spec.ts` 覆盖下单、撤单、订单历史）：首次先 `pnpm -C web exec playwright install chromium`，之后 `pnpm -C web e2e`。失败时截图、录像在 `web/test-results/`，报告用 `pnpm -C web e2e:report` 打开。
+   E2E 测试（需要 `core mq mock` 和 gateway、account、ledger、market-data、order、risk、audit-service 全部在运行，启动前会逐个检查；`smoke.spec.ts` 覆盖注册登录、开户、行情、语言切换，`trading.spec.ts` 覆盖下单、撤单、订单历史，`reset.spec.ts` 覆盖自助重置，`admin.spec.ts` 用开发账号 `admin`（密码从 `.env.local` 读取）修改配置后在审计页查到记录）：首次先 `pnpm -C web exec playwright install chromium`，之后 `pnpm -C web e2e`。失败时截图、录像在 `web/test-results/`，报告用 `pnpm -C web e2e:report` 打开。
 
 8. 查看指标：
 

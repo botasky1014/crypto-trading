@@ -10,6 +10,7 @@ import {
 import { Skeleton } from '@/shared/components/ui/skeleton'
 
 import { usePlatformQuery } from '../api/admin'
+import AdminNav from '../components/AdminNav.vue'
 import AllocateFundsForm from '../components/AllocateFundsForm.vue'
 import PlatformAssetsTable from '../components/PlatformAssetsTable.vue'
 import PlatformSummary from '../components/PlatformSummary.vue'
@@ -25,6 +26,7 @@ const platform = usePlatformQuery()
 <template>
   <section class="space-y-6">
     <h1 class="text-3xl font-semibold tracking-tight">{{ $t('pages.adminPlatform') }}</h1>
+    <AdminNav />
 
     <ErrorAlert
       v-if="platform.isError.value"

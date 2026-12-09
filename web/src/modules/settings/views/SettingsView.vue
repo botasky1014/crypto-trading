@@ -3,8 +3,10 @@ import { useMeQuery } from '@/shared/api/me'
 import ErrorAlert from '@/shared/components/ErrorAlert.vue'
 import { Skeleton } from '@/shared/components/ui/skeleton'
 
+import ActivityCard from '../components/ActivityCard.vue'
 import PreferencesCard from '../components/PreferencesCard.vue'
 import ProfileCard from '../components/ProfileCard.vue'
+import ResetCard from '../components/ResetCard.vue'
 
 const me = useMeQuery()
 </script>
@@ -20,6 +22,8 @@ const me = useMeQuery()
     <template v-else-if="me.data.value">
       <ProfileCard :me="me.data.value" />
       <PreferencesCard />
+      <ResetCard :me="me.data.value" />
+      <ActivityCard />
     </template>
   </section>
 </template>

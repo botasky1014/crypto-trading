@@ -344,10 +344,27 @@
 - E2E：用户重置流程；管理员修改配置后在审计页查到记录。
 
 **Checklist：**
-- [ ] 重置需要二次确认
-- [ ] 审计详情显示前后对比
-- [ ] 配置修改有差异预览
-- [ ] E2E 通过
+- [x] 重置需要二次确认
+- [x] 审计详情显示前后对比
+- [x] 配置修改有差异预览
+- [x] E2E 通过
+
+**完成情况（2026-12-09）：**
+- 设置页（`modules/settings`）：
+  - `ResetCard`：说明重置的效果；"重置账户"先弹出确认对话框（列出撤单、卖出、USD 恢复为开户金额、24 小时一次），确认后才 `POST /api/me/reset`；
+  - 显示上次重置时间和下次可重置时间（`GET /api/me/reset` 的 `nextAvailableAt`），时间未到、未开户（`PENDING`）或重置进行中时按钮不可用；
+  - 重置进行中每 2 秒查询一次，按步骤显示进度；同时监听 `user:notice`，收到 `RESET_DONE` 立即重新查询；
+  - 完成后弹出提示（平台资金不足时提示等待补发），并让 me、余额、订单、操作记录的查询失效。
+  - `ActivityCard`：`GET /api/me/activity`，每页 10 条，动作按 `audit.actions.<码>` 翻译，代用户执行的显示"系统"。
+- 管理页：三个管理页面顶部共用 `AdminNav`（平台资金 / 审计日志 / 业务配置），导航栏的"管理"入口不变。
+  - `/admin/audit`：按操作人、动作、资源类型、资源 ID、结果、时间范围（本地时间转成 ISO 时刻，`to` 不含）筛选，点"查询"才发请求（每次查询本身记 `AUDIT_QUERY`），每页 20 条；点一行打开详情：操作人、代表用户、原因、IP、User-Agent、trace、链号 / 序号，以及修改前后的差异。
+  - `/admin/configs`：选 Data ID，编辑 YAML，下方实时显示差异，原因必填；保存时带上读取时的 `md5`，409 `CONFIG_CHANGED` 时提供"加载最新版本"；YAML 不合法时显示服务端的错误详情；有未保存修改时不能切换到其他配置，可"撤销修改"。
+- 差异：`shared/utils/lineDiff.ts`（按行的 LCS，不引入依赖），`shared/components/DiffView.vue` 显示，未修改的部分只保留变化前后各 3 行。审计快照先格式化成键排序的 JSON；含换行的字符串（配置内容）按行展开成块，所以配置修改的审计记录也能看到具体改了哪几行。
+- E2E：
+  - `e2e/reset.spec.ts`：新用户注册后在设置页取消一次、确认一次，等到完成提示，确认按钮变为不可用，操作记录里出现"重置账户"。
+  - `e2e/admin.spec.ts`：开发账号 `admin`（密码取环境变量或 `.env.local` 的 `KEYCLOAK_DEV_ADMIN_PASSWORD`）修改 `risk.yaml`，只替换一行 `# e2e-run:` 注释，规则不变；先检查空原因被拦下，保存后在审计页按 `CONFIG_UPDATE` + `risk.yaml` 查到记录，详情里能看到新增的那一行。
+  - `global-setup.ts` 加了 audit-service。
+- 验证：`pnpm -C web build`、`pnpm -C web test`（157 个）、`./gradlew build` 通过；`pnpm -C web e2e` 4 个场景全部通过；在浏览器中以 admin 检查了三个页面。
 
 ---
 

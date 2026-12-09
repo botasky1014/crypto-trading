@@ -67,6 +67,18 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'pages.adminPlatform' },
   },
   {
+    path: '/admin/audit',
+    name: 'admin-audit',
+    component: () => import('@/modules/admin/views/AuditView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'pages.adminAudit' },
+  },
+  {
+    path: '/admin/configs',
+    name: 'admin-configs',
+    component: () => import('@/modules/admin/views/ConfigsView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'pages.adminConfigs' },
+  },
+  {
     // Redirect URI of the Keycloak login (client `web`).
     path: '/callback',
     name: 'callback',

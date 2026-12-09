@@ -127,7 +127,9 @@
     "strategies": "策略",
     "settings": "设置",
     "notFound": "页面不存在",
-    "adminPlatform": "平台资金"
+    "adminPlatform": "平台资金",
+    "adminAudit": "审计日志",
+    "adminConfigs": "业务配置"
   },
   "comingSoon": {
     "badge": "即将推出",
@@ -176,6 +178,42 @@
       "GREEN_UP": "绿涨红跌",
       "rising": "上涨",
       "falling": "下跌"
+    },
+    "reset": {
+      "title": "重置账户",
+      "description": "恢复为开户时的 1,000 USD 重新开始，每 24 小时可重置一次。",
+      "start": "重置账户",
+      "confirmTitle": "确定要重置账户吗？",
+      "confirmDescription": "重置无法撤销。确认后：",
+      "effects": {
+        "orders": "撤销你所有未完结的订单。",
+        "assets": "按市价卖出你的其他资产，数量太小无法卖出的部分转给平台。",
+        "usd": "你的 USD 归还平台，并重新获得开户的 1,000 USD。",
+        "limit": "24 小时后才能再次重置。"
+      },
+      "confirm": "重置",
+      "running": "正在重置账户……完成前暂停交易。",
+      "steps": {
+        "SET_STATUS": "暂停交易",
+        "CANCEL_ORDERS": "撤销未完结订单",
+        "SELL_ASSETS": "卖出其他资产",
+        "LEDGER_RESET": "恢复开户金额",
+        "PAUSE_STRATEGIES": "暂停策略",
+        "FINISH": "恢复交易"
+      },
+      "last": "上次重置：{time}",
+      "next": "下次可重置时间：{time}",
+      "notOpened": "你的账户还没有开户完成。",
+      "doneTitle": "账户已重置",
+      "doneFunded": "你重新拥有 1,000 USD。",
+      "doneShort": "平台资金暂时不足，管理员补发后你的 USD 会到账。"
+    },
+    "activity": {
+      "title": "我的操作记录",
+      "description": "你做的修改和代你做的修改，最新的在前。",
+      "none": "还没有操作记录。",
+      "you": "本人",
+      "system": "系统"
     }
   },
   "funding": {
@@ -254,7 +292,8 @@
       "amountInvalid": "请输入大于 0、最多 2 位小数的金额。",
       "submit": "补发",
       "done": "已向 {userId} 补发 {amount} USD，其可用 USD 现为 {balance}。"
-    }
+    },
+    "nav": "管理页面"
   },
   "common": {
     "loading": "加载中…",
@@ -291,7 +330,14 @@
     "INSUFFICIENT_PLATFORM_FUNDS": "平台资金池余额不足。",
     "RECONCILE_RUNNING": "对账正在进行，请稍后再试。",
     "RECONCILE_DIFF_NOT_FOUND": "找不到这条差异。",
-    "RECONCILE_DIFF_NOT_OPEN": "这条差异已经处理过了。"
+    "RECONCILE_DIFF_NOT_OPEN": "这条差异已经处理过了。",
+    "RESET_TOO_SOON": "距离上次重置不到 24 小时，请稍后再试。",
+    "ACCOUNT_NOT_OPENED": "你的账户还没有开户完成，无需重置。",
+    "LEDGER_UNAVAILABLE": "暂时无法读取余额，请稍后再试。",
+    "CONFIG_NOT_MANAGED": "这个配置不能在这里修改。",
+    "INVALID_YAML": "YAML 格式不正确。",
+    "CONFIG_CHANGED": "打开之后有人修改了这个配置。请加载最新版本后重新修改。",
+    "CONFIG_SERVICE_UNAVAILABLE": "暂时无法连接配置服务，请稍后再试。"
   },
   "orders": {
     "side": {
@@ -392,5 +438,87 @@
       "alpacaStatus": "交易所拒绝了这笔订单（HTTP {status}）。",
       "unknown": "订单被拒绝（{code}）。"
     }
+  },
+  "diff": {
+    "unchanged": "没有修改。",
+    "skipped": "⋯ 省略 {count} 行未修改内容 | ⋯ 省略 {count} 行未修改内容"
+  },
+  "audit": {
+    "columns": {
+      "time": "时间",
+      "action": "操作",
+      "actor": "操作人",
+      "resource": "资源",
+      "service": "服务",
+      "result": "结果",
+      "by": "操作方"
+    },
+    "results": {
+      "SUCCESS": "成功",
+      "FAILURE": "失败",
+      "DENIED": "拒绝"
+    },
+    "actions": {
+      "ACCESS_DENIED": "拒绝访问",
+      "ACCOUNT_PROVISION": "开户",
+      "ACCOUNT_RESET": "重置账户",
+      "AUDIT_QUERY": "查询审计日志",
+      "BALANCE_ADJUST": "调整余额",
+      "BALANCE_INIT": "初始化平台余额",
+      "CONFIG_UPDATE": "修改配置",
+      "FEE_ADJUST": "调整手续费",
+      "FUNDS_ALLOCATE": "划拨资金",
+      "FUNDS_DUST": "零头转给平台",
+      "FUNDS_FREEZE": "冻结资金",
+      "FUNDS_RECLAIM": "资金归还平台",
+      "FUNDS_RELEASE": "解冻资金",
+      "ORDER_CANCEL": "撤单",
+      "ORDER_CREATE": "下单",
+      "ORDER_RECOVER": "恢复订单",
+      "PROFILE_UPDATE": "修改资料",
+      "RISK_RULE_APPLIED": "风控规则生效"
+    },
+    "filter": {
+      "actor": "操作人 ID",
+      "action": "操作",
+      "resourceType": "资源类型",
+      "resourceId": "资源 ID",
+      "result": "结果",
+      "anyResult": "全部结果",
+      "from": "开始时间",
+      "to": "结束时间（不含）",
+      "search": "查询",
+      "clear": "清空"
+    },
+    "none": "没有符合条件的审计记录。",
+    "total": "共 {total} 条",
+    "onBehalfOf": "代 {user}",
+    "detail": {
+      "service": "服务",
+      "actor": "操作人",
+      "onBehalfOf": "代表用户",
+      "resource": "资源",
+      "reason": "原因",
+      "errorCode": "错误码",
+      "clientIp": "客户端 IP",
+      "userAgent": "User-Agent",
+      "traceId": "Trace ID",
+      "chain": "链 / 序号",
+      "changes": "修改前 → 修改后"
+    }
+  },
+  "configs": {
+    "pick": "业务配置",
+    "pickHint": "选择要修改的配置。",
+    "missing": "未创建",
+    "new": "这个配置还不存在，保存后创建。",
+    "modifiedAt": "最后修改于 {time}",
+    "content": "YAML",
+    "preview": "修改内容",
+    "save": "保存",
+    "undo": "撤销修改",
+    "reload": "加载最新版本",
+    "unsaved": "先保存或撤销当前修改，再选择其他配置。",
+    "saved": "{dataId} 已保存"
   }
 }

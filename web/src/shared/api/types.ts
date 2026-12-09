@@ -24,6 +24,48 @@ export namespace account {
       patch?: never
       trace?: never
     }
+    '/api/admin/configs/{dataId}': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      /** Content and md5 of a managed config; 403 CONFIG_NOT_MANAGED for any other Data ID */
+      get: operations['get']
+      /**
+       * Replace a managed config (reason required, md5 of the content read; audited CONFIG_UPDATE)
+       * @description 400 INVALID_YAML or VALIDATION_FAILED, 403 CONFIG_NOT_MANAGED, 409 CONFIG_CHANGED when the config changed since it was read, 503 CONFIG_SERVICE_UNAVAILABLE
+       */
+      put: operations['update']
+      post?: never
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/me/reset': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      /** My latest reset and when the next one is allowed */
+      get: operations['resetInfo']
+      put?: never
+      /**
+       * Reset my account to the opening USD (once per 24 hours)
+       * @description 202 at once: the reset runs in the background (open orders canceled, other assets sold, USD back to the opening amount) and ends with the push notice RESET_DONE. A running reset is returned as it is. 429 RESET_TOO_SOON with nextAvailableAt, 409 ACCOUNT_NOT_OPENED.
+       */
+      post: operations['reset']
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
     '/api/me': {
       parameters: {
         query?: never
@@ -33,6 +75,23 @@ export namespace account {
       }
       /** Current user's profile and preferences; creates the profile on the first call */
       get: operations['me']
+      put?: never
+      post?: never
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/admin/configs': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      /** The managed business configs */
+      get: operations['list']
       put?: never
       post?: never
       delete?: never
@@ -61,6 +120,39 @@ export namespace account {
         /** @enum {string} */
         priceColor: 'RED_UP' | 'GREEN_UP'
       }
+      UpdateConfigRequest: {
+        content: string
+        reason: string
+        md5: string | null
+      }
+      ConfigResponse: {
+        dataId: string
+        content: string | null
+        md5: string | null
+        /** Format: date-time */
+        modifiedAt: string | null
+      }
+      ResetResponse: {
+        /** Format: int64 */
+        resetId: number
+        /** @enum {string} */
+        status: 'RUNNING' | 'DONE'
+        /** @enum {string} */
+        step:
+          | 'SET_STATUS'
+          | 'CANCEL_ORDERS'
+          | 'SELL_ASSETS'
+          | 'LEDGER_RESET'
+          | 'PAUSE_STRATEGIES'
+          | 'FINISH'
+          | 'DONE'
+        /** Format: date-time */
+        startedAt: string
+        /** Format: date-time */
+        finishedAt: string | null
+        /** @enum {string|null} */
+        fundingStatus: 'PENDING' | 'FUNDED' | 'INSUFFICIENT_PLATFORM_FUNDS' | null
+      }
       MeResponse: {
         userId: string
         username: string | null
@@ -72,6 +164,18 @@ export namespace account {
         /** Format: date-time */
         createdAt: string
         preferences: components['schemas']['PreferencesResponse']
+      }
+      ResetInfoResponse: {
+        latest: components['schemas']['ResetResponse'] | null
+        /** Format: date-time */
+        nextAvailableAt: string | null
+      }
+      ConfigSummary: {
+        dataId: string
+        exists: boolean
+        md5: string | null
+        /** Format: date-time */
+        modifiedAt: string | null
       }
     }
     responses: never
@@ -106,6 +210,94 @@ export namespace account {
         }
       }
     }
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          dataId: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['ConfigResponse']
+          }
+        }
+      }
+    }
+    update: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          dataId: string
+        }
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': components['schemas']['UpdateConfigRequest']
+        }
+      }
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['ConfigResponse']
+          }
+        }
+      }
+    }
+    resetInfo: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['ResetInfoResponse']
+          }
+        }
+      }
+    }
+    reset: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Accepted */
+        202: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['ResetResponse']
+          }
+        }
+      }
+    }
     me: {
       parameters: {
         query?: never
@@ -122,6 +314,212 @@ export namespace account {
           }
           content: {
             '*/*': components['schemas']['MeResponse']
+          }
+        }
+      }
+    }
+    list: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['ConfigSummary'][]
+          }
+        }
+      }
+    }
+  }
+}
+
+/** OpenAPI document of `audit-service` (/api-docs/audit-service). */
+export namespace auditService {
+  export interface paths {
+    '/api/admin/audit-chain/check': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      get?: never
+      put?: never
+      post: operations['checkChains']
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/me/activity': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      get: operations['activity']
+      put?: never
+      post?: never
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/admin/audit-logs': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      get: operations['search']
+      put?: never
+      post?: never
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+  }
+  export type webhooks = Record<string, never>
+  export interface components {
+    schemas: {
+      ChainCheckResult: {
+        /** Format: int32 */
+        partition: number
+        ok: boolean
+        /** Format: int64 */
+        recordsChecked: number
+        /** Format: int64 */
+        lastSeq: number
+        /** Format: int64 */
+        brokenSeq: number | null
+        detail: string | null
+      }
+      AuditLogView: {
+        /** Format: uuid */
+        eventId: string
+        /** Format: date-time */
+        occurredAt: string
+        service: string
+        action: string
+        resourceType: string
+        resourceId: string
+        actorType: string
+        actorId: string
+        onBehalfOf: string | null
+        clientIp: string | null
+        userAgent: string | null
+        traceId: string | null
+        result: string
+        errorCode: string | null
+        before: string | null
+        after: string | null
+        reason: string | null
+        /** Format: int32 */
+        partition: number
+        /** Format: int64 */
+        seq: number
+      }
+      PageResponseAuditLogView: {
+        items: components['schemas']['AuditLogView'][]
+        /** Format: int64 */
+        page: number
+        /** Format: int64 */
+        size: number
+        /** Format: int64 */
+        total: number
+      }
+    }
+    responses: never
+    parameters: never
+    requestBodies: never
+    headers: never
+    pathItems: never
+  }
+  export type $defs = Record<string, never>
+  export interface operations {
+    checkChains: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['ChainCheckResult'][]
+          }
+        }
+      }
+    }
+    activity: {
+      parameters: {
+        query?: {
+          page?: number
+          size?: number
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['PageResponseAuditLogView']
+          }
+        }
+      }
+    }
+    search: {
+      parameters: {
+        query?: {
+          actorId?: string | null
+          action?: string | null
+          resourceType?: string | null
+          resourceId?: string | null
+          result?: string | null
+          from?: string | null
+          to?: string | null
+          page?: number
+          size?: number
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['PageResponseAuditLogView']
           }
         }
       }
