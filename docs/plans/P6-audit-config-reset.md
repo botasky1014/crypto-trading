@@ -222,15 +222,23 @@
 **实现要点：**
 - account：`GET /api/admin/configs`（可管理的 Data ID 白名单：`risk.yaml`、`order.yaml`、`ledger.yaml`、`account.yaml`、`strategy.yaml`、`market-data.yaml`）、`GET /api/admin/configs/{dataId}`、`PUT /api/admin/configs/{dataId}`（`content`、`reason` 必填；先做 YAML 语法校验；通过 Nacos OpenAPI 写入；审计 `CONFIG_UPDATE`，`before` / `after` 为修改前后内容）。
 - Nacos 鉴权：创建 `config-admin` 账号（仅 account 使用，可写上述 Data ID）、`ops` 账号（运维应急）；各服务使用只读账号。账号密码在 `.env.local` / Vault。
-  - P0-T06 已由 `scripts/dev.sh` 建好 `svc-dev`（所有服务：配置只读、注册读写）和 `config-admin`（暂时可写 `dev` 中全部配置）。本任务把 `config-admin` 的权限收窄到上述白名单 Data ID（资源写成 `dev:DEFAULT_GROUP:config/risk.yaml` 这样的形式），并新增 `ops` 账号。Nacos 3 没有 v1 / v2 OpenAPI，写配置用 `POST /nacos/v3/admin/cs/config`。详见 P0-T06 的说明。
+  - P0-T06 已由 `scripts/dev.sh` 建好 `svc-dev`（所有服务：配置只读、注册读写）和 `config-admin`（P6-T05 前可写 `dev` 中全部配置，已收窄）。本任务把 `config-admin` 的权限收窄到上述白名单 Data ID（资源写成 `dev:DEFAULT_GROUP:config/risk.yaml` 这样的形式），并新增 `ops` 账号。Nacos 3 没有 v1 / v2 OpenAPI，写配置用 `POST /nacos/v3/admin/cs/config`。详见 P0-T06 的说明。
 - risk 收到配置刷新事件后，以系统身份记录 `RISK_RULE_APPLIED`（含新旧阈值）。
 
 **验证：** 管理员通过接口把 R05 改为每分钟 5 次 → 立即生效（第 6 次下单被拒）→ 审计中有 `CONFIG_UPDATE` 和 `RISK_RULE_APPLIED`；用服务的只读账号写 Nacos 被拒绝。
 
 **Checklist：**
-- [ ] 白名单外的 Data ID 拒绝修改
-- [ ] YAML 语法错误拒绝写入
-- [ ] 两条审计记录都存在
+- [x] 白名单外的 Data ID 拒绝修改
+- [x] YAML 语法错误拒绝写入
+- [x] 两条审计记录都存在
+
+**完成说明（2026-12-09）：**
+- 用户决定：risk 的 `RISK_RULE_APPLIED` 直接用 KafkaTemplate 发到 `audit.events`（risk 没有数据库，不加 Outbox；每个应用了变更的实例各记一条）；并发修改用 md5 保护（GET 返回 md5，PUT 带回，不一致 409 `CONFIG_CHANGED`，写入时再用 Nacos CAS）。
+- account：`controller/AdminConfigController` → `ConfigServiceImpl`（`@Audited CONFIG_UPDATE`，资源类型 `CONFIG`，快照 `ConfigSnapshots` 读 Nacos 全文）→ `client/NacosConfigClient`（`config-admin` 登录 `/v3/auth/user/login`，按 `tokenTtl` 缓存令牌；读 `GET /v3/admin/cs/config`，写 `POST`，CAS 只认请求头 `casMd5`，表单字段无效；不存在返回 20004，CAS 失败 20005，均已对真实 Nacos 实测）。错误码 `AccountErrorCode`：`CONFIG_NOT_MANAGED`（403）、`INVALID_YAML`（400）、`CONFIG_CHANGED`（409）、`CONFIG_SERVICE_UNAVAILABLE`（503）。白名单在 account 的 `application.yml`（`account.config-admin.*`），密码来自 `.env.local` 的 `NACOS_CONFIG_ADMIN_PASSWORD`。
+- risk：依赖 `libs:common-kafka`；`listener/RiskConfigChangeListener` 收到含 `risk.*` 的 `EnvironmentChangeEvent` 后，`RiskConfigAuditServiceImpl` 从 Environment 重新绑定阈值（不依赖 `RiskProperties` 是否已重绑）与上次比较，有变化才经 `client/AuditEventPublisher` 发送。risk 现在启动和运行需要 `mq`（Kafka 不可用时只是审计发不出去，风控照常）。
+- `scripts/dev.sh`：`config-admin` 收窄为 6 个 `dev:DEFAULT_GROUP:config/<Data ID>` 读写；新增 `ops`（`dev:*:config/*` 读写，`NACOS_OPS_PASSWORD`）；列表中已不存在的权限由 `prune_nacos_permissions` 删除。gateway 的 account 路由加 `/api/admin/configs/**`（`deploy/nacos/dev/gateway.yaml`；已有环境要在 Nacos 中同样修改）。
+- 测试：account `AdminConfigIntegrationTest`（假 Nacos `NacosStub`：白名单、YAML、md5 冲突、新建、Nacos 故障、非管理员、各审计记录）、`YamlCheckTest`；risk `RiskGrpcIntegrationTest.ruleParametersChangeWithoutARestart` 断言 `RISK_RULE_APPLIED`。
+- 实测：`config-admin` 读 `common.yaml`、写白名单外 Data ID 均 403，`svc-dev` 写配置 403，`ops` 可写；管理员经 gateway 把 R05 改为 5 → risk 日志 `max-orders-per-minute=30 -> 5` → 连续 6 笔限价买单第 6 笔 `REJECTED_LOCAL R05` → 审计查询到 `CONFIG_UPDATE`（SUCCESS，以及白名单外 DENIED、YAML 错误和 md5 不一致的 FAILURE）和 `RISK_RULE_APPLIED`；之后改回 30，测试订单已撤销。
 
 ---
 

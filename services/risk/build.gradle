@@ -19,6 +19,8 @@ dependencies {
     implementation 'com.alibaba.cloud:spring-cloud-starter-alibaba-nacos-discovery'
     // Rule parameters in Nacos risk.yaml, applied without a restart.
     implementation 'com.alibaba.cloud:spring-cloud-starter-alibaba-nacos-config'
+    // RISK_RULE_APPLIED audit records, sent straight to audit.events (no database, so no outbox; P6-T05).
+    implementation project(':libs:common-kafka')
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
 
@@ -32,4 +34,5 @@ dependencies {
     integrationTestImplementation 'com.redis:testcontainers-redis'
     integrationTestImplementation 'org.springframework.cloud:spring-cloud-context'
     integrationTestImplementation 'org.awaitility:awaitility'
+    integrationTestImplementation project(':libs:events-schema')
 }

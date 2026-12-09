@@ -57,6 +57,22 @@ spring:
     default-schema: account
     create-schemas: false
 
+account:
+  # Admin config API (design.md 5.10, P6-T05): Nacos account config-admin, which can read and write only these
+  # Data IDs (scripts/dev.sh). Kept here, not in Nacos, so editing account.yaml cannot widen the list.
+  config-admin:
+    server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+    namespace: dev
+    username: config-admin
+    password: ${NACOS_CONFIG_ADMIN_PASSWORD:}
+    managed-data-ids:
+      - risk.yaml
+      - order.yaml
+      - ledger.yaml
+      - account.yaml
+      - strategy.yaml
+      - market-data.yaml
+
 springdoc:
   api-docs:
     # Explicitly on: the gateway aggregates it for Swagger UI (P1-T04), and it is anonymous by

@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
   <!-- Runs `:services:risk:bootRun` through Gradle, so local secrets are read from .env.local
-       (see the crypto-trading.spring-service convention plugin). Needs `scripts/dev.sh up core` (Nacos, Redis); gRPC on 9095, Actuator on 8084. The rules read the asset rules and prices that market-data writes to Redis. -->
+       (see the crypto-trading.spring-service convention plugin). Needs `scripts/dev.sh up core mq` (Nacos, Redis; Kafka for the RISK_RULE_APPLIED audit records); gRPC on 9095, Actuator on 8084. The rules read the asset rules and prices that market-data writes to Redis. -->
   <configuration default="false" name="risk" type="GradleRunConfiguration" factoryName="Gradle">
     <ExternalSystemSettings>
       <option name="executionName" />

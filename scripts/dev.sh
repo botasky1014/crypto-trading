@@ -28,14 +28,23 @@ USER_PROVIDED_KEYS=(ALPACA_KEY_ID ALPACA_SECRET_KEY)
 NACOS_API=http://127.0.0.1:8848/nacos
 # Nacos accounts with least privilege (namespace `dev`); the admin user `nacos` is for the console only.
 #   svc-dev       all services: read config, register / discover services
-#   config-admin  only the account service (admin config API, design.md 5.10): read and write config
+#   config-admin  only the account service (admin config API, design.md 5.10, P6-T05): read and write the
+#                 business configs it manages (the Data IDs below), nothing else
+#   ops           people, for emergencies in the Nacos console (P6-T05): read and write every config of the namespace
+# Permissions of these roles that are no longer listed here are removed (narrowed config-admin in P6-T05).
 # Passwords come from .env.local and are re-applied on every run, so they always match the file.
 # A resource is "<namespace>:<group>:<type>/<name>"; actions are r, w, rw.
 NACOS_NS=dev
 NACOS_ACCOUNTS=(
   "svc-dev|NACOS_SERVICE_PASSWORD|${NACOS_NS}:*:config/*|r"
   "svc-dev|NACOS_SERVICE_PASSWORD|${NACOS_NS}:*:naming/*|rw"
-  "config-admin|NACOS_CONFIG_ADMIN_PASSWORD|${NACOS_NS}:*:config/*|rw"
+  "config-admin|NACOS_CONFIG_ADMIN_PASSWORD|${NACOS_NS}:DEFAULT_GROUP:config/risk.yaml|rw"
+  "config-admin|NACOS_CONFIG_ADMIN_PASSWORD|${NACOS_NS}:DEFAULT_GROUP:config/order.yaml|rw"
+  "config-admin|NACOS_CONFIG_ADMIN_PASSWORD|${NACOS_NS}:DEFAULT_GROUP:config/ledger.yaml|rw"
+  "config-admin|NACOS_CONFIG_ADMIN_PASSWORD|${NACOS_NS}:DEFAULT_GROUP:config/account.yaml|rw"
+  "config-admin|NACOS_CONFIG_ADMIN_PASSWORD|${NACOS_NS}:DEFAULT_GROUP:config/strategy.yaml|rw"
+  "config-admin|NACOS_CONFIG_ADMIN_PASSWORD|${NACOS_NS}:DEFAULT_GROUP:config/market-data.yaml|rw"
+  "ops|NACOS_OPS_PASSWORD|${NACOS_NS}:*:config/*|rw"
 )
 
 # Database login roles without a schema of their own, created on every `up core` (also for a data volume that
@@ -158,6 +167,28 @@ init_nacos_accounts() {
         echo "warning: could not grant Nacos permission '$user $action $resource': $body" >&2
       fi
     fi
+  done
+  prune_nacos_permissions "$token"
+}
+
+# Removes the permissions of the NACOS_ACCOUNTS roles that the list no longer contains.
+prune_nacos_permissions() {
+  local token="$1" user listed body resource action
+  local auth=(-H "accessToken: $token")
+  for user in $(printf '%s\n' "${NACOS_ACCOUNTS[@]}" | cut -d'|' -f1 | sort -u); do
+    listed="$(printf '%s\n' "${NACOS_ACCOUNTS[@]}" | awk -F'|' -v u="$user" '$1 == u { print $3 "|" $4 }')"
+    while IFS='|' read -r resource action; do
+      [ -n "$resource" ] || continue
+      if ! grep -qxF "$resource|$action" <<<"$listed"; then
+        body="$(curl -s -X DELETE "${auth[@]}" "$NACOS_API/v3/auth/permission?role=$(jq -rn --arg v "$user" '$v|@uri')&resource=$(jq -rn --arg v "$resource" '$v|@uri')&action=$action")"
+        if [ "$(printf '%s' "$body" | jq -r '.code // empty' 2>/dev/null)" = 0 ]; then
+          echo "Nacos permission removed: $user $action $resource"
+        else
+          echo "warning: could not remove Nacos permission '$user $action $resource': $body" >&2
+        fi
+      fi
+    done < <(curl -s "${auth[@]}" "$NACOS_API/v3/auth/permission/list?pageNo=1&pageSize=100&role=$user" \
+      | jq -r '.data.pageItems[] | .resource + "|" + .action')
   done
 }
 

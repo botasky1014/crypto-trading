@@ -259,7 +259,8 @@ curl -s localhost:8090/hello
   | --- | --- | --- | --- |
   | `nacos` | 人，控制台应急 | 管理员 | `NACOS_ADMIN_PASSWORD` |
   | `svc-dev` | 所有服务 | `dev:*:config/*` 只读，`dev:*:naming/*` 读写 | `NACOS_SERVICE_PASSWORD` |
-  | `config-admin` | 只给 account 的配置管理接口（P6-T05） | `dev:*:config/*` 读写 | `NACOS_CONFIG_ADMIN_PASSWORD` |
+  | `config-admin` | 只给 account 的配置管理接口（P6-T05） | `dev:*:config/*` 读写（P6-T05 收窄为白名单中 6 个 `dev:DEFAULT_GROUP:config/<Data ID>`） | `NACOS_CONFIG_ADMIN_PASSWORD` |
+| `ops` | 人在 Nacos 控制台应急修改配置（P6-T05 新增） | `dev:*:config/*` 读写 | `NACOS_OPS_PASSWORD` |
 
   hello 默认用 `svc-dev`，可以用 `NACOS_USERNAME` / `NACOS_PASSWORD` 覆盖。用 nacos-client 3.1.1 实测：`svc-dev` 在 `dev` 中能读配置、能注册，但写配置被拒绝（`publishConfig` 返回 `false`；临时加上写权限后返回 `true`，证明是权限拦下的），访问其他命名空间返回 403，调用管理 API 也返回 403；`config-admin` 能读写配置，但不能注册服务（403）。所以 account 服务仍用 `svc-dev` 注册和读配置，只在写配置时用 `config-admin`。
   - Nacos 3.3 的权限资源格式是 `<命名空间>:<分组>:<类型>/<名称>`，支持 `*`。控制台只能按整个命名空间授权，细粒度的资源要通过 API 授予。

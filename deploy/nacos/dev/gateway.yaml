@@ -38,7 +38,7 @@ spring:
             - id: account
               uri: lb://account
               predicates:
-                - Path=/api/me/**
+                - Path=/api/me/**,/api/admin/configs/**
               filters:
                 - RequestRateLimiter
             # OpenAPI document of account for Swagger UI (anonymous, not rate limited).

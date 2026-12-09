@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P6 审计、配置管理与重置进行中，已完成 P6-T01 审计事件契约、P6-T02 `common-audit` 公共库、P6-T03 audit-service、P6-T04 各服务审计） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P6 审计、配置管理与重置进行中，已完成 P6-T01 审计事件契约、P6-T02 `common-audit` 公共库、P6-T03 audit-service、P6-T04 各服务审计、P6-T05 业务配置管理接口） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
@@ -20,9 +20,9 @@
 | 服务 | 端口 | 职责 | 依赖的中间件（`scripts/dev.sh up …`） |
 | --- | --- | --- | --- |
 | `gateway` | 8080 | 所有浏览器请求的入口：JWT 校验、路由、限流，聚合各服务文档提供 Swagger UI | `core` |
-| `account` | 8081 | 用户档案与偏好（`/api/me`），首次登录开户（调用 ledger 内部接口划拨初始资金），管理员用户接口 | `core` `mq` |
+| `account` | 8081 | 用户档案与偏好（`/api/me`），首次登录开户（调用 ledger 内部接口划拨初始资金），管理员用户接口，业务配置管理接口（`/api/admin/configs`，写 Nacos 并审计） | `core` `mq` |
 | `market-data` | 8082（第二个实例 8092） | 订阅 Alpaca 行情流（只有 Leader 持有连接）、维护订单簿、K 线聚合（Kafka Streams）与回补、行情写入 Redis 供风控使用、浏览器 WebSocket 推送（`/ws`，一次性票据认证） | `core` `mq` `mock` |
-| `risk` | 9095（gRPC）/ 8084（Actuator） | 下单前风控规则（参数在 Nacos `risk.yaml`，不重启刷新），读取 market-data 写入 Redis 的交易规则和价格 | `core` |
+| `risk` | 9095（gRPC）/ 8084（Actuator） | 下单前风控规则（参数在 Nacos `risk.yaml`，不重启刷新），读取 market-data 写入 Redis 的交易规则和价格；阈值变化时发审计 `RISK_RULE_APPLIED` | `core` `mq` |
 | `order` | 8083 | 下单（Saga：风控 → 冻结 → 提交 Alpaca）、撤单、订单查询；成交回报处理（只有 Leader 持有回报连接）；UNKNOWN 恢复与未完结订单轮询 | `core` `mq` `mock`，并需要 risk、ledger |
 | `ledger` | 8085 | 账本：PLATFORM 资金池、开户划拨、冻结 / 解冻、成交入账、分录、与 Alpaca 对账；余额与分录查询，资金池管理接口 | `core` `mq` `mock` |
 | `audit-service` | 8087 | 汇总各服务的审计事件（`audit.events`），只追加存储，每个 Kafka 分区一条 SHA-256 哈希链，每日校验；管理员审计查询 `/api/admin/audit-logs`、立即校验 `/api/admin/audit-chain/check`，用户的操作记录 `/api/me/activity` | `core` `mq` |

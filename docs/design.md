@@ -656,6 +656,8 @@ message CheckResponse {
 | `BALANCE_INIT` | `BALANCE`（`0`） | PLATFORM 初始化，执行者 `system:ledger-platform-init` |
 | `BALANCE_ADJUST` | `RECONCILE_DIFF`（差异 ID） | 管理员确认对账差异，原因是管理员填写的理由；快照含差异和 PLATFORM 该资产的余额 |
 | `FEE_ADJUST` | `BALANCE`（用户 ID，归 PLATFORM 时为 `0`） | 手续费调整（目前只有测试调用） |
+| `CONFIG_UPDATE` | `CONFIG`（Data ID） | account 的 `PUT /api/admin/configs/{dataId}`（P6-T05），原因必填；快照是配置全文和 md5。白名单外的 Data ID 记 `DENIED`（`CONFIG_NOT_MANAGED`，无快照）；YAML 错误、md5 不一致、Nacos 不可用记 `FAILURE`（错误码 `INVALID_YAML` / `CONFIG_CHANGED` / `CONFIG_SERVICE_UNAVAILABLE`） |
+| `RISK_RULE_APPLIED` | `RISK_CONFIG`（`risk.yaml`） | risk 收到 Nacos 刷新、阈值确有变化时（P6-T05），执行者 `system:risk`；每个应用了变更的实例各记一条，`reason` 为 `applied by <pid@主机>: <变化的参数>`，`before` / `after` 是全部阈值（参数名 → 值）。risk 没有数据库，不走 Outbox，由 KafkaTemplate 直接发到 `audit.events`（用户决定 2026-12-09），生产者重试到投递超时仍失败只记错误日志 |
 
 #### 5.9.2 审计记录结构
 
@@ -784,7 +786,12 @@ sequenceDiagram
 | `strategy.yaml` | 每用户最多运行中策略实例数（5）、定投可选间隔 | 是 |
 
 - **修改入口：** 业务配置只能通过管理接口 `PUT /api/admin/configs/{dataId}` 修改（必须填写原因），由 account 调用 Nacos OpenAPI 写入并记审计 `CONFIG_UPDATE`。Nacos 控制台写权限只保留给运维账号作应急；Nacos 自带配置历史作为第二份记录。
-- **Nacos 账号（最小权限）：** 管理员 `nacos` 只给人在控制台应急时使用；所有服务共用一个账号（Compose 环境为 `svc-dev`），只能读配置、注册和发现服务；`config-admin` 只给 account 的配置管理接口使用，可以写配置。账号密码在 `.env.local` / Vault。
+- **Nacos 账号（最小权限）：** 管理员 `nacos` 只给人在控制台应急时使用；所有服务共用一个账号（Compose 环境为 `svc-dev`），只能读配置、注册和发现服务；`config-admin` 只给 account 的配置管理接口使用，只能读写白名单中的 Data ID；`ops` 给人在控制台应急修改配置（可读写命名空间内全部配置）。账号密码在 `.env.local` / Vault。
+- **配置管理接口（P6-T05，account，`admin` 角色）：**
+  - `GET /api/admin/configs`：白名单中的配置（`risk.yaml`、`order.yaml`、`ledger.yaml`、`account.yaml`、`strategy.yaml`、`market-data.yaml`，写在 account 的 `application.yml` 的 `account.config-admin.managed-data-ids`，不放 Nacos，避免改 `account.yaml` 就扩大白名单），每项含 `exists`、`md5`、`modifiedAt`。
+  - `GET /api/admin/configs/{dataId}`：内容和 `md5`（还不存在时都为 `null`）。
+  - `PUT /api/admin/configs/{dataId}`：`{content, reason, md5}`，`content`、`reason` 必填；`md5` 是读取时的值（新建时不传）。顺序：白名单（否则 403 `CONFIG_NOT_MANAGED`）→ YAML 校验（SnakeYAML 安全加载，每个文档必须是映射或为空，否则 400 `INVALID_YAML`）→ 当前 md5 必须等于请求的 `md5`，写入时再用 Nacos 的 CAS（请求头 `casMd5`）防并发覆盖（否则 409 `CONFIG_CHANGED`，用户决定 2026-12-09）→ `POST /nacos/v3/admin/cs/config`（Nacos 不可用 503 `CONFIG_SERVICE_UNAVAILABLE`）。
+  - gateway 把 `/api/admin/configs/**` 路由到 account。
 - 敏感信息（数据库密码、平台 Alpaca Key、Keycloak client secret）不放 Nacos，由 Vault 提供。
 
 ---

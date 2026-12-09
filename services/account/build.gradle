@@ -29,6 +29,8 @@ dependencies {
     // aggregates the documents of every service (P1-T04).
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-api'
     implementation 'org.mapstruct:mapstruct'
+    // Syntax check of business configs before they are written to Nacos (P6-T05).
+    implementation 'org.yaml:snakeyaml'
     runtimeOnly 'org.postgresql:postgresql'
     runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 

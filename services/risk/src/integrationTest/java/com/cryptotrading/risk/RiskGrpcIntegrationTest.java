@@ -3,6 +3,9 @@ package com.cryptotrading.risk;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import com.cryptotrading.api.risk.CheckRequest;
 import com.cryptotrading.api.risk.CheckResponse;
@@ -11,6 +14,8 @@ import com.cryptotrading.api.risk.OrderType;
 import com.cryptotrading.api.risk.RiskServiceGrpc;
 import com.cryptotrading.api.risk.Side;
 import com.cryptotrading.api.risk.TimeInForce;
+import com.cryptotrading.events.audit.AuditEvent;
+import com.cryptotrading.risk.client.AuditEventPublisher;
 import com.redis.testcontainers.RedisContainer;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
@@ -30,6 +35,7 @@ import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -40,6 +46,7 @@ import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
@@ -76,6 +83,10 @@ class RiskGrpcIntegrationTest {
 
     @Autowired
     ConfigurableEnvironment environment;
+
+    /** RISK_RULE_APPLIED records (P6-T05); the real one sends to Kafka. */
+    @MockitoBean
+    AuditEventPublisher auditPublisher;
 
     ManagedChannel channel;
     RiskServiceGrpc.RiskServiceBlockingStub risk;
@@ -279,6 +290,20 @@ class RiskGrpcIntegrationTest {
         context.publishEvent(new EnvironmentChangeEvent(context, Set.of("risk.max-price-deviation")));
 
         assertThat(check(request).getPassed()).isTrue();
+        ArgumentCaptor<AuditEvent> audit = ArgumentCaptor.forClass(AuditEvent.class);
+        verify(auditPublisher).publish(audit.capture());
+        assertThat(audit.getValue().getAction()).isEqualTo("RISK_RULE_APPLIED");
+        assertThat(audit.getValue().getResourceType() + ":" + audit.getValue().getResourceId())
+                .isEqualTo("RISK_CONFIG:risk.yaml");
+        assertThat(audit.getValue().getActorType()).isEqualTo("SYSTEM");
+        assertThat(audit.getValue().getActorId()).isEqualTo("system:risk");
+        assertThat(audit.getValue().getBefore()).contains("\"max-price-deviation\":\"0.10\"");
+        assertThat(audit.getValue().getAfter()).contains("\"max-price-deviation\":\"0.2\"");
+        assertThat(audit.getValue().getReason()).contains("max-price-deviation").doesNotContain("max-orders");
+
+        // A refresh that changes other properties records nothing.
+        context.publishEvent(new EnvironmentChangeEvent(context, Set.of("risk.max-price-deviation")));
+        verify(auditPublisher, times(1)).publish(any());
     }
 
     @Test
