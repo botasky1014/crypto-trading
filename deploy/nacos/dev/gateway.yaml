@@ -65,7 +65,7 @@ spring:
             - id: ledger
               uri: lb://ledger
               predicates:
-                - Path=/api/balances/**,/api/ledger/**,/api/portfolio/**,/api/admin/platform/**,/api/admin/users/**,/api/admin/reconcile/**,/api/admin/reconcile-diffs/**
+                - Path=/api/balances/**,/api/ledger/**,/api/portfolio/**,/api/admin/portfolio/**,/api/admin/platform/**,/api/admin/users/**,/api/admin/reconcile/**,/api/admin/reconcile-diffs/**
               filters:
                 - RequestRateLimiter
             - id: ledger-api-docs

@@ -578,6 +578,54 @@ export namespace ledger {
       patch?: never
       trace?: never
     }
+    '/api/admin/portfolio/rebuild': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      get?: never
+      put?: never
+      post: operations['rebuild']
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/portfolio': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      get: operations['portfolio']
+      put?: never
+      post?: never
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/portfolio/equity': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      get: operations['equity']
+      put?: never
+      post?: never
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
     '/api/ledger/entries': {
       parameters: {
         query?: never
@@ -706,6 +754,57 @@ export namespace ledger {
       }
       ConfirmDiffRequest: {
         reason: string
+      }
+      RebuildResult: {
+        /** Format: int64 */
+        events: number
+        /** Format: int64 */
+        positions: number
+        /** Format: int64 */
+        millis: number
+      }
+      PortfolioResponse: {
+        /** Format: decimal */
+        equity: string
+        /** Format: decimal */
+        realizedPnlToday: string
+        /** Format: decimal */
+        realizedPnlTotal: string
+        /** Format: decimal */
+        unrealizedPnl: string
+        /** Format: date-time */
+        asOf: string
+        positions: components['schemas']['PositionView'][]
+      }
+      PositionView: {
+        asset: string
+        /** Format: decimal */
+        qty: string
+        /** Format: decimal */
+        avgCost: string
+        /** Format: decimal */
+        cost: string
+        /** Format: decimal */
+        price: string | null
+        /** Format: decimal */
+        value: string
+        /** Format: decimal */
+        share: string
+        /** Format: decimal */
+        unrealizedPnl: string | null
+        /** Format: decimal */
+        unrealizedPnlPercent: string | null
+      }
+      EquityCurveResponse: {
+        range: string
+        points: components['schemas']['Point'][]
+        current: components['schemas']['Point']
+      }
+      Point: {
+        /** Format: date-time */
+        time: string
+        /** Format: decimal */
+        equity: string
       }
       LedgerEntryView: {
         /** Format: int64 */
@@ -855,6 +954,68 @@ export namespace ledger {
           }
           content: {
             '*/*': components['schemas']['ReconcileDiffView']
+          }
+        }
+      }
+    }
+    rebuild: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['RebuildResult']
+          }
+        }
+      }
+    }
+    portfolio: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['PortfolioResponse']
+          }
+        }
+      }
+    }
+    equity: {
+      parameters: {
+        query?: {
+          range?: string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['EquityCurveResponse']
           }
         }
       }

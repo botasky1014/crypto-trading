@@ -28,9 +28,51 @@
 **验证：** 单元测试覆盖多次买卖后的平均成本与已实现盈亏；连 mock 下几笔单后接口数据与手工计算一致。
 
 **Checklist：**
-- [ ] 成本与盈亏计算有测试
-- [ ] 读模型不调用写模型（ArchUnit）
-- [ ] 重放事件可重建读模型（提供重建命令）
+- [x] 成本与盈亏计算有测试
+- [x] 读模型不调用写模型（ArchUnit）
+- [x] 重放事件可重建读模型（提供重建命令）
+
+**完成情况（2026-12-09）：**
+- 用户决定（2026-12-09）：
+  - 重建来源：从只追加的 `ledger_entry` 还原出与 `BalanceChanged` 相同内容的变更，交给与消费者相同的处理逻辑。原因是 Kafka 只保留 `ledger.events` 7 天，Outbox 已发送的行 3 天后删除。
+  - 成交价：同一 `txId` 的两条腿配对。先到的一条放进 `position_pending_leg`，另一条到达后成本 = USD 腿 / 资产腿。事件 Schema 不变。
+  - 重置保留历史：持仓清零，零头（`DUST`）按成本离开、记为已实现亏损；已实现盈亏和净值曲线保留，当天亏损仍计入 R06。
+  - 日期按 UTC 划分。
+- Flyway `V4__portfolio.sql`（读模型表，不带审计列，PLATFORM 不写入）：
+  - `position`：数量 = 可用 + 冻结、成本、平均成本、`balance_version`；
+  - `pnl_daily`：用户 + UTC 日期的已实现盈亏，含手续费；
+  - `equity_snapshot`：每小时的总资产 USD，重建时保留（需要当时的价格）；
+  - `position_pending_leg`：等待配对的成交腿。
+- 代码在 `ledger/projection/`，目录分层与服务相同（`controller`、`service` / `service.impl`、`mapper`、`client`、`listener`、`job`、`model`）。
+  - `listener/LedgerEventsProjectionListener`：消费组 `ledger-portfolio`，跳过 PLATFORM。
+  - 幂等靠余额版本：`balanceVersion` 不大于已应用版本的事件直接跳过。
+  - 读模型算出的数量与事件里的余额不一致时（例如漏掉了已过期的事件），以事件为准、保留成本，并记警告。
+- 成本规则在 `model/CostRules` + `model/Holding`（纯计算，`CostRulesTest` 覆盖）：
+  - 买入：移动加权平均。卖出：收到的 USD 减去按平均成本计的部分，计入已实现盈亏；卖出最后一单位时带走全部剩余成本。
+  - 以资产扣的手续费：数量减少、成本不变，平均成本上升；以 USD 扣的手续费直接记为已实现亏损。`FEE_ADJUST` 退回时相反。
+  - `DUST`：按成本离开，记为亏损。`FREEZE` / `UNFREEZE`：不变。
+  - 其他变动（`ALLOCATE`、`RECLAIM`、`RECONCILE` 等）是资金进出，不产生盈亏：资产流入成本为 0，流出按平均成本。
+  - 两条腿都不是 USD 的成交（目前没有这样的交易对）：成本从付出的资产转到收到的资产。
+- 估值：Redis `md:last:<资产>/USD` 的 `price`；USD 按 1；没有价格的资产按成本计。
+- 缓存 `pf:summary:{userId}`（Hash，10 秒，`client/PortfolioSummaryCache`）：
+  - 字段 `equity`、`realizedPnlToday`、`day`、`asOf`，以及每种持有资产的 `value:<资产>`、`share:<资产>`（0–1）；
+  - 计算组合时写入（MULTI / EXEC），该用户有事件应用后在提交时删除。
+  - P7-T02 的 risk 读取它，缓存缺失时向 ledger 查询的接口在 P7-T02 加。
+- 接口：
+  - `GET /api/portfolio`：持仓（数量、平均成本、成本、现价、市值、占比、浮动盈亏金额与比例）、总资产、今日 / 累计已实现盈亏、浮动盈亏合计；
+  - `GET /api/portfolio/equity?range=1d|7d|30d`（默认 7d，其他值 400 `VALIDATION_FAILED`）：区间内的小时快照，加上当前净值 `current`（不入库）；
+  - 重建命令 `POST /api/admin/portfolio/rebuild`（`admin`）：返回事件数、持仓数、耗时。gateway 的 ledger 路由加了 `/api/admin/portfolio/**`，Nacos 已更新；`http/ledger.http` 有示例。
+  - 重建在一个事务里先 `TRUNCATE`（持有排他锁到提交），消费者的 `SELECT ... FOR UPDATE` 会等它结束，之后按版本跳过或应用。
+- `job/EquitySnapshotJob`：每小时整点（`ledger.portfolio.snapshot-cron`，UTC，ShedLock `portfolio-equity-snapshot`）记录快照，时间戳取整点，同一小时重复执行不写入；同时删除等待超过 1 小时的成交腿。
+- ArchUnit（ledger `ArchitectureTest`）：`projection` 只依赖自己和库，不依赖 ledger 写模型的任何类；写模型也不依赖 `projection`。
+- 验证：
+  - `CostRulesTest`（11 个）：多次买卖后的平均成本与已实现盈亏、资产 / USD 手续费及退回、零头、冻结与资金进出、两条腿顺序、最后一单位、以事件余额为准。
+  - `PortfolioProjectionIntegrationTest`（5 个）：真实过账两买一卖，经 Outbox 事件进入读模型，与手工计算一致；重复事件不改变结果；重建结果与事件结果逐行相同；接口按 `md:last` 估值并写入 10 秒缓存，新事件后缓存被删；快照每小时一次。
+  - `./gradlew build`、ledger 集成测试（67 个）、`pnpm -C web build` / `test` 通过；`pnpm -C web gen:api` 已更新类型。
+  - 本机环境（mock）：
+    - 新消费组从最早位置读了 `ledger.events`，其中有开发库 12-08 重建之前的旧事件（版本更高），5 条持仓因此跳过了新库的变化。管理员执行重建后，96 个用户余额与持仓的数量和版本全部一致。开发库被清空而 Kafka 没清时，执行一次重建即可。
+    - 以 admin 市价买 3 笔、卖 0.003 BTC：持仓数量、成本、平均成本、本次已实现盈亏（−0.512478…）、浮动盈亏、总资产与按 `ledger_entry` 手工计算一致（只差 18 位小数的舍入）。
+    - 再次重建后与 Kafka 消费得到的 `position`、`pnl_daily` 完全相同；`pf:summary` 字段正确、TTL 10 秒。
 
 ---
 

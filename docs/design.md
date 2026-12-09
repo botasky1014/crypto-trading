@@ -524,6 +524,15 @@ Alpaca 的手续费按平台账户整体交易量分档、日终入账，且模�
 - 由 ledger 消费自己发出的 `ledger.events` 更新（与写入解耦，允许短暂延迟），估值使用 Redis `md:last:{symbol}`。
 - 持仓成本采用移动加权平均；每小时记录一次净值快照，用于净值曲线。
 - 风控 R06 / R07 读取该读模型在 Redis 中的缓存 `pf:summary:{userId}`。
+- **实现（P7-T01，用户决定 2026-12-09）：** 代码在 ledger `projection/`，消费组 `ledger-portfolio`，按 `balanceVersion` 幂等；ArchUnit 禁止它依赖写模型的类。
+  - 成交的两条腿按 `txId` 配对，得到成交价。
+  - 手续费：从资产扣的计入成本，从 USD 扣的记为已实现亏损。
+  - 重置的零头（`DUST`）按成本记为已实现亏损；盈亏和净值历史不清除。
+  - 其他资金进出不产生盈亏。
+  - 已实现盈亏按 UTC 日期汇总。
+  - 没有价格的资产按成本估值。
+  - 重建命令 `POST /api/admin/portfolio/rebuild` 从 `ledger_entry` 还原同样的变更重放（Kafka、Outbox 保留期都不够），净值快照不重建。
+  - `pf:summary:{userId}` 的字段：`equity`、`realizedPnlToday`、`day`、`asOf`、`value:<资产>`、`share:<资产>`。
 
 ### 5.5 风控（risk）
 
@@ -922,13 +931,14 @@ sequenceDiagram
 | GET | `/api/balances` | ledger | 各资产可用 / 冻结 |
 | GET | `/api/ledger/entries?asset&page` | ledger | 资金流水 |
 | GET | `/api/portfolio` | ledger | 持仓、成本、浮动盈亏 |
-| GET | `/api/portfolio/equity?range=7d` | ledger | 净值曲线 |
+| GET | `/api/portfolio/equity?range=7d` | ledger | 净值曲线（`1d` / `7d` / `30d`） |
 | GET/POST/PUT/DELETE | `/api/strategies...` | strategy | 策略实例增删改、启停 |
 | GET | `/api/admin/audit-logs` | audit-service | 审计查询 |
 | POST | `/api/admin/audit-chain/check` | audit-service | 立即校验全部哈希链（P6-T03） |
 | PUT | `/api/admin/configs/{dataId}` | account | 修改业务配置（必填原因） |
 | POST | `/api/admin/users/{id}/funds` | ledger | 管理员补发资金（必填原因） |
 | GET | `/api/admin/platform` | ledger | PLATFORM 资金池余额、已分配总额、对账状态 |
+| POST | `/api/admin/portfolio/rebuild` | ledger | 从 `ledger_entry` 重建持仓与盈亏读模型（P7-T01） |
 | POST | `/api/admin/reconcile/run` | ledger | 立即执行平台对账（P4-T08） |
 | GET | `/api/admin/reconcile-diffs?status&page` | ledger | 对账差异列表（P4-T08，用户决定 2026-12-07） |
 | POST | `/api/admin/reconcile-diffs/{id}/confirm` | ledger | 确认对账差异并调账（必填原因） |

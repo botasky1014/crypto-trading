@@ -57,6 +57,21 @@ Content-Type: application/json
   "reason": "Cash deposited at Alpaca"
 }
 
+### Portfolio (P7-T01): holdings with average cost, last price, value, share and unrealized profit; realized profit.
+GET {{gatewayUrl}}/api/portfolio
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json
+
+### Equity curve: hourly snapshots of the range (1d, 7d or 30d) and the current equity.
+GET {{gatewayUrl}}/api/portfolio/equity?range=7d
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json
+
+### Admin: rebuild the portfolio read model from ledger_entry (positions and realized profit; snapshots are kept).
+POST {{gatewayUrl}}/api/admin/portfolio/rebuild
+Authorization: Bearer {{$auth.token("keycloak")}}
+Accept: application/json
+
 ### Without a token: 401 Problem Details (code UNAUTHORIZED).
 GET {{gatewayUrl}}/api/balances
 Accept: application/json
