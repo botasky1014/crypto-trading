@@ -30,5 +30,8 @@ public final class Topics {
      */
     public static final String AUDIT_EVENTS = "audit.events";
 
+    /** {@code StrategySignal}, key = strategy instance id (design.md 6.2), published through strategy's outbox (P7-T09). */
+    public static final String STRATEGY_SIGNALS = "strategy.signals";
+
     private Topics() {}
 }

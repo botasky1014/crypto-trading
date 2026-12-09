@@ -20,6 +20,11 @@ dependencies {
     // client_credentials tokens of common-web InternalHttpClients), service discovery, and the client secret from
     // Vault (AppRole strategy).
     implementation project(':libs:market-data-api')
+    // The order executor (P7-T09): order's internal order API, ledger's balances (sells capped by the available coin).
+    implementation project(':libs:order-api')
+    implementation project(':libs:ledger-api')
+    // account's reset pauses a user's strategies (P7-T09).
+    implementation project(':libs:strategy-api')
     implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
     implementation 'org.springframework.cloud:spring-cloud-starter-loadbalancer'
     implementation 'org.springframework.cloud:spring-cloud-starter-vault-config'
@@ -69,4 +74,13 @@ dependencies {
     contractTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
     contractTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
     consumedStubs project(path: ':services:market-data', configuration: 'contractStubs')
+    // The order executor's calls to order and ledger (P7-T09).
+    contractTestImplementation project(':libs:order-api')
+    contractTestImplementation project(':libs:ledger-api')
+    consumedStubs project(path: ':services:order', configuration: 'contractStubs')
+    consumedStubs project(path: ':services:ledger', configuration: 'contractStubs')
+    // Producer of the pause-all contract for account (P7-T09).
+    contractTestImplementation project(':libs:strategy-api')
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
 }

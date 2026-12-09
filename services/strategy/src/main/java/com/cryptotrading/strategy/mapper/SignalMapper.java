@@ -2,8 +2,12 @@ package com.cryptotrading.strategy.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.cryptotrading.strategy.model.entity.Signal;
+import java.time.Instant;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Update;
+import org.jspecify.annotations.Nullable;
 
 /** {@code signal}. */
 @Mapper
@@ -23,4 +27,24 @@ public interface SignalMapper extends BaseMapper<Signal> {
             ON CONFLICT (id) DO NOTHING
             """)
     int insertIfAbsent(Signal signal);
+
+    /**
+     * The order placed for the signal and its status (P7-T09), or why none was placed (SKIPPED, INVALID). A final
+     * status is never replaced (a late placement response after the order already finished).
+     */
+    @Update("""
+            UPDATE signal
+            SET order_id = COALESCE(#{orderId}, order_id), order_status = #{status},
+                updated_at = #{at}, updated_by = #{actor}, version = version + 1
+            WHERE id = #{id}
+              AND (order_status IS NULL
+                   OR order_status NOT IN ('FILLED', 'CANCELED', 'EXPIRED', 'REJECTED', 'REJECTED_LOCAL', 'SKIPPED',
+                                           'INVALID'))
+            """)
+    int recordOrder(
+            @Param("id") String id,
+            @Param("orderId") @Nullable Long orderId,
+            @Param("status") String status,
+            @Param("at") Instant at,
+            @Param("actor") String actor);
 }

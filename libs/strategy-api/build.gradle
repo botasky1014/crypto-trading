@@ -1,0 +1,12 @@
+// Contract of strategy's internal REST API (design.md 7.2, P7-T09): the HTTP Interface account's reset uses through
+// common-web's InternalHttpClients to pause a user's strategies, and its response record.
+plugins {
+    id 'java-library'
+    id 'crypto-trading.java-conventions'
+    id 'crypto-trading.test-conventions'
+}
+
+dependencies {
+    // @HttpExchange annotations.
+    api 'org.springframework:spring-web'
+}

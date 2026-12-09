@@ -461,12 +461,49 @@ class OrderPlacementIntegrationTest {
                     assertThat(event.getActorId()).isEqualTo("system:account-reset");
                     assertThat(event.getOnBehalfOf()).isEqualTo("alice");
                 });
-        // Only service clients with scope internal.order; and only RESET orders for now.
+        // Only service clients with scope internal.order; and only RESET and STRATEGY orders.
         assertThat(internal("alice", body).getStatusCode().value()).isEqualTo(403);
         assertThat(internal("svc-account", body.replace("RESET", "MANUAL"))
                         .getStatusCode()
                         .value())
                 .isEqualTo(400);
+    }
+
+    /** P7-T09: a strategy's order, keyed by its signal id, audited as system:strategy on behalf of the owner. */
+    @Test
+    void aStrategyOrderIsPlacedOnceForItsSignalAndHeldDuringAReset() {
+        UUID signal = UUID.randomUUID();
+        String body = """
+                {"userId":"alice","idempotencyKey":"%s","source":"STRATEGY","symbol":"BTC/USD","side":"BUY",\
+                "type":"MARKET","tif":"IOC","notional":"25"}
+                """.formatted(signal);
+
+        ResponseEntity<Map<String, Object>> placed = internal("svc-strategy", body);
+        ResponseEntity<Map<String, Object>> again = internal("svc-strategy", body);
+
+        assertThat(placed.getStatusCode().value()).isEqualTo(202);
+        assertThat(field(placed, "status")).isEqualTo("FUNDS_FROZEN");
+        assertThat(field(again, "orderId")).isEqualTo(field(placed, "orderId"));
+        assertThat(LedgerFreezeStub.CALLS).hasSize(1);
+        long id = ((Number) field(placed, "orderId")).longValue();
+        assertThat(jdbc.queryForMap("SELECT source, idempotency_key FROM orders WHERE id = ?", id))
+                .containsEntry("source", "STRATEGY")
+                .containsEntry("idempotency_key", signal);
+        assertThat(AuditRecords.of(jdbc, "ORDER", Long.toString(id)))
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.getAction()).isEqualTo("ORDER_CREATE");
+                    assertThat(event.getActorId()).isEqualTo("system:strategy");
+                    assertThat(event.getOnBehalfOf()).isEqualTo("alice");
+                });
+
+        // Unlike a reset's own orders, strategy orders wait for the reset like the user's.
+        redis.opsForValue().set("account:status:alice", "RESETTING");
+        ResponseEntity<Map<String, Object>> during = internal(
+                "svc-strategy",
+                body.replace(signal.toString(), UUID.randomUUID().toString()));
+        assertThat(field(during, "status")).isEqualTo("REJECTED_LOCAL");
+        assertThat(field(during, "rejectReason")).isEqualTo("ACCOUNT_RESETTING");
     }
 
     ResponseEntity<Map<String, Object>> internal(String token, String body) {

@@ -359,6 +359,12 @@
 
 **验证：** 单元测试覆盖启动挂单、成交补反向单、暂停撤单；连 mock 运行，看到成交后自动挂反向单。
 
+**用户决定（2026-12-09）：**
+- 先做 P7-T09（信号 Outbox、下单执行器、pause-all），网格建在它之上，用真实订单验证成交后挂反向单和暂停撤单。
+- 启动时只在当前价（`md:last`）以下的格位挂限价买单；第 i 格买单成交后在第 i+1 格挂卖单，第 i 格卖单成交后在第 i−1 格挂买单。只需要 USD，卖出的都是网格自己买到的币。格位 = 下限 + i × (上限 − 下限) / 格数，i = 0..格数。
+- 挂单被拒（R08 与其他用户挂单交叉、余额不足、Alpaca 403）或过期时，该格位稍后重挂（延迟 `strategy.grid.retry-after`，默认 5 分钟，每次是新的信号），每次被拒记一条警告。
+- "价格超出区间时不再补单"：最新价在 [下限, 上限] 之外时不挂新单（反向单和重挂都等待），已有挂单保留；价格回到区间内后再挂等待中的单。
+
 **Checklist：**
 - [ ] 订单与网格格位一一对应
 - [ ] 暂停后无残留挂单
@@ -377,9 +383,32 @@
 **验证：** 重复投递同一信号只产生一笔订单；重置账户时该用户策略全部暂停。
 
 **Checklist：**
-- [ ] 信号幂等
-- [ ] 重置联动生效
-- [ ] 审计中策略下单的 `onBehalfOf` 正确
+- [x] 信号幂等
+- [x] 重置联动生效
+- [x] 审计中策略下单的 `onBehalfOf` 正确
+
+**完成说明（2026-12-09，用户决定在 P7-T08 之前完成）：**
+- 沿用 P7-T06 的决定：卖出全部时按 ledger 可用余额截断（`svc-strategy` 新增 `internal.ledger`，Keycloak 脚本已执行、realm 已导出）。
+- 实现见 design.md 5.7.2"信号与下单执行器（P7-T09）"：
+  - `libs/events-schema` 新增 `StrategySignal`（`strategy/StrategySignal.avsc`，`Topics.STRATEGY_SIGNALS`，已注册 v1）；`SignalServiceImpl` 在同一事务写信号行和 Outbox，计 `strategy_signals_total`；
+  - 执行器 `listener/SignalExecutorListener`（消费组 `strategy-executor` / `strategy-signal-status`）、`service/impl/SignalExecutionServiceImpl`、`client/OrderPlacementClient`、`client/LedgerBalancesClient`、`SignalMapper.recordOrder`；
+  - order：`SystemOrderRequest.source` 接受 `STRATEGY`，审计执行者 `system:strategy`；
+  - 新库 `libs/strategy-api`（`StrategyInternalApi.pauseAll` → `PauseAllResponse`），strategy `controller/InternalStrategyController`，`StrategyService.pauseAll`；account 改用它，删掉自己的 `StrategyInternalApi` 和"未部署就跳过"，步骤结果记 `strategies paused: N`。
+- 验证：
+  - order 集成测试：同一信号 ID 两次调用只有一笔订单、一次冻结，订单 `source = STRATEGY`、`idempotency_key` 是信号 ID，`ORDER_CREATE` 的执行者 `system:strategy`、`onBehalfOf` 为用户；重置期间策略订单被拒（`ACCOUNT_RESETTING`）。
+  - strategy 集成测试（`StrategyIntegrationTest`，order / ledger / 令牌端点用本地 HTTP 服务模拟）：
+    - 新信号写一条 `strategy.signals` Outbox 消息，重复信号不写；
+    - 同一信号执行两次，两次请求的幂等键相同、只得到一笔订单，订单 ID 和状态写回信号；`order.events` 把状态更新为 `FILLED` 后，迟到的下单响应和别的订单的事件都不覆盖；
+    - 卖 0.0025 BTC 而可用 0.0024937 时按 0.002493 下单；可用低于最小下单量时不下单、记 `SKIPPED`；order 返回 400 时记 `INVALID`、不重试；
+    - `pause-all` 暂停该用户两个运行中的实例（别人的不动），再调一次返回 0，`STRATEGY_PAUSE` 的执行者 `system:account-reset`、代该用户；用户令牌 403。
+  - account：`AccountResetIntegrationTest` 检查重置调用了 `pause-all`、步骤结果 `strategies paused: 1`；`ResetCrashScenarioTest`（每一步之后 `kill -9`）通过。
+  - 契约测试：order → strategy（`strategy_order`）、ledger → strategy（`balances`）、strategy → account（`pause_all`），生产方和消费方都通过。
+  - `./gradlew build` 通过。
+  - 本机端到端（连 mock，用户同意后停掉旧的 order，用新代码启动 order、strategy）：
+    - 重新启动 1h 定投实例（15 USD）：信号经 Outbox → `strategy.signals` → 执行器下单，订单 74（`source = STRATEGY`、`idempotency_key` = 信号 ID）在 mock 成交（0.000331606 BTC @ 45234.34），信号的 `order_status` 经 `order.events` 变为 `FILLED`；审计 `ORDER_CREATE` 执行者 `system:strategy`、代该用户。
+    - 把同一条信号消息复制一行重新投递：执行器再次调用 order，得到同一笔订单 74，该幂等键的订单仍只有 1 笔。
+    - `svc-account` 令牌调 `pause-all`：第一次 `{"paused":1}`，第二次 `{"paused":0}`，审计 `STRATEGY_PAUSE` 执行者 `system:account-reset`、代该用户；`svc-order` 令牌 403。
+    - 中途发现：本机 IP 变过（192.168.188.174 → .153），早先启动的 ledger 在 Nacos 里还是旧地址，risk 调 ledger 持仓汇总超时，第一笔策略订单因此 `REJECTED_LOCAL`（`RISK_UNAVAILABLE`），信号也如实记了这个状态。重启 ledger、risk 后正常。与本任务代码无关。
 
 ---
 

@@ -29,6 +29,7 @@ TOPIC_SCHEMAS=(
   "ledger.events|ledger/BalanceChanged.avsc"
   "order.events|order/OrderEvent.avsc"
   "audit.events|audit/AuditEvent.avsc"
+  "strategy.signals|strategy/StrategySignal.avsc"
 )
 
 die() { echo "error: $*" >&2; exit 2; }

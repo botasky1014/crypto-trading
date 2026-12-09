@@ -26,7 +26,8 @@ rootProject.name = 'crypto-trading'
 include 'platform'
 include 'libs:common-core', 'libs:common-web', 'libs:common-mybatis', 'libs:common-observability',
         'libs:architecture-rules', 'libs:alpaca-spring-boot-starter', 'libs:events-schema', 'libs:common-kafka', 'libs:common-leader',
-        'libs:ledger-api', 'libs:market-data-api', 'libs:order-api', 'libs:risk-proto', 'libs:common-audit'
+        'libs:ledger-api', 'libs:market-data-api',
+        'libs:strategy-api', 'libs:order-api', 'libs:risk-proto', 'libs:common-audit'
 
 include 'services:account', 'services:gateway', 'services:market-data', 'services:ledger', 'services:risk', 'services:order',
         'services:audit-service', 'services:strategy'

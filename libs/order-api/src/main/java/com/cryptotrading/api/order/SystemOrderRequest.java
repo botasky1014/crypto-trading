@@ -12,13 +12,14 @@ import org.jspecify.annotations.Nullable;
 /**
  * A system order of a user (design.md 5.1.2). The order fields are those of {@code POST /api/orders}.
  *
- * @param source RESET (an account reset; STRATEGY follows in P7)
- * @param idempotencyKey chosen by the caller, the same for retries and status polls of one order
+ * @param source RESET (an account reset) or STRATEGY (a strategy's signal, P7-T09)
+ * @param idempotencyKey chosen by the caller, the same for retries and status polls of one order (a strategy uses
+ *     the signal id)
  */
 public record SystemOrderRequest(
         @NotBlank @Size(max = 64) String userId,
         @NotNull UUID idempotencyKey,
-        @NotNull @Pattern(regexp = "RESET") String source,
+        @NotNull @Pattern(regexp = "RESET|STRATEGY") String source,
         @NotBlank String symbol,
         @NotNull @Pattern(regexp = "BUY|SELL") String side,
         @NotNull @Pattern(regexp = "MARKET|LIMIT") String type,

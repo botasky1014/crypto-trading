@@ -37,6 +37,13 @@ public interface StrategyService {
     /** Pauses the instance (audited STRATEGY_PAUSE). */
     StrategyView pause(String userId, long id);
 
+    /**
+     * Pauses every running instance of the user (account reset, P7-T09), each audited STRATEGY_PAUSE.
+     *
+     * @return how many were running
+     */
+    int pauseAll(String userId);
+
     /** The instance's signals, newest first. */
     PageResponse<SignalView> signals(String userId, long id, int page, int size);
 }

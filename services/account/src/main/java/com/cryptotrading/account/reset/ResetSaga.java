@@ -139,8 +139,8 @@ public class ResetSaga {
             case SELL_ASSETS -> sell(reset, userId);
             case LEDGER_RESET -> ledgerReset(reset, userId);
             case PAUSE_STRATEGIES -> {
-                boolean paused = strategies.pauseAll(userId);
-                records.advance(reset, ResetStep.FINISH, paused ? "paused" : "skipped: strategy not deployed");
+                int paused = strategies.pauseAll(userId);
+                records.advance(reset, ResetStep.FINISH, "strategies paused: " + paused);
                 yield true;
             }
             case FINISH -> {

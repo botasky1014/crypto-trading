@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | `svc-account` | `basic`、`internal.ledger`、`internal.order`、`internal.strategy` | `KEYCLOAK_CLIENT_SECRET_SVC_ACCOUNT` |
 | `svc-order` | `basic`、`internal.ledger` | `KEYCLOAK_CLIENT_SECRET_SVC_ORDER` |
-| `svc-strategy` | `basic`、`internal.order`、`internal.market-data`（读取历史 K 线，P7-T05） | `KEYCLOAK_CLIENT_SECRET_SVC_STRATEGY` |
+| `svc-strategy` | `basic`、`internal.order`（策略下单，P7-T09）、`internal.market-data`（读取历史 K 线，P7-T05）、`internal.ledger`（卖出按可用余额截断，P7-T09） | `KEYCLOAK_CLIENT_SECRET_SVC_STRATEGY` |
 | `svc-risk` | `basic`、`internal.ledger`（读取持仓汇总，R06 / R07） | `KEYCLOAK_CLIENT_SECRET_SVC_RISK` |
 
 - realm 已存在时（文件不会重新导入），`scripts/keycloak-service-clients.sh` 在运行中的 Keycloak 里幂等地创建 / 更新这些 scope 和 client，并把密钥设为 `.env.local` 中的值；`scripts/dev.sh up core` 每次都会执行它。

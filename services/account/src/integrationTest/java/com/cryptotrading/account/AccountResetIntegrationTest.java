@@ -207,9 +207,8 @@ class AccountResetIntegrationTest {
                 .containsEntry("fundingStatus", "FUNDED");
         assertThat(column("step_results"))
                 .contains(
-                        "\"SELL_ASSETS.0\":\"BTC 0.5 #",
-                        "nothing left to sell after 1 round",
-                        "skipped: strategy not deployed");
+                        "\"SELL_ASSETS.0\":\"BTC 0.5 #", "nothing left to sell after 1 round", "strategies paused: 1");
+        assertThat(ResetWorld.PAUSE_CALLS).contains(ALICE);
         // ACCOUNT_RESET at the start (by the user) and at the end (by the reset), before = the balances before.
         List<AuditEvent> records = AuditRecords.of(jdbc, "ACCOUNT_RESET", ALICE);
         assertThat(records).hasSize(2);

@@ -48,7 +48,7 @@ final class ResetWorld {
 
     static final Set<String> PLATFORM_SHORT = ConcurrentHashMap.newKeySet();
     static final AtomicInteger ORDER_IDS = new AtomicInteger(100);
-    /** Users whose pause-all was called (strategy, when its address is configured). */
+    /** Users whose pause-all was called (strategy). */
     static final List<String> PAUSE_CALLS = new CopyOnWriteArrayList<>();
     /** Reset ids ledger applied: a repeated reset changes nothing (ledger is idempotent per reset id). */
     static final Set<String> APPLIED_RESETS = ConcurrentHashMap.newKeySet();
@@ -98,6 +98,7 @@ final class ResetWorld {
         registry.add("crypto-trading.internal-client.token-uri", () -> keycloak + LedgerStub.TOKEN_PATH);
         registry.add("crypto-trading.internal-client.urls.ledger", () -> base);
         registry.add("crypto-trading.internal-client.urls.order", () -> base);
+        registry.add("crypto-trading.internal-client.urls.strategy", () -> base);
     }
 
     static String baseUrl() {
@@ -202,8 +203,7 @@ final class ResetWorld {
             if (crashes(CrashPoint.PAUSE_ALL_DONE, exchange)) {
                 return;
             }
-            exchange.sendResponseHeaders(204, -1);
-            exchange.close();
+            respond(exchange, 200, "{\"paused\":1}");
             return;
         }
         if (crashes(CrashPoint.CANCEL_ALL_ARRIVED, exchange)) {

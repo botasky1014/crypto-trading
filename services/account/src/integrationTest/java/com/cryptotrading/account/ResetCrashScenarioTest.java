@@ -119,7 +119,7 @@ class ResetCrashScenarioTest {
                                 + LedgerStub.SERVER.getAddress().getPort() + LedgerStub.TOKEN_PATH,
                         "--crypto-trading.internal-client.urls.ledger=" + ResetWorld.baseUrl(),
                         "--crypto-trading.internal-client.urls.order=" + ResetWorld.baseUrl(),
-                        // strategy "deployed": PAUSE_STRATEGIES calls the stub too.
+                        // PAUSE_STRATEGIES calls the stub too.
                         "--crypto-trading.internal-client.urls.strategy=" + ResetWorld.baseUrl(),
                         "--account.reset.poll-interval=100ms",
                         "--account.reset.stuck-after=2s",
@@ -193,7 +193,10 @@ class ResetCrashScenarioTest {
                 .containsEntry("status", "ACTIVE")
                 .containsEntry("funding_status", "FUNDED");
         assertThat(jdbc.queryForObject("SELECT step_results FROM account_reset WHERE user_id = ?", String.class, USER))
-                .contains("\"PAUSE_STRATEGIES\":\"paused\"", "\"LEDGER_RESET\":\"FUNDED\"", "\"FINISH\":\"done\"");
+                .contains(
+                        "\"PAUSE_STRATEGIES\":\"strategies paused: 1\"",
+                        "\"LEDGER_RESET\":\"FUNDED\"",
+                        "\"FINISH\":\"done\"");
         List<AuditEvent> records = AuditRecords.of(jdbc, "ACCOUNT_RESET", USER);
         assertThat(records).singleElement().satisfies(finish -> {
             assertThat(finish.getReason()).isEqualTo("finished");

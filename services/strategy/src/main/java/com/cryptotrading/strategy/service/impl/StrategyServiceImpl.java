@@ -134,6 +134,15 @@ public class StrategyServiceImpl implements StrategyService {
     }
 
     @Override
+    public int pauseAll(String userId) {
+        List<Long> running = instances.selectRunningIdsOfUser(userId);
+        for (long id : running) {
+            records.pause(userId, id);
+        }
+        return running.size();
+    }
+
+    @Override
     public PageResponse<SignalView> signals(String userId, long id, int page, int size) {
         owned(userId, id);
         Page<Signal> result = signals.selectPage(

@@ -5,6 +5,7 @@ import com.cryptotrading.api.order.SystemOrderRequest;
 import com.cryptotrading.api.order.SystemOrderResponse;
 import com.cryptotrading.common.audit.AuditContext;
 import com.cryptotrading.order.converter.SystemOrderConverter;
+import com.cryptotrading.order.model.enums.OrderSource;
 import com.cryptotrading.order.service.CancelService;
 import com.cryptotrading.order.service.OrderService;
 import jakarta.validation.Valid;
@@ -17,9 +18,10 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Internal API for account's reset (design.md 5.1.2, 7.2, P6-T07): service clients with scope {@code
- * internal.order} only (common-web); the gateway never routes {@code /internal}. Audited as the system actor
- * {@value #RESET_ACTOR} on behalf of the user.
+ * Internal API for account's reset (design.md 5.1.2, 7.2, P6-T07) and strategy's order executor (P7-T09): service
+ * clients with scope {@code internal.order} only (common-web); the gateway never routes {@code /internal}. Audited on
+ * behalf of the user, as the system actor {@value #RESET_ACTOR} (reset orders, cancels) or {@value #STRATEGY_ACTOR}
+ * (strategy orders).
  */
 @RestController
 @RequestMapping("/internal")
@@ -27,6 +29,9 @@ public class InternalOrderController {
 
     /** Actor of the audit records of a reset's orders and cancels (P6-T07). */
     static final String RESET_ACTOR = AuditContext.SYSTEM_PREFIX + "account-reset";
+
+    /** Actor of the audit records of strategy orders (P7-T09). */
+    static final String STRATEGY_ACTOR = AuditContext.SYSTEM_PREFIX + "strategy";
 
     private final OrderService orderService;
     private final CancelService cancelService;
@@ -40,15 +45,16 @@ public class InternalOrderController {
     @PostMapping("/orders")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public SystemOrderResponse place(@Valid @RequestBody SystemOrderRequest request) {
+        OrderSource source = SystemOrderConverter.source(request);
         return AuditContext.callAsSystem(
-                RESET_ACTOR,
+                source == OrderSource.STRATEGY ? STRATEGY_ACTOR : RESET_ACTOR,
                 () -> AuditContext.callOnBehalfOf(
                         request.userId(),
                         () -> SystemOrderConverter.toResponse(orderService.place(
                                 request.userId(),
                                 request.idempotencyKey(),
                                 SystemOrderConverter.toPlaceRequest(request),
-                                SystemOrderConverter.source(request)))));
+                                source))));
     }
 
     /** Requests the cancel of every open order of the user; repeat until {@code openOrders} is 0. */

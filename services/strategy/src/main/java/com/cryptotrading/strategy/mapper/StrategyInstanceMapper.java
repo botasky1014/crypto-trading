@@ -29,6 +29,10 @@ public interface StrategyInstanceMapper extends BaseMapper<StrategyInstance> {
     @Select("SELECT status FROM strategy_instance WHERE user_id = #{userId} ORDER BY id FOR UPDATE")
     List<String> lockStatusesOfUser(@Param("userId") String userId);
 
+    /** Ids of the user's RUNNING instances (pause-all of a reset, P7-T09). */
+    @Select("SELECT id FROM strategy_instance WHERE user_id = #{userId} AND status = 'RUNNING' ORDER BY id")
+    List<Long> selectRunningIdsOfUser(@Param("userId") String userId);
+
     /** An instance locked for an update; null when it does not exist. */
     @Select("SELECT * FROM strategy_instance WHERE id = #{id} FOR UPDATE")
     @Nullable

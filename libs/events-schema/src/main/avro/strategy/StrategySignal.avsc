@@ -1,0 +1,167 @@
+{
+  "type": "record",
+  "name": "StrategySignal",
+  "namespace": "com.cryptotrading.events.strategy",
+  "doc": "A trading decision of a strategy instance (topic strategy.signals, key = instanceId), stored in the signal table and published through the outbox; the order executor places an order for it (P7-T09).",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": {
+        "type": "string",
+        "logicalType": "uuid"
+      },
+      "doc": "Unique id of this event (UUID); consumers deduplicate on it."
+    },
+    {
+      "name": "eventType",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Event type: StrategySignal."
+    },
+    {
+      "name": "occurredAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-micros"
+      },
+      "doc": "When the producer created the event (UTC)."
+    },
+    {
+      "name": "producer",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Application that produced the event, e.g. strategy."
+    },
+    {
+      "name": "signalId",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Deterministic signal id (UUID of instance id + trigger time + action); the order's Idempotency-Key."
+    },
+    {
+      "name": "instanceId",
+      "type": "long",
+      "doc": "Strategy instance."
+    },
+    {
+      "name": "strategyType",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "MA_CROSS, GRID or DCA."
+    },
+    {
+      "name": "userId",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Owner of the instance (Keycloak sub)."
+    },
+    {
+      "name": "symbol",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Pair, e.g. BTC/USD."
+    },
+    {
+      "name": "action",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "What the strategy decided, e.g. BUY, SELL."
+    },
+    {
+      "name": "side",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "avro.java.string": "String"
+        }
+      ],
+      "doc": "BUY or SELL; null for decisions without an order.",
+      "default": null
+    },
+    {
+      "name": "orderType",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "avro.java.string": "String"
+        }
+      ],
+      "doc": "MARKET or LIMIT.",
+      "default": null
+    },
+    {
+      "name": "qty",
+      "type": [
+        "null",
+        {
+          "type": "bytes",
+          "logicalType": "decimal",
+          "precision": 38,
+          "scale": 18
+        }
+      ],
+      "doc": "Quantity in the base asset; for a sell of the strategy's whole position the executor caps it at the user's available balance.",
+      "default": null
+    },
+    {
+      "name": "notional",
+      "type": [
+        "null",
+        {
+          "type": "bytes",
+          "logicalType": "decimal",
+          "precision": 38,
+          "scale": 18
+        }
+      ],
+      "doc": "Amount in the quote asset (market buys).",
+      "default": null
+    },
+    {
+      "name": "limitPrice",
+      "type": [
+        "null",
+        {
+          "type": "bytes",
+          "logicalType": "decimal",
+          "precision": 38,
+          "scale": 18
+        }
+      ],
+      "doc": "Limit price; null for market orders.",
+      "default": null
+    },
+    {
+      "name": "reason",
+      "type": {
+        "type": "string",
+        "avro.java.string": "String"
+      },
+      "doc": "Why, in English."
+    },
+    {
+      "name": "triggeredAt",
+      "type": {
+        "type": "long",
+        "logicalType": "timestamp-micros"
+      },
+      "doc": "Market time of the decision (UTC)."
+    }
+  ]
+}

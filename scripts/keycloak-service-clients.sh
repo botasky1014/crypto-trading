@@ -83,7 +83,7 @@ setup_client() {
 # reads market-data's bar history (P7-T05); risk reads ledger's portfolio summary (P7-T02).
 setup_client svc-account "$S_ACCOUNT" internal.ledger internal.order internal.strategy
 setup_client svc-order "$S_ORDER" internal.ledger
-setup_client svc-strategy "$S_STRATEGY" internal.order internal.market-data
+setup_client svc-strategy "$S_STRATEGY" internal.order internal.market-data internal.ledger
 setup_client svc-risk "$S_RISK" internal.ledger
 SCRIPT
 

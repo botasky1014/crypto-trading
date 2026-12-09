@@ -16,6 +16,8 @@ dependencies {
     // Self-service reset (P6-T07): order's internal API, Redis (reset lock, trading status, asset rules, push), the
     // recovery job on one instance at a time.
     implementation project(':libs:order-api')
+    // The reset pauses the user's strategies (P7-T09).
+    implementation project(':libs:strategy-api')
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'net.javacrumbs.shedlock:shedlock-spring'
     implementation 'net.javacrumbs.shedlock:shedlock-provider-jdbc-template'
@@ -72,6 +74,9 @@ dependencies {
     // The reset's calls to order (P6-T07).
     contractTestImplementation project(':libs:order-api')
     consumedStubs project(path: ':services:order', configuration: 'contractStubs')
+    // The reset's pause-all of strategy (P7-T09).
+    contractTestImplementation project(':libs:strategy-api')
+    consumedStubs project(path: ':services:strategy', configuration: 'contractStubs')
 }
 
 // The reset crash scenario (P6-T08, ResetCrashScenarioTest) starts account as separate processes it can kill -9, from

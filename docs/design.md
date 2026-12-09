@@ -225,7 +225,7 @@ sequenceDiagram
 - 实现细节（P6-T07）：
   - 接口：`POST /api/me/reset` 一律 202 返回重置记录（已有进行中的重置时返回它）；24 小时内再次请求 429 `RESET_TOO_SOON`，Problem Details 带 `nextAvailableAt`；未开户（`funding_status = PENDING`）409 `ACCOUNT_NOT_OPENED`；读不到余额 503 `LEDGER_UNAVAILABLE`。`GET /api/me/reset` 返回最近一次重置和下次可重置时间。
   - 24 小时限制：开始时 `SET NX` Redis `account:reset-lock:{userId}`（TTL = `account.reset.interval`，Nacos `account.yaml`），从开始时间算起。
-  - 步骤（`account_reset.step`，每步一个短事务，结果记入 `step_results`）：`SET_STATUS`（Redis `account:status:{userId}` + 档案 `RESETTING`）→ `CANCEL_ORDERS`（order `POST /internal/users/{userId}/cancel-all`，重复到 `openOrders = 0`）→ `SELL_ASSETS` → `LEDGER_RESET`（ledger `POST /internal/accounts/{userId}/reset`，有冻结时 409 `RESET_NOT_READY`，稍后重试）→ `PAUSE_STRATEGIES`（strategy 未部署时跳过并记录）→ `FINISH`（先删 Redis 状态键并向 `push:user:{userId}` 发 `user:notice` `RESET_DONE`，再标记完成、档案恢复 `ACTIVE` 并写入 ledger 返回的 `funding_status`）。
+  - 步骤（`account_reset.step`，每步一个短事务，结果记入 `step_results`）：`SET_STATUS`（Redis `account:status:{userId}` + 档案 `RESETTING`）→ `CANCEL_ORDERS`（order `POST /internal/users/{userId}/cancel-all`，重复到 `openOrders = 0`）→ `SELL_ASSETS` → `LEDGER_RESET`（ledger `POST /internal/accounts/{userId}/reset`，有冻结时 409 `RESET_NOT_READY`，稍后重试）→ `PAUSE_STRATEGIES`（strategy `POST /internal/users/{userId}/pause-all`，记录暂停的实例数；P7-T09 起 strategy 不可达时与其他步骤一样稍后重试，不再跳过）→ `FINISH`（先删 Redis 状态键并向 `push:user:{userId}` 发 `user:notice` `RESET_DONE`，再标记完成、档案恢复 `ACTIVE` 并写入 ledger 返回的 `funding_status`）。
   - 卖出：每一轮先等该用户没有冻结余额（上一轮的成交已入账），再对可用量按交易对的 `qtyIncrement` 向下取整后不小于 `minOrderSize` 的每种非 USD 资产下市价 IOC 卖单（order `POST /internal/orders`，`source = RESET`，幂等键由重置 ID、轮次、资产派生，重复调用返回同一订单）。最多 3 轮（`account.reset.sell-rounds`），之后剩下的（零头或一直卖不出去的）在 ledger 重置时作为 `DUST` 转给 PLATFORM（2026-12-09 决定）。
   - PLATFORM 的 USD 不足 1,000 时，重置照常完成，用户余额为 0 USD、`funding_status = INSUFFICIENT_PLATFORM_FUNDS`，由管理员补发（2026-12-09 决定）。
   - 恢复：一个实例最多连续运行 `max-run-time`（10 分钟），每次循环更新 `heartbeat_at`；`job/ResetRecoveryJob`（ShedLock，每分钟）接管 `heartbeat_at` 超过 5 分钟的 `RUNNING` 重置（按心跳做条件更新，只有一个实例接管成功）；步骤更新带版本号，被别的实例接管的旧执行者停止。
@@ -650,6 +650,13 @@ message CheckResponse {
   - **策略自己的持仓：** 信号 ID 就是下单的 Idempotency-Key（P7-T09）。order 把幂等键存在订单上（`orders.idempotency_key`，V3 迁移回填了旧订单）并放进 `OrderEvent.idempotencyKey`，逻辑只认自己信号的订单事件，按累计成交量的增量更新持仓（重复、乱序的事件不重复计算），终态后不再跟踪。手动订单、同一交易对的其他实例不影响。
   - 买入的手续费从买到的币里扣，策略记录的持仓会略多于实际到账，卖出全部时由 P7-T09 的执行器按用户可用余额截断（向下取整到 `qtyIncrement`，低于 `minOrderSize` 跳过）。
   - 逻辑通过 `StrategyContext`（当前时间、`emit` 写信号、`pairRules` 读交易对规则）与运行器交互；状态 JSON 含收盘价（慢线周期 + 1 根）、未收盘 K 线、持仓、未完结的信号订单。
+- **信号与下单执行器（P7-T09，用户决定 2026-12-09：在 P7-T08 网格之前完成）：**
+  - 信号写入 `signal` 表（`ON CONFLICT DO NOTHING`）和发往 `strategy.signals` 的 Outbox 消息在同一事务里（`SignalServiceImpl`，key = 实例 ID），只有新信号才写消息、计 `strategy_signals_total{strategy_type, action}`。
+  - 执行器 `listener/SignalExecutorListener`（消费组 `strategy-executor`，所有实例共用，失败按 common-kafka 规则重试后进 `strategy.signals.DLT`）→ `SignalExecutionServiceImpl`：调 order `POST /internal/orders`（`svc-strategy`，`source = STRATEGY`，`Idempotency-Key` = 信号 ID，市价单 IOC、限价单 GTC），把 `order_id` 和订单状态写回信号行。重复投递得到同一笔订单。
+  - 卖出（有 `qty` 的卖单）先按 ledger `GET /internal/accounts/{userId}/balances` 的可用余额截断，向下取整到 `qtyIncrement`；低于 `minOrderSize` 或交易对不可交易时不下单，信号记 `SKIPPED`。order 返回 4xx（请求不合法）时不重试，信号记 `INVALID`；5xx、超时抛异常重试。
+  - 订单状态：另一个消费组 `strategy-signal-status` 读 `order.events`，`source = STRATEGY` 且带 `idempotencyKey` 的事件更新对应信号的 `order_status`；终态（含 `REJECTED_LOCAL`、`SKIPPED`、`INVALID`）不再被覆盖。本地拒单没有订单事件，状态来自下单的响应。
+  - order 侧：策略订单以 `system:strategy` 代用户记 `ORDER_CREATE`，和用户订单一样受重置拒单检查（`ACCOUNT_RESETTING`）、R08 和用户令牌桶约束。
+  - 重置联动：strategy `POST /internal/users/{userId}/pause-all`（`svc-account`，契约 `libs/strategy-api`）逐个暂停该用户运行中的实例，每个记 `STRATEGY_PAUSE`（执行者 `system:account-reset`，代该用户），返回暂停数；重复调用返回 0。运行器在下一次重算时停止。
 - **定投（P7-T07，用户决定 2026-12-09：从启动时刻起按间隔执行；暂停期间不补；启动时和每次买入前都按当前规则检查金额下限）：**
   - 逻辑在 `strategy/DcaLogic`（工厂 `DcaLogicFactory`），由时间驱动、不读 K 线。买入时点是 `started_at + k × 间隔`（`1h` / `1d` = 24 小时 / `1w` = 7 天，UTC），启动时立即买第一次；每次市价按 `notional` = 每次金额买入。`RunningInstance` 因此带上 `startedAt`，同一次启动的计划在任何服务实例上都相同。
   - **补执行只一次：** 定时回调迟到（接管、服务中断）跨过多个买入时点时，只为最近的那个时点买一次，原因写 `(once for N due buys missed)`，下一次是它之后的时点。信号的触发时间是买入时点，信号 ID 由此确定，两个持有者短暂同时运行也只存一条。
@@ -913,6 +920,12 @@ sequenceDiagram
 | --- | --- | --- |
 | `OrderEvent` | `order.events`（key = userId） | `eventType`：`OrderAccepted` / `OrderRejected` / `OrderFilled`（部分或全部成交）/ `OrderCanceled` / `OrderExpired`；`orderId`、`clientOrderId`、`userId`、`symbol`、`side`、`type`、`tif`、`source`、`status`（事件后的订单状态）、`qty` / `notional` / `limitPrice`（可空）、`alpacaOrderId`（可空）、`filledQty`（事件后的累计成交量）、`avgFillPrice`（可空）、`fillQty` / `fillPrice`（只有 `OrderFilled` 有，本次成交）、`rejectReason`（只有 `OrderRejected` 有）、`idempotencyKey`（下单时的 Idempotency-Key，策略订单就是信号 ID；P7-T06 新增，可空，旧事件为 `null`） |
 
+策略事件（P7-T09）：
+
+| 事件 | Topic | 字段 |
+| --- | --- | --- |
+| `StrategySignal` | `strategy.signals`（key = 实例 ID） | `signalId`（确定性 UUID，下单的幂等键）、`instanceId`、`strategyType`、`userId`、`symbol`、`action`、`side` / `orderType` / `qty` / `notional` / `limitPrice`（可空）、`reason`、`triggeredAt` |
+
 - 只有 Alpaca 报告或决定的变化发事件：`REJECTED_LOCAL`（冻结已在本地释放或从未发生）和 `UNKNOWN` 不发。事件经 Outbox 写入，与状态变化同一事务。
 
 审计事件（P6-T01，字段即 5.9.2 的审计记录）：
@@ -996,16 +1009,18 @@ sequenceDiagram
 | order → ledger | REST | `POST /internal/freezes`、`DELETE /internal/freezes/{orderId}` |
 | account → ledger | REST | `POST /internal/accounts/{userId}/provision`、`GET /internal/accounts/{userId}/balances`、`POST /internal/accounts/{userId}/reset` |
 | account → order | REST | `POST /internal/users/{userId}/cancel-all`、`POST /internal/orders`（系统卖单） |
-| account → strategy | REST | `POST /internal/users/{userId}/pause-all` |
+| account → strategy | REST | `POST /internal/users/{userId}/pause-all`（返回 `paused`，契约 `libs/strategy-api`，P7-T09） |
+| strategy → order | REST | `POST /internal/orders`（`source = STRATEGY`，信号 ID 为幂等键，P7-T09） |
+| strategy → ledger | REST | `GET /internal/accounts/{userId}/balances`（卖出按可用余额截断，P7-T09） |
 | strategy → market-data | REST | `GET /internal/market/{symbol}/bars?tf&from&to&limit`（接管后补读历史 K 线，P7-T05） |
 | risk → ledger | REST | `GET /internal/portfolio/{userId}/summary`（R06 / R07，`pf:summary` 缓存缺失时，P7-T02） |
 
 内部调用使用 Keycloak client_credentials 令牌 + mTLS，按 scope 授权。
 
-- **实现（P4-T04）：** 每个服务的 `/internal/**` 要求 scope `internal.<服务名>`（common-web 默认规则，`crypto-trading.security.internal-scope` 可改）。授予：`svc-account` → `internal.ledger`、`internal.order`、`internal.strategy`；`svc-order` → `internal.ledger`；`svc-strategy` → `internal.order`（P7 策略下单）、`internal.market-data`（P7-T05，读取历史 K 线）；`svc-risk` → `internal.ledger`（P7-T02，读取持仓汇总）。服务客户端的令牌只带 `basic` 和这些 scope，没有 realm 角色，所以也调不了 `/api/admin/**`；用户令牌没有 internal scope。调用方用 common-web 的 `InternalHttpClients`（HTTP Interface + LoadBalancer，client_credentials 令牌自动获取、全服务共用、过期前 60 秒或收到 401 / 403 后重新获取）。
+- **实现（P4-T04）：** 每个服务的 `/internal/**` 要求 scope `internal.<服务名>`（common-web 默认规则，`crypto-trading.security.internal-scope` 可改）。授予：`svc-account` → `internal.ledger`、`internal.order`、`internal.strategy`；`svc-order` → `internal.ledger`；`svc-strategy` → `internal.order`（P7-T09 策略下单）、`internal.market-data`（P7-T05，读取历史 K 线）、`internal.ledger`（P7-T09，卖出按可用余额截断）；`svc-risk` → `internal.ledger`（P7-T02，读取持仓汇总）。服务客户端的令牌只带 `basic` 和这些 scope，没有 realm 角色，所以也调不了 `/api/admin/**`；用户令牌没有 internal scope。调用方用 common-web 的 `InternalHttpClients`（HTTP Interface + LoadBalancer，client_credentials 令牌自动获取、全服务共用、过期前 60 秒或收到 401 / 403 后重新获取）。
 - gateway 在安全检查和路由之前对 `/internal` 及其下所有路径直接返回 404，即使 Nacos 里误加了路由也不会转发。
 - `POST /internal/accounts/{userId}/provision` 总是返回 200：`fundingStatus`（`FUNDED` / `INSUFFICIENT_PLATFORM_FUNDS`）、`newlyFunded`（只有真正划拨的那次为 true）、用户各资产余额。资金不足时只建余额行、不划拨，之后可以再调。`POST /internal/freezes` 新建返回 201、重复返回 200；`DELETE /internal/freezes/{orderId}` 幂等返回 204。
-- 重置相关（P6-T07）：ledger `GET /internal/accounts/{userId}/balances` 返回各资产余额；`POST /internal/accounts/{userId}/reset`（`resetId`）按重置 ID 幂等，有冻结余额时 409 `RESET_NOT_READY`，返回 `fundingStatus` 和新余额。order `POST /internal/orders` 只接受 `source = RESET`，一律 202 返回订单当前状态（`finished` 表示已终态），同一 `(userId, idempotencyKey)` 重复调用返回同一订单；`POST /internal/users/{userId}/cancel-all` 对可撤订单置 `CANCEL_REQUESTED` 并发撤单，返回仍未终态的订单数 `openOrders`。两者都以 `system:account-reset` 代用户记审计。
+- 重置相关（P6-T07）：ledger `GET /internal/accounts/{userId}/balances` 返回各资产余额；`POST /internal/accounts/{userId}/reset`（`resetId`）按重置 ID 幂等，有冻结余额时 409 `RESET_NOT_READY`，返回 `fundingStatus` 和新余额。order `POST /internal/orders` 接受 `source = RESET` / `STRATEGY`（P7-T09；策略订单以 `system:strategy` 代用户记审计，和用户订单一样经过重置拒单检查和用户令牌桶），一律 202 返回订单当前状态（`finished` 表示已终态），同一 `(userId, idempotencyKey)` 重复调用返回同一订单；`POST /internal/users/{userId}/cancel-all` 对可撤订单置 `CANCEL_REQUESTED` 并发撤单，返回仍未终态的订单数 `openOrders`。两者都以 `system:account-reset` 代用户记审计。
 
 ### 7.3 浏览器 WebSocket 协议（market-data）
 

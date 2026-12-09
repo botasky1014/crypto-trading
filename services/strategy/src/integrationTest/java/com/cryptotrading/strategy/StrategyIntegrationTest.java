@@ -6,21 +6,28 @@ import static org.mockito.BDDMockito.given;
 
 import com.cryptotrading.events.EventClasses;
 import com.cryptotrading.events.audit.AuditEvent;
+import com.cryptotrading.events.order.OrderEvent;
+import com.cryptotrading.events.strategy.StrategySignal;
 import com.cryptotrading.strategy.model.dto.RunningInstance;
 import com.cryptotrading.strategy.model.dto.SignalDraft;
 import com.cryptotrading.strategy.model.enums.StrategyType;
+import com.cryptotrading.strategy.service.SignalExecutionService;
 import com.cryptotrading.strategy.service.SignalService;
 import com.cryptotrading.strategy.strategy.SignalIds;
 import com.redis.testcontainers.RedisContainer;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +45,8 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.client.RestClient;
@@ -90,6 +99,26 @@ class StrategyIntegrationTest {
     @Autowired
     SignalService signals;
 
+    @Autowired
+    SignalExecutionService executor;
+
+    static final ExecutorStandIn STAND_IN = newStandIn();
+
+    static ExecutorStandIn newStandIn() {
+        try {
+            return new ExecutorStandIn();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @DynamicPropertySource
+    static void standIn(DynamicPropertyRegistry registry) {
+        registry.add("crypto-trading.internal-client.token-uri", () -> STAND_IN.url() + "/token");
+        registry.add("crypto-trading.internal-client.urls.order", STAND_IN::url);
+        registry.add("crypto-trading.internal-client.urls.ledger", STAND_IN::url);
+    }
+
     @MockitoBean
     JwtDecoder jwtDecoder;
 
@@ -102,7 +131,8 @@ class StrategyIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        jdbc.execute("TRUNCATE audit_outbox, signal, strategy_instance");
+        jdbc.execute("TRUNCATE audit_outbox, outbox, signal, strategy_instance");
+        STAND_IN.clear();
         redis.delete("md:assets");
         redis.opsForHash()
                 .putAll(
@@ -131,6 +161,7 @@ class StrategyIntegrationTest {
                     .subject(subject)
                     .claim("preferred_username", subject.substring(0, 5))
                     .claim("realm_access", Map.of("roles", List.of("user")))
+                    .claim("scope", subject.startsWith("svc-") ? "internal.strategy" : "")
                     .issuedAt(Instant.now())
                     .expiresAt(Instant.now().plusSeconds(300))
                     .build();
@@ -458,6 +489,177 @@ class StrategyIntegrationTest {
                 .satisfies(row -> assertThat((BigDecimal) row.get("notional")).isEqualByComparingTo("25"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM signal", Integer.class))
                 .isEqualTo(1);
+        // P7-T09: its strategy.signals message, written once with the row.
+        assertThat(outboxSignals()).singleElement().satisfies(event -> {
+            assertThat(event.getSignalId()).isEqualTo(signalId);
+            assertThat(event.getInstanceId()).isEqualTo(id);
+            assertThat(event.getStrategyType()).isEqualTo("DCA");
+            assertThat(event.getUserId()).isEqualTo(ALICE);
+            assertThat(event.getSide()).isEqualTo("BUY");
+            assertThat(event.getNotional()).isEqualByComparingTo("25");
+            assertThat(event.getTriggeredAt()).isEqualTo(at);
+        });
+        assertThat(jdbc.queryForObject("SELECT msg_key FROM outbox", String.class))
+                .isEqualTo(Long.toString(id));
+    }
+
+    List<StrategySignal> outboxSignals() {
+        return jdbc.query("SELECT payload FROM outbox WHERE topic = 'strategy.signals' ORDER BY id", (rs, row) -> {
+            try {
+                return StrategySignal.getDecoder().decode(rs.getBytes("payload"));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+    }
+
+    /** Inserts the signal row as the runner does and returns its message, as the executor receives it. */
+    StrategySignal stored(long instanceId, String side, @Nullable String qty, @Nullable String notional) {
+        RunningInstance instance =
+                new RunningInstance(instanceId, ALICE, StrategyType.MA_CROSS, "BTC/USD", "{}", 0, Instant.EPOCH);
+        Instant at = Instant.parse("2026-12-09T10:00:00Z");
+        String id = SignalIds.of(instanceId, at, side);
+        signals.record(
+                instance,
+                id,
+                new SignalDraft(
+                        side,
+                        side,
+                        "MARKET",
+                        qty == null ? null : new BigDecimal(qty),
+                        notional == null ? null : new BigDecimal(notional),
+                        null,
+                        "test",
+                        at));
+        return outboxSignals().stream()
+                .filter(event -> event.getSignalId().equals(id))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    Map<String, Object> signalRow(String id) {
+        return jdbc.queryForMap("SELECT order_id, order_status FROM signal WHERE id = ?", id);
+    }
+
+    /** P7-T09: a signal delivered twice gets one order (the signal id is the key); the order is on the signal. */
+    @Test
+    void theExecutorPlacesOneOrderPerSignalAndFollowsItsStatus() {
+        long id = createdId(ALICE, "MA_CROSS", MA);
+        StrategySignal buy = stored(id, "BUY", null, "25");
+
+        executor.execute(buy);
+        executor.execute(buy);
+
+        assertThat(STAND_IN.orders)
+                .hasSize(2)
+                .allSatisfy(body -> assertThat(body)
+                        .contains(
+                                "\"idempotencyKey\":\"" + buy.getSignalId() + "\"",
+                                "\"source\":\"STRATEGY\"",
+                                "\"userId\":\"" + ALICE + "\"",
+                                "\"type\":\"MARKET\"",
+                                "\"tif\":\"IOC\"",
+                                "\"notional\":25"));
+        assertThat(STAND_IN.orderIds).hasSize(1);
+        long orderId = STAND_IN.orderIds.get(buy.getSignalId());
+        assertThat(signalRow(buy.getSignalId()))
+                .containsEntry("order_id", orderId)
+                .containsEntry("order_status", "FUNDS_FROZEN");
+
+        // order.events keeps the status current; a final status is not replaced by a late placement answer, and
+        // events of other orders change nothing.
+        executor.track(orderEvent(orderId, buy.getSignalId(), "FILLED"));
+        executor.execute(buy);
+        executor.track(orderEvent(orderId + 1, "0fa3e1b2-0000-4000-8000-000000000000", "CANCELED"));
+        assertThat(signalRow(buy.getSignalId())).containsEntry("order_status", "FILLED");
+    }
+
+    @Test
+    void aSellIsCappedAtTheAvailableCoinOrSkippedBelowTheMinimum() {
+        long id = createdId(ALICE, "MA_CROSS", MA);
+        // Bought 0.0025, the fee took 0.0000063 of it.
+        STAND_IN.balances.put(ALICE, "[{\"asset\":\"BTC\",\"available\":\"0.0024937\",\"frozen\":\"0\"}]");
+        StrategySignal sell = stored(id, "SELL", "0.0025", null);
+
+        executor.execute(sell);
+
+        // Rounded down to the pair's qtyIncrement 0.000001.
+        assertThat(STAND_IN.orders).singleElement().asString().contains("\"qty\":0.002493", "\"side\":\"SELL\"");
+
+        STAND_IN.clear();
+        STAND_IN.balances.put(ALICE, "[{\"asset\":\"BTC\",\"available\":\"0.00005\",\"frozen\":\"0\"}]");
+        long other = createdId(ALICE, "MA_CROSS", MA);
+        StrategySignal tooSmall = stored(other, "SELL", "0.0025", null);
+        executor.execute(tooSmall);
+        assertThat(STAND_IN.orders).isEmpty();
+        assertThat(signalRow(tooSmall.getSignalId())).containsEntry("order_status", "SKIPPED");
+    }
+
+    @Test
+    void aRequestOrderRefusesIsNotSentAgain() {
+        long id = createdId(ALICE, "MA_CROSS", MA);
+        STAND_IN.orderStatus = 400;
+        StrategySignal buy = stored(id, "BUY", null, "25");
+
+        executor.execute(buy);
+
+        assertThat(signalRow(buy.getSignalId())).containsEntry("order_status", "INVALID");
+        assertThat(STAND_IN.orders).hasSize(1);
+    }
+
+    static OrderEvent orderEvent(long orderId, String key, String status) {
+        return OrderEvent.newBuilder()
+                .setEventId(UUID.randomUUID())
+                .setEventType("OrderFilled")
+                .setOccurredAt(Instant.parse("2026-12-09T10:00:01Z"))
+                .setProducer("order")
+                .setOrderId(orderId)
+                .setClientOrderId("ct-" + orderId)
+                .setUserId(ALICE)
+                .setSymbol("BTC/USD")
+                .setSide("BUY")
+                .setType("MARKET")
+                .setTif("IOC")
+                .setSource("STRATEGY")
+                .setStatus(status)
+                .setFilledQty(new BigDecimal("0.0025").setScale(18))
+                .setIdempotencyKey(key)
+                .build();
+    }
+
+    /** P7-T09: a reset pauses all running instances of the user, audited as the reset on behalf of the user. */
+    @Test
+    void pauseAllPausesTheUsersRunningInstances() {
+        long first = createdId(ALICE, "DCA", DCA);
+        long second = createdId(ALICE, "MA_CROSS", MA);
+        createdId(ALICE, "DCA", DCA);
+        long bobs = createdId(BOB, "DCA", DCA);
+        for (long id : List.of(first, second)) {
+            call(HttpMethod.POST, ALICE, "/api/strategies/" + id + "/start");
+        }
+        call(HttpMethod.POST, BOB, "/api/strategies/" + bobs + "/start");
+
+        ResponseEntity<Map<String, Object>> response =
+                call(HttpMethod.POST, "svc-account", "/internal/users/" + ALICE + "/pause-all");
+        ResponseEntity<Map<String, Object>> again =
+                call(HttpMethod.POST, "svc-account", "/internal/users/" + ALICE + "/pause-all");
+
+        assertThat(response.getBody()).containsEntry("paused", 2);
+        assertThat(again.getBody()).containsEntry("paused", 0);
+        assertThat(jdbc.queryForList("SELECT status FROM strategy_instance ORDER BY id", String.class))
+                .containsExactly("PAUSED", "PAUSED", "PAUSED", "RUNNING");
+        assertThat(AuditRecords.of(jdbc, "STRATEGY", String.valueOf(second)))
+                .last()
+                .satisfies(event -> {
+                    assertThat(event.getAction()).isEqualTo("STRATEGY_PAUSE");
+                    assertThat(event.getActorId()).isEqualTo("system:account-reset");
+                    assertThat(event.getOnBehalfOf()).isEqualTo(ALICE);
+                });
+        // Users cannot call it (no internal scope).
+        assertThat(call(HttpMethod.POST, ALICE, "/internal/users/" + ALICE + "/pause-all")
+                        .getStatusCode()
+                        .value())
+                .isEqualTo(403);
     }
 
     /** P7-T07: starting checks the parameters again, against the pair's current minimum order value. */
