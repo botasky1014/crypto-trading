@@ -22,12 +22,35 @@ public class StrategyProperties {
 
     private RuntimeSettings runtime = new RuntimeSettings();
 
+    private Grid grid = new Grid();
+
     @Getter
     @Setter
     public static class Dca {
 
         /** Intervals a DCA instance may use: a subset of the schema's 1h, 1d, 1w. */
         private List<String> intervals = new ArrayList<>(List.of("1h", "1d", "1w"));
+    }
+
+    /** Grid instances (design.md 5.7.2, P7-T08); defaults in code, not in Nacos. */
+    @Getter
+    @Setter
+    public static class Grid {
+
+        /** A rejected, expired or canceled order of a level is placed again after this (as a new signal). */
+        private Duration retryAfter = Duration.ofMinutes(5);
+
+        /**
+         * At most this many orders per {@link #batchInterval} per instance: a grid's first orders go in batches, so
+         * they stay within the user's token bucket and risk R05.
+         */
+        private int batchSize = 10;
+
+        /** The batch window; also how often a grid reads the last price and its orders' statuses. */
+        private Duration batchInterval = Duration.ofMinutes(1);
+
+        /** How often the open orders of paused and deleted instances are canceled (job/InactiveOrdersCancelJob). */
+        private Duration cancelInterval = Duration.ofSeconds(15);
     }
 
     /** Execution of running instances (design.md 5.7.2, P7-T05); defaults in code, not in Nacos. */

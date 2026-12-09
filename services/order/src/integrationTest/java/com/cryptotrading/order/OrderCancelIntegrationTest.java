@@ -8,6 +8,7 @@ import com.cryptotrading.alpaca.client.AlpacaTradingApi;
 import com.cryptotrading.alpaca.stream.StreamState;
 import com.cryptotrading.alpaca.stream.TradeUpdatesStream;
 import com.cryptotrading.api.order.CancelAllResponse;
+import com.cryptotrading.api.order.SystemOrderResponse;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.leader.LeaderState;
 import com.cryptotrading.common.web.paging.PageResponse;
@@ -237,6 +238,32 @@ class OrderCancelIntegrationTest {
             assertThat(event.getActorId()).isEqualTo("system:account-reset");
             assertThat(event.getOnBehalfOf()).isEqualTo("alice");
         });
+    }
+
+    /** P7-T08: a paused grid's orders, one by one; the answer is the order as it is, never a refusal. */
+    @Test
+    void aStrategyCancelOfOneOrderAnswersItsStatus() {
+        long open = accepted("alice");
+        long notAtAlpacaYet = order("alice", "BTC/USD", OrderStatus.UNKNOWN);
+        long bobs = accepted("bob");
+
+        assertThat(internal.cancel("alice", open).status()).isEqualTo("CANCEL_REQUESTED");
+        await().atMost(WAIT).until(() -> status(open).equals("CANCELED"));
+        SystemOrderResponse again = internal.cancel("alice", open);
+        assertThat(again.status()).isEqualTo("CANCELED");
+        assertThat(again.finished()).isTrue();
+        assertThat(internal.cancel("alice", notAtAlpacaYet).status()).isEqualTo("UNKNOWN");
+        assertThatThrownBy(() -> internal.cancel("alice", bobs))
+                .satisfies(e -> assertThat(code(e)).isEqualTo(OrderErrorCode.ORDER_NOT_FOUND));
+
+        assertThat(status(bobs)).isEqualTo("ACCEPTED");
+        assertThat(status(notAtAlpacaYet)).isEqualTo("UNKNOWN");
+        // Recorded as the strategy on behalf of the user; the answers without a cancel record nothing.
+        assertThat(cancelRecords(open)).singleElement().satisfies(event -> {
+            assertThat(event.getActorId()).isEqualTo("system:strategy");
+            assertThat(event.getOnBehalfOf()).isEqualTo("alice");
+        });
+        assertThat(cancelRecords(notAtAlpacaYet)).isEmpty();
     }
 
     @Test

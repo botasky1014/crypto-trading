@@ -63,4 +63,13 @@ public class InternalOrderController {
         return AuditContext.callAsSystem(
                 RESET_ACTOR, () -> AuditContext.callOnBehalfOf(userId, () -> cancelService.cancelAll(userId)));
     }
+
+    /** The cancel of one of the user's orders for a paused strategy (P7-T08); the order as it is now. */
+    @PostMapping("/users/{userId}/orders/{orderId}/cancel")
+    public SystemOrderResponse cancel(@PathVariable String userId, @PathVariable long orderId) {
+        return AuditContext.callAsSystem(
+                STRATEGY_ACTOR,
+                () -> AuditContext.callOnBehalfOf(
+                        userId, () -> SystemOrderConverter.toResponse(cancelService.cancelIfOpen(userId, orderId))));
+    }
 }

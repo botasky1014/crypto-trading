@@ -13,6 +13,10 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -109,5 +113,17 @@ public class SignalServiceImpl implements SignalService {
 
     private static @Nullable BigDecimal storage(@Nullable BigDecimal value) {
         return value == null ? null : value.setScale(STORAGE_SCALE);
+    }
+
+    @Override
+    public Map<String, String> orderStatuses(Collection<String> ids) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> statuses = new HashMap<>();
+        for (Signal signal : signals.selectWithStatus(ids)) {
+            statuses.put(Objects.requireNonNull(signal.getId()), Objects.requireNonNull(signal.getOrderStatus()));
+        }
+        return statuses;
     }
 }

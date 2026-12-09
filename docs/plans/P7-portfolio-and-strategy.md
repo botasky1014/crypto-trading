@@ -364,11 +364,26 @@
 - 启动时只在当前价（`md:last`）以下的格位挂限价买单；第 i 格买单成交后在第 i+1 格挂卖单，第 i 格卖单成交后在第 i−1 格挂买单。只需要 USD，卖出的都是网格自己买到的币。格位 = 下限 + i × (上限 − 下限) / 格数，i = 0..格数。
 - 挂单被拒（R08 与其他用户挂单交叉、余额不足、Alpaca 403）或过期时，该格位稍后重挂（延迟 `strategy.grid.retry-after`，默认 5 分钟，每次是新的信号），每次被拒记一条警告。
 - "价格超出区间时不再补单"：最新价在 [下限, 上限] 之外时不挂新单（反向单和重挂都等待），已有挂单保留；价格回到区间内后再挂等待中的单。
+- 暂停撤单（第二次确认，2026-12-09）：order 新增内部接口 `POST /internal/users/{userId}/orders/{orderId}/cancel`（`libs/order-api`，以 `system:strategy` 代用户记审计，扣用户令牌桶，总是返回订单当前状态）；strategy 的定时任务（ShedLock）对 `PAUSED` / `DELETED` 实例的每笔未终态订单调用它，重复到全部终态（还没被 Alpaca 接受的订单下一轮再撤）。
+- 再次启动（同上）：参数没改时沿用格子状态——持币的格子重新挂卖单，持 USD 的格子只在当前价以下重新挂买单；暂停期间改过参数就重新布网格，之前买到的币留在用户余额里（记日志）。
 
 **Checklist：**
-- [ ] 订单与网格格位一一对应
-- [ ] 暂停后无残留挂单
-- [ ] 每用户配额消耗可控（启动时挂单数受令牌桶约束，分批提交）
+- [x] 订单与网格格位一一对应
+- [x] 暂停后无残留挂单
+- [x] 每用户配额消耗可控（启动时挂单数受令牌桶约束，分批提交）
+
+**完成说明（2026-12-09）：**
+- 实现见 design.md 5.7.2"网格（P7-T08）"：
+  - strategy：`strategy/GridLogic` / `GridLogicFactory` / `GridParams` / `GridState`；`StrategyContext` 新增 `lastPrice`（`md:last`，经 `PairRulesClient`）和 `orderStatuses`（`signal` 表）；`SignalDraft.key`（网格信号 ID 由启动时刻 + 格子 + 方向 + 上一个信号 ID 决定，旧信号 ID 不变）；参数 `strategy.grid.*`（`retry-after` 5 分钟、`batch-size` 10、`batch-interval` 1 分钟、`cancel-interval` 15 秒）。
+  - 暂停撤单：order 新内部接口 `POST /internal/users/{userId}/orders/{orderId}/cancel`（`CancelService.cancelIfOpen`，契约 `strategy_cancel`）；strategy `job/InactiveOrdersCancelJob`（ShedLock，迁移 `V2__strategy_grid.sql` 建 `shedlock` 和未终态订单的部分索引）→ `SignalExecutionService.cancelOrdersOfInactiveInstances`；执行器不为非 `RUNNING` 实例的信号下单（`SKIPPED`）。
+  - 实现中补充的决定：价格在区间外时不布网格（等价格回到区间内），否则从区间下方启动的网格永远不会挂单。
+- 验证：
+  - 单元测试 `GridLogicTest`（10 个）：格位取整；启动只在当前价以下挂买单、每批 2 笔、近价优先；买单成交在上一格挂卖单、卖单成交回原格买；被拒 5 分钟后作为新信号重挂；错过的成交从 `signal` 表补读；区间外不布网格、不挂新单，回到区间后再挂；接管后同一决定得到同一信号 ID；暂停后再启动沿用格子（撤掉的卖单立即重挂、当前价以下的买单重挂）；改参数后重新布网格。
+  - strategy 集成测试：暂停实例的信号不下单（`SKIPPED`）；暂停实例的挂单被逐笔撤销直到终态（`CANCEL_REQUESTED` → `CANCELED` 后不再调用），运行中实例的订单不动；原有执行器测试改为运行中实例。
+  - order 集成测试 `aStrategyCancelOfOneOrderAnswersItsStatus`：已接受的订单 `CANCEL_REQUESTED` → `CANCELED`，再撤返回 `CANCELED`（不报错），`UNKNOWN` 订单原样返回、不记审计，别人的订单 404；`ORDER_CANCEL` 执行者 `system:strategy`、代该用户。
+  - 契约测试：order → strategy `strategy_cancel`，生产方和消费方都通过。
+  - 本机连 mock（实例 9，BTC/USD 44700–45300、6 格、每格 0.0005）：最新价 45161.7 时布网格，在 44700–45100 挂 5 笔买单；45100 买单成交后 3 秒挂出 45200 卖单，卖单成交后在 45100 重新买入。暂停后撤单任务把 5 笔挂单全部撤成 `CANCELED`，mock 上没有未完结订单，`ORDER_CANCEL` 执行者 `system:strategy`、代该用户。参数不变再启动：恢复日志"4 buys and 0 sells to place"，当前价以下的 4 笔买单重新挂出；再次暂停后同样全部撤销。实例现为暂停。
+  - `./gradlew build` 通过。
 
 ---
 

@@ -16,10 +16,13 @@ import com.cryptotrading.strategy.strategy.SignalIds;
 import com.cryptotrading.strategy.strategy.StrategyContext;
 import com.cryptotrading.strategy.strategy.StrategyLogic;
 import com.cryptotrading.strategy.strategy.StrategyLogics;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -321,7 +324,10 @@ final class StrategyRunner {
 
         @Override
         public String emit(SignalDraft signal) {
-            String id = SignalIds.of(instance.id(), signal.triggeredAt(), signal.action());
+            String key = signal.key();
+            String id = key != null
+                    ? SignalIds.of(instance.id(), key)
+                    : SignalIds.of(instance.id(), signal.triggeredAt(), signal.action());
             signals.record(instance, id, signal);
             return id;
         }
@@ -329,6 +335,16 @@ final class StrategyRunner {
         @Override
         public Optional<PairRules> pairRules(String symbol) {
             return pairRules.find(symbol);
+        }
+
+        @Override
+        public Optional<BigDecimal> lastPrice(String symbol) {
+            return pairRules.lastPrice(symbol);
+        }
+
+        @Override
+        public Map<String, String> orderStatuses(Collection<String> signalIds) {
+            return signals.orderStatuses(signalIds);
         }
     }
 }

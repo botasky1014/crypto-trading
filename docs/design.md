@@ -662,6 +662,16 @@ message CheckResponse {
   - **补执行只一次：** 定时回调迟到（接管、服务中断）跨过多个买入时点时，只为最近的那个时点买一次，原因写 `(once for N due buys missed)`，下一次是它之后的时点。信号的触发时间是买入时点，信号 ID 由此确定，两个持有者短暂同时运行也只存一条。
   - **暂停不补：** 状态 JSON（`anchor`、`nextRunAt`、`retryAt`）的 `anchor` 与实例当前的 `started_at` 不同（暂停后再启动）时，按新的启动时刻重新开始，暂停期间的时点不买。
   - **金额下限：** 启动实例时（P7-T07 起所有类型）重新按当前交易对规则校验参数，不合格返回 400 `INVALID_STRATEGY_PARAMS`，实例保持暂停；每次买入前再按 `md:assets` 的当前最小下单额检查，低于下限或交易对不可交易时跳过这次（记警告），读不到 Redis 时 1 分钟后重试同一次买入（重试跨过下一个时点时同样只买一次）。
+- **网格（P7-T08，用户决定 2026-12-09：先做 P7-T09；启动只挂当前价以下的买单；被拒的格稍后重挂；价格出区间不补单；暂停时逐笔撤单；参数不变时再启动沿用格子状态）：**
+  - 逻辑在 `strategy/GridLogic`（工厂 `GridLogicFactory`），由订单事件和定时回调驱动、不读 K 线。格位 = 下限 + i × (上限 − 下限) / 格数（i = 0..格数），向下取整到 `priceIncrement`；格子 j 在格位 j 买、格位 j + 1 卖。
+  - **布网格：** 最新价（`md:last`，`StrategyContext.lastPrice`）在 [下限, 上限] 内时才布（否则等待）；格位低于最新价的格子挂限价买单（GTC，数量 `qtyPerGrid`），其余格子空闲（只用 USD）。
+  - **成交后：** 买单 `FILLED` 后在上一格位挂卖单（数量为成交量，执行器按可用余额截断），卖单 `FILLED` 后在原格位重新挂买单。部分成交后终止的买单只卖出已成交部分。状态来自 `order.events`，错过的（接管、暂停期间）由每次定时回调经 `StrategyContext.orderStatuses` 从 `signal` 表补读。
+  - **被拒 / 过期 / 撤销 / 跳过：** 该格在 `strategy.grid.retry-after`（默认 5 分钟）后作为新信号重挂，每次记一条警告。
+  - **价格出区间：** 不挂新单（反向单和重挂都等待），已有挂单保留。
+  - **配额：** 每个实例每 `strategy.grid.batch-interval`（默认 1 分钟）最多挂 `strategy.grid.batch-size`（默认 10）笔，离最新价近的先挂，使启动时的挂单不超出用户令牌桶（20 次 / 分钟）和 R05。
+  - **信号 ID：** 网格的决定没有自己的行情时间，`SignalDraft.key` = 启动时刻 + 格子 + 方向 + 该格上一个信号 ID，接管后重做同一决定得到同一 ID；`triggered_at` 是做出决定的时间。
+  - **暂停撤单：** 定时任务 `job/InactiveOrdersCancelJob`（ShedLock，每 `strategy.grid.cancel-interval` 默认 15 秒）对 `PAUSED` / `DELETED` 实例的每笔未终态订单调 order `POST /internal/users/{userId}/orders/{orderId}/cancel`（扣用户令牌桶，以 `system:strategy` 代用户记 `ORDER_CANCEL`；总是返回订单当前状态，未被 Alpaca 接受的订单下一轮再撤），直到全部终态。执行器对非 `RUNNING` 实例的信号不下单（记 `SKIPPED`），所以暂停前刚产生的信号不会留下挂单。适用于所有策略类型。
+  - **再次启动：** 参数没改时沿用格子（状态 JSON 的 `anchor` 与 `started_at` 不同）：先补读暂停期间结束的订单，持币的格子立即重挂卖单，持 USD 的格子只在当前价以下重挂买单，还没撤掉的挂单继续作为该格的订单。暂停期间改过参数就重新布网格，之前买到的币留在余额里（记日志）。
 
 ### 5.8 alpaca-mock
 
@@ -1010,7 +1020,7 @@ sequenceDiagram
 | account → ledger | REST | `POST /internal/accounts/{userId}/provision`、`GET /internal/accounts/{userId}/balances`、`POST /internal/accounts/{userId}/reset` |
 | account → order | REST | `POST /internal/users/{userId}/cancel-all`、`POST /internal/orders`（系统卖单） |
 | account → strategy | REST | `POST /internal/users/{userId}/pause-all`（返回 `paused`，契约 `libs/strategy-api`，P7-T09） |
-| strategy → order | REST | `POST /internal/orders`（`source = STRATEGY`，信号 ID 为幂等键，P7-T09） |
+| strategy → order | REST | `POST /internal/orders`（`source = STRATEGY`，信号 ID 为幂等键，P7-T09）；`POST /internal/users/{userId}/orders/{orderId}/cancel`（撤销暂停实例的挂单，返回订单当前状态，P7-T08） |
 | strategy → ledger | REST | `GET /internal/accounts/{userId}/balances`（卖出按可用余额截断，P7-T09） |
 | strategy → market-data | REST | `GET /internal/market/{symbol}/bars?tf&from&to&limit`（接管后补读历史 K 线，P7-T05） |
 | risk → ledger | REST | `GET /internal/portfolio/{userId}/summary`（R06 / R07，`pf:summary` 缓存缺失时，P7-T02） |

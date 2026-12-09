@@ -31,6 +31,16 @@ public interface CancelService {
     CancelAllResponse cancelAll(String userId);
 
     /**
+     * The cancel of one order for a system caller (a paused strategy's orders, P7-T08): like {@link #cancel} with the
+     * user's bucket, but an order that is final or not cancelable yet (not accepted by Alpaca) is returned as it is
+     * instead of refused.
+     *
+     * @throws com.cryptotrading.common.core.error.BusinessException ORDER_NOT_FOUND when it is not the user's,
+     *     TOO_MANY_REQUESTS without a token
+     */
+    OrderResponse cancelIfOpen(String userId, long orderId);
+
+    /**
      * Sends the cancel of a CANCEL_REQUESTED order again (Alpaca still shows it open), with a global ORDER token.
      *
      * @return false when nothing was sent (no token)

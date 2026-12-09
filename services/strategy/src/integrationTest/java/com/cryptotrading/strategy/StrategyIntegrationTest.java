@@ -544,7 +544,7 @@ class StrategyIntegrationTest {
     /** P7-T09: a signal delivered twice gets one order (the signal id is the key); the order is on the signal. */
     @Test
     void theExecutorPlacesOneOrderPerSignalAndFollowsItsStatus() {
-        long id = createdId(ALICE, "MA_CROSS", MA);
+        long id = running(createdId(ALICE, "MA_CROSS", MA));
         StrategySignal buy = stored(id, "BUY", null, "25");
 
         executor.execute(buy);
@@ -576,7 +576,7 @@ class StrategyIntegrationTest {
 
     @Test
     void aSellIsCappedAtTheAvailableCoinOrSkippedBelowTheMinimum() {
-        long id = createdId(ALICE, "MA_CROSS", MA);
+        long id = running(createdId(ALICE, "MA_CROSS", MA));
         // Bought 0.0025, the fee took 0.0000063 of it.
         STAND_IN.balances.put(ALICE, "[{\"asset\":\"BTC\",\"available\":\"0.0024937\",\"frozen\":\"0\"}]");
         StrategySignal sell = stored(id, "SELL", "0.0025", null);
@@ -588,7 +588,7 @@ class StrategyIntegrationTest {
 
         STAND_IN.clear();
         STAND_IN.balances.put(ALICE, "[{\"asset\":\"BTC\",\"available\":\"0.00005\",\"frozen\":\"0\"}]");
-        long other = createdId(ALICE, "MA_CROSS", MA);
+        long other = running(createdId(ALICE, "MA_CROSS", MA));
         StrategySignal tooSmall = stored(other, "SELL", "0.0025", null);
         executor.execute(tooSmall);
         assertThat(STAND_IN.orders).isEmpty();
@@ -597,7 +597,7 @@ class StrategyIntegrationTest {
 
     @Test
     void aRequestOrderRefusesIsNotSentAgain() {
-        long id = createdId(ALICE, "MA_CROSS", MA);
+        long id = running(createdId(ALICE, "MA_CROSS", MA));
         STAND_IN.orderStatus = 400;
         StrategySignal buy = stored(id, "BUY", null, "25");
 
@@ -605,6 +605,51 @@ class StrategyIntegrationTest {
 
         assertThat(signalRow(buy.getSignalId())).containsEntry("order_status", "INVALID");
         assertThat(STAND_IN.orders).hasSize(1);
+    }
+
+    /** Marks the instance RUNNING (no runner: the runtime is off in these tests). */
+    long running(long id) {
+        jdbc.update("UPDATE strategy_instance SET status = 'RUNNING' WHERE id = ?", id);
+        return id;
+    }
+
+    /** P7-T08: a signal decided just before a pause places no order. */
+    @Test
+    void aSignalOfAPausedInstancePlacesNoOrder() {
+        long id = createdId(ALICE, "MA_CROSS", MA);
+        StrategySignal buy = stored(id, "BUY", null, "25");
+
+        executor.execute(buy);
+
+        assertThat(STAND_IN.orders).isEmpty();
+        assertThat(signalRow(buy.getSignalId())).containsEntry("order_status", "SKIPPED");
+    }
+
+    /** P7-T08: the open orders of paused instances are canceled until final; those of running ones are left. */
+    @Test
+    void theOrdersOfPausedInstancesAreCanceledUntilFinal() {
+        long paused = running(createdId(ALICE, "MA_CROSS", MA));
+        long active = running(createdId(ALICE, "MA_CROSS", MA));
+        StrategySignal resting = stored(paused, "BUY", null, "25");
+        StrategySignal done = stored(paused, "SELL", "0.001", null);
+        StrategySignal kept = stored(active, "BUY", null, "25");
+        STAND_IN.balances.put(ALICE, "[{\"asset\":\"BTC\",\"available\":\"1\",\"frozen\":\"0\"}]");
+        for (StrategySignal signal : List.of(resting, done, kept)) {
+            executor.execute(signal);
+        }
+        long restingOrder = STAND_IN.orderIds.get(resting.getSignalId());
+        executor.track(orderEvent(STAND_IN.orderIds.get(done.getSignalId()), done.getSignalId(), "FILLED"));
+        jdbc.update("UPDATE strategy_instance SET status = 'PAUSED' WHERE id = ?", paused);
+
+        assertThat(executor.cancelOrdersOfInactiveInstances(100)).isEqualTo(1);
+        assertThat(signalRow(resting.getSignalId())).containsEntry("order_status", "CANCEL_REQUESTED");
+        STAND_IN.cancelAnswers.put(restingOrder, "CANCELED");
+        assertThat(executor.cancelOrdersOfInactiveInstances(100)).isEqualTo(1);
+        assertThat(executor.cancelOrdersOfInactiveInstances(100)).isZero();
+
+        assertThat(STAND_IN.cancels).containsExactly(restingOrder, restingOrder);
+        assertThat(signalRow(resting.getSignalId())).containsEntry("order_status", "CANCELED");
+        assertThat(signalRow(kept.getSignalId())).containsEntry("order_status", "FUNDS_FROZEN");
     }
 
     static OrderEvent orderEvent(long orderId, String key, String status) {

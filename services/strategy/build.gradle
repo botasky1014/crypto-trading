@@ -31,6 +31,8 @@ dependencies {
     implementation 'io.micrometer:micrometer-core'
     // Pair rules written by market-data (md:assets): tradable pairs and their minimums.
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
+    implementation 'net.javacrumbs.shedlock:shedlock-spring'
+    implementation 'net.javacrumbs.shedlock:shedlock-provider-jdbc-template'
     // Parameters are checked against the JSON Schema of their strategy type (strategy_def).
     implementation 'com.networknt:json-schema-validator'
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'

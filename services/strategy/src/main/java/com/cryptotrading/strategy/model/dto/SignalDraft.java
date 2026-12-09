@@ -16,6 +16,8 @@ import org.jspecify.annotations.Nullable;
  * @param notional amount in the quote asset (market buys)
  * @param reason why, in English
  * @param triggeredAt the market time of the decision, e.g. the close of the bar that triggered it
+ * @param key what identifies the decision instead of {@code triggeredAt} + {@code action}, for decisions without a
+ *     market time of their own (a grid level's next order, P7-T08); null for the default
  */
 public record SignalDraft(
         String action,
@@ -25,4 +27,19 @@ public record SignalDraft(
         @Nullable BigDecimal notional,
         @Nullable BigDecimal limitPrice,
         String reason,
-        Instant triggeredAt) {}
+        Instant triggeredAt,
+        @Nullable String key) {
+
+    /** A decision identified by its trigger time and action. */
+    public SignalDraft(
+            String action,
+            @Nullable String side,
+            @Nullable String orderType,
+            @Nullable BigDecimal qty,
+            @Nullable BigDecimal notional,
+            @Nullable BigDecimal limitPrice,
+            String reason,
+            Instant triggeredAt) {
+        this(action, side, orderType, qty, notional, limitPrice, reason, triggeredAt, null);
+    }
+}

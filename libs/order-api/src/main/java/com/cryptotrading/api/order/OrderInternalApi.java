@@ -31,4 +31,13 @@ public interface OrderInternalApi {
      */
     @PostExchange("/users/{userId}/cancel-all")
     CancelAllResponse cancelAll(@PathVariable String userId);
+
+    /**
+     * Requests the cancel of one order of the user (a paused strategy's resting orders, P7-T08) and answers the order
+     * as it is now. Never refuses because of the order's status: a final order, or one not accepted by Alpaca yet, is
+     * answered as it is (call again until it is final). 404 ORDER_NOT_FOUND when it is not the user's order; 429
+     * TOO_MANY_REQUESTS without a token of the user's bucket.
+     */
+    @PostExchange("/users/{userId}/orders/{orderId}/cancel")
+    SystemOrderResponse cancel(@PathVariable String userId, @PathVariable long orderId);
 }

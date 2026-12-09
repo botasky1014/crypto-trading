@@ -10,13 +10,15 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The pair rules market-data writes to the Redis Hash {@code md:assets} (symbol to its asset JSON, rewritten after
- * every sync). Redis errors are not caught here.
+ * What market-data keeps in Redis for a pair: its rules in the Hash {@code md:assets} (symbol to its asset JSON,
+ * rewritten after every sync) and its last trade price in {@code md:last:{symbol}} (P7-T08). Redis errors are not
+ * caught here.
  */
 @Component
 public class PairRulesClient {
 
     static final String ASSETS = "md:assets";
+    static final String LAST_PREFIX = "md:last:";
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -30,6 +32,12 @@ public class PairRulesClient {
     public Optional<PairRules> find(String symbol) {
         Object json = redis.opsForHash().get(ASSETS, symbol);
         return json == null ? Optional.empty() : parse(symbol, json.toString());
+    }
+
+    /** The last trade price of the pair (field {@code price} of {@code md:last:{symbol}}); empty when unknown. */
+    public Optional<BigDecimal> lastPrice(String symbol) {
+        Object price = redis.opsForHash().get(LAST_PREFIX + symbol, "price");
+        return price == null ? Optional.empty() : Optional.of(new BigDecimal(price.toString()));
     }
 
     static Optional<PairRules> parse(String symbol, String json) {

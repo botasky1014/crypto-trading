@@ -11,6 +11,7 @@ import com.cryptotrading.api.order.CancelAllResponse;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.core.error.CommonErrorCode;
 import com.cryptotrading.order.converter.OrderConverter;
+import com.cryptotrading.order.exception.OrderErrorCode;
 import com.cryptotrading.order.mapper.OrderMapper;
 import com.cryptotrading.order.model.dto.OrderResponse;
 import com.cryptotrading.order.model.entity.Order;
@@ -101,6 +102,27 @@ class CancelServiceImpl implements CancelService {
         send(requested, "requested");
         Order current = orders.selectById(orderId);
         return OrderConverter.toResponse(current == null ? requested : current);
+    }
+
+    @Override
+    public OrderResponse cancelIfOpen(String userId, long orderId) {
+        Order order = orders.selectById(orderId);
+        if (order == null || !userId.equals(order.getUserId())) {
+            throw new BusinessException(OrderErrorCode.ORDER_NOT_FOUND, "Order " + orderId + " not found");
+        }
+        if (!CANCELABLE.contains(order.getStatus())) {
+            return OrderConverter.toResponse(order);
+        }
+        try {
+            return cancel(userId, orderId);
+        } catch (BusinessException e) {
+            if (e.getErrorCode() != OrderErrorCode.ORDER_NOT_CANCELABLE) {
+                throw e;
+            }
+            // Changed meanwhile (filled, or canceled by someone else).
+            Order current = Objects.requireNonNull(orders.selectById(orderId));
+            return OrderConverter.toResponse(current);
+        }
     }
 
     @Override

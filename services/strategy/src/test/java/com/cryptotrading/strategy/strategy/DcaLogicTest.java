@@ -10,7 +10,9 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -51,6 +53,16 @@ class DcaLogicTest {
                     ? Optional.of(new PairRules(
                             symbol, new BigDecimal("0.0001"), new BigDecimal("0.000001"), new BigDecimal("0.01"), min))
                     : Optional.empty();
+        }
+
+        @Override
+        public Optional<BigDecimal> lastPrice(String symbol) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Map<String, String> orderStatuses(Collection<String> signalIds) {
+            throw new UnsupportedOperationException();
         }
     };
 

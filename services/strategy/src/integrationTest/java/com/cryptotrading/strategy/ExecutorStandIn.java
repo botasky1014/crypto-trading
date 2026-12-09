@@ -31,6 +31,10 @@ final class ExecutorStandIn implements AutoCloseable {
     final Map<String, String> balances = new ConcurrentHashMap<>();
     /** Status code to answer orders with (202, or e.g. 400). */
     volatile int orderStatus = 202;
+    /** Order ids of the cancel calls (P7-T08), in order. */
+    final List<Long> cancels = new CopyOnWriteArrayList<>();
+    /** What a cancel answers, by order id (default CANCEL_REQUESTED). */
+    final Map<Long, String> cancelAnswers = new ConcurrentHashMap<>();
 
     private final AtomicLong ids = new AtomicLong(500);
     private final HttpServer server;
@@ -45,6 +49,7 @@ final class ExecutorStandIn implements AutoCloseable {
                         "{\"access_token\":\"svc-strategy\",\"token_type\":\"Bearer\",\"expires_in\":300}"));
         server.createContext("/internal/orders", this::order);
         server.createContext("/internal/accounts", this::balances);
+        server.createContext("/internal/users", this::cancel);
         server.start();
     }
 
@@ -57,6 +62,8 @@ final class ExecutorStandIn implements AutoCloseable {
         orderIds.clear();
         balances.clear();
         orderStatus = 202;
+        cancels.clear();
+        cancelAnswers.clear();
     }
 
     private void order(HttpExchange exchange) throws IOException {
@@ -74,6 +81,20 @@ final class ExecutorStandIn implements AutoCloseable {
                 202,
                 "{\"orderId\":" + id + ",\"status\":\"FUNDS_FROZEN\",\"finished\":false,\"qty\":null,"
                         + "\"filledQty\":\"0\",\"rejectReason\":null}");
+    }
+
+    /** POST /internal/users/{userId}/orders/{orderId}/cancel. */
+    private void cancel(HttpExchange exchange) throws IOException {
+        String[] path = exchange.getRequestURI().getPath().split("/", -1);
+        long orderId = Long.parseLong(path[5]);
+        cancels.add(orderId);
+        String status = cancelAnswers.getOrDefault(orderId, "CANCEL_REQUESTED");
+        send(
+                exchange,
+                200,
+                "{\"orderId\":" + orderId + ",\"status\":\"" + status + "\",\"finished\":"
+                        + !"CANCEL_REQUESTED".equals(status) + ",\"qty\":\"0.001\",\"filledQty\":\"0\","
+                        + "\"rejectReason\":null}");
     }
 
     private void balances(HttpExchange exchange) throws IOException {

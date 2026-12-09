@@ -14,7 +14,12 @@ public final class SignalIds {
     private SignalIds() {}
 
     public static String of(long instanceId, Instant triggeredAt, String action) {
-        String name = "strategy-signal:" + instanceId + ":" + triggeredAt + ":" + action;
+        return of(instanceId, triggeredAt + ":" + action);
+    }
+
+    /** The id of a decision identified by a key of the instance's own (P7-T08). */
+    public static String of(long instanceId, String key) {
+        String name = "strategy-signal:" + instanceId + ":" + key;
         return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)).toString();
     }
 }

@@ -9,10 +9,15 @@ import com.cryptotrading.strategy.client.LedgerBalancesClient;
 import com.cryptotrading.strategy.client.OrderPlacementClient;
 import com.cryptotrading.strategy.client.PairRulesClient;
 import com.cryptotrading.strategy.mapper.SignalMapper;
+import com.cryptotrading.strategy.mapper.StrategyInstanceMapper;
 import com.cryptotrading.strategy.model.dto.PairRules;
+import com.cryptotrading.strategy.model.entity.Signal;
+import com.cryptotrading.strategy.model.entity.StrategyInstance;
+import com.cryptotrading.strategy.model.enums.StrategyStatus;
 import com.cryptotrading.strategy.service.SignalExecutionService;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,6 +27,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 
 /**
  * Places the orders of signals through order's internal API ({@code source = STRATEGY}, the signal id as
@@ -43,6 +49,7 @@ public class SignalExecutionServiceImpl implements SignalExecutionService {
     private final LedgerBalancesClient balances;
     private final PairRulesClient pairRules;
     private final SignalMapper signals;
+    private final StrategyInstanceMapper instances;
     private final Clock clock;
 
     public SignalExecutionServiceImpl(
@@ -50,11 +57,13 @@ public class SignalExecutionServiceImpl implements SignalExecutionService {
             LedgerBalancesClient balances,
             PairRulesClient pairRules,
             SignalMapper signals,
+            StrategyInstanceMapper instances,
             ObjectProvider<Clock> clock) {
         this.orders = orders;
         this.balances = balances;
         this.pairRules = pairRules;
         this.signals = signals;
+        this.instances = instances;
         this.clock = clock.getIfAvailable(Clock::systemUTC);
     }
 
@@ -63,6 +72,16 @@ public class SignalExecutionServiceImpl implements SignalExecutionService {
         String side = signal.getSide();
         String type = signal.getOrderType();
         if (side == null || type == null) {
+            return;
+        }
+        StrategyInstance instance = instances.selectById(signal.getInstanceId());
+        if (instance == null || instance.getStatus() != StrategyStatus.RUNNING) {
+            // Paused (or deleted) after the signal was decided: its orders are being canceled (P7-T08).
+            log.info(
+                    "Signal {}: strategy instance {} is not running, no order placed",
+                    signal.getSignalId(),
+                    signal.getInstanceId());
+            record(signal, null, SKIPPED);
             return;
         }
         BigDecimal qty = signal.getQty();
@@ -114,6 +133,35 @@ public class SignalExecutionServiceImpl implements SignalExecutionService {
             return;
         }
         signals.recordOrder(key, event.getOrderId(), event.getStatus(), clock.instant(), ACTOR);
+    }
+
+    @Override
+    public int cancelOrdersOfInactiveInstances(int limit) {
+        List<Signal> open = signals.selectOpenOfInactive(limit);
+        int asked = 0;
+        for (Signal signal : open) {
+            String id = Objects.requireNonNull(signal.getId());
+            long orderId = Objects.requireNonNull(signal.getOrderId());
+            SystemOrderResponse order;
+            try {
+                order = orders.cancel(Objects.requireNonNull(signal.getUserId()), orderId);
+            } catch (HttpClientErrorException.TooManyRequests e) {
+                log.info("No token of the user's bucket to cancel order {}; next round", orderId);
+                break;
+            } catch (RestClientException e) {
+                log.warn("Cancel of order {} of signal {} failed; next round: {}", orderId, id, e.toString());
+                continue;
+            }
+            asked++;
+            signals.recordOrder(id, orderId, order.status(), clock.instant(), ACTOR);
+            log.info(
+                    "Order {} of paused strategy instance {} (signal {}): {}",
+                    orderId,
+                    signal.getInstanceId(),
+                    id,
+                    order.status());
+        }
+        return asked;
     }
 
     /** The quantity to sell, capped by the available balance; null when it is below the pair's minimum. */

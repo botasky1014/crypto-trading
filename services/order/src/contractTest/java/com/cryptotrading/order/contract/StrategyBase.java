@@ -71,6 +71,23 @@ public abstract class StrategyBase {
                         null,
                         null,
                         Instant.parse("2026-12-09T10:00:00Z")));
+        given(cancelService.cancelIfOpen("user-1", 3002))
+                .willReturn(new OrderResponse(
+                        3002,
+                        "ct-3002",
+                        "BTC/USD",
+                        OrderSide.BUY,
+                        OrderType.LIMIT,
+                        TimeInForce.GTC,
+                        OrderSource.STRATEGY,
+                        new BigDecimal("0.0005"),
+                        null,
+                        new BigDecimal("40000"),
+                        OrderStatus.CANCEL_REQUESTED,
+                        BigDecimal.ZERO,
+                        null,
+                        null,
+                        Instant.parse("2026-12-09T10:00:00Z")));
     }
 
     @AfterEach

@@ -88,4 +88,13 @@ class OrderPlacementClientContractTest {
         assertThat(order.filledQty()).isEqualByComparingTo("0");
         assertThat(order.rejectReason()).isNull();
     }
+
+    @Test
+    void aPausedGridsOrderIsCanceled() {
+        SystemOrderResponse order = client.cancel("user-1", 3002);
+
+        assertThat(order.orderId()).isEqualTo(3002);
+        assertThat(order.status()).isEqualTo("CANCEL_REQUESTED");
+        assertThat(order.finished()).isFalse();
+    }
 }

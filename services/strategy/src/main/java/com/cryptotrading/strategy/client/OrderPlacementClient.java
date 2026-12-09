@@ -23,4 +23,9 @@ public class OrderPlacementClient {
     public SystemOrderResponse place(SystemOrderRequest request) {
         return orders.place(request);
     }
+
+    /** Requests the cancel of the user's order; the order as it is now (P7-T08). */
+    public SystemOrderResponse cancel(String userId, long orderId) {
+        return orders.cancel(userId, orderId);
+    }
 }
