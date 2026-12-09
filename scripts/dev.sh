@@ -49,10 +49,13 @@ NACOS_ACCOUNTS=(
 
 # Database login roles without a schema of their own, created on every `up core` (also for a data volume that
 # was initialized before the role existed); the password is re-applied from .env.local. The schema owner grants
-# the privileges (Flyway). "<role>|<password key>|<search_path schema>".
-#   audit_app  audit-service at runtime (P6-T03): role "audit" owns schema audit and runs Flyway
+# the privileges (Flyway). "<role>|<password key>|<search_path schema>[|readonly]"; readonly roles also default to
+# read-only transactions.
+#   audit_app      audit-service at runtime (P6-T03): role "audit" owns schema audit and runs Flyway
+#   grafana_audit  Grafana's PostgreSQL data source (P6-T10): SELECT on audit metadata, granted by audit-service
 DB_ROLES=(
   "audit_app|DB_PASSWORD_AUDIT_APP|audit"
+  "grafana_audit|DB_PASSWORD_GRAFANA_AUDIT|audit|readonly"
 )
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -238,18 +241,21 @@ init_nacos_configs() {
 
 # Creates or updates the roles of DB_ROLES (idempotent).
 init_db_roles() {
-  local entry role key schema password
+  local entry role key schema mode password readonly
   for entry in "${DB_ROLES[@]}"; do
-    IFS='|' read -r role key schema <<<"$entry"
+    IFS='|' read -r role key schema mode <<<"$entry"
     password="$(env_value "$key")"
     [ -n "$password" ] || die "$key is empty in .env.local"
+    readonly=off
+    [ "$mode" = readonly ] && readonly=on
     compose exec -T postgres psql -v ON_ERROR_STOP=1 -q -U postgres -d crypto \
-      -v role="$role" -v pw="$password" -v schema="$schema" >/dev/null <<'SQL'
+      -v role="$role" -v pw="$password" -v schema="$schema" -v readonly="$readonly" >/dev/null <<'SQL'
 SELECT format('CREATE ROLE %I LOGIN', :'role')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role') \gexec
 ALTER ROLE :"role" WITH LOGIN PASSWORD :'pw';
 GRANT CONNECT ON DATABASE crypto TO :"role";
 ALTER ROLE :"role" SET search_path = :"schema";
+ALTER ROLE :"role" SET default_transaction_read_only = :'readonly';
 SQL
   done
 }

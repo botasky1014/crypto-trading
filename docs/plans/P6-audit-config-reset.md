@@ -373,15 +373,67 @@
 **实现要点：** Grafana 增加 PostgreSQL 数据源（只读账号，只能读 `audit` schema）；面板：审计事件数（按动作、结果）、最近失败 / 拒绝操作、管理员操作列表、各分区哈希链校验状态。Keycloak 登录事件在 P8 加入。
 
 **Checklist：**
-- [ ] 数据源账号只读
-- [ ] 大盘以文件形式提交
+- [x] 数据源账号只读
+- [x] 大盘以文件形式提交
+
+**完成情况（2026-12-09）：**
+- 只读账号 `grafana_audit`（密码 `DB_PASSWORD_GRAFANA_AUDIT`）：
+  - 由 `scripts/dev.sh` 的 `DB_ROLES` 创建。`DB_ROLES` 新增第 4 个字段 `readonly`，给角色设置 `default_transaction_read_only = on`。
+  - 权限由 audit-service 的 Flyway `V2__grafana_reader.sql` 授予（占位符 `readerUser`）：`audit` schema 的 USAGE、`audit_log` 元数据列的 SELECT、`audit_chain_check` / `audit_chain_head` / `audit_chain_anchor` 的 SELECT。列权限加在分区父表上，以后新建的分区同样生效。
+  - 读不到 `before` / `after` 快照、`client_ip`、`user_agent`：Grafana 里的查询不留审计，而 audit-service 的管理员查询会记 `AUDIT_QUERY`，看快照要去 `/admin/audit`。
+  - 实测：除 `audit` 外只能使用 TimescaleDB 自带的目录 schema（扩展授权给所有角色，里面没有业务数据）；没有 SELECT 以外的表权限。
+  - `HashChainIntegrationTest.grafanaReaderOnlyReadsMetadata` 验证：能读元数据；读快照、IP、`SELECT *`、`audit_outbox`、`consumed_event` 都被拒绝；写入默认报只读事务，关掉只读后也因为没有权限被拒绝。
+- 数据源 `deploy/grafana/provisioning/datasources/audit-postgres.yml`：名称 `Audit DB`，uid `audit-postgres`，连接 `postgres:5432/crypto`，最多 2 个连接。密码由 Compose 以环境变量 `DB_PASSWORD_GRAFANA_AUDIT` 传给 Grafana。
+- 大盘 `deploy/grafana/dashboards/audit.json`（uid `audit`，标题 `Audit`）：
+  - 变量 Service、Action：取时间范围内出现过的值，可多选，"All" 不加筛选，没有数据时也不会生成非法 SQL。
+  - Overview：事件数、失败 / 拒绝数、管理员操作数、损坏的链数（大于 0 标红）、最近一次校验时间。
+  - Events：按结果堆叠的事件柱状图（最小间隔 10 分钟）、按动作统计的表（成功 / 失败 / 拒绝 / 合计）。
+  - Failures and administrators：最近 100 条失败 / 拒绝操作、最近 100 条管理员操作（含原因）。
+  - Hash chains：每条链最近一次校验的状态（OK / BROKEN / NOT CHECKED）、校验时间、已校验条数、链头序号、之后新增的未校验条数、损坏位置和详情。
+  - Keycloak 登录事件按计划在 P8 加入。
+- 验证：
+  - `./gradlew build`、audit-service 集成测试通过；
+  - `scripts/dev.sh up core mq mock obs` 创建了账号，重启 audit-service 后 V2 已执行；Grafana 数据源健康检查返回 OK，经 Grafana 查询快照列返回 `permission denied`；
+  - 浏览器中以 Keycloak `admin` 登录 Grafana 检查大盘：全部面板有数据；按服务筛选正常；没有数据的时间范围显示 0；手动校验后链状态为 OK。
 
 ---
 
 ## P6 阶段验收
 
-- [ ] 场景 7、8、9 自动化测试通过
-- [ ] design.md 5.9.1 表中所有已实现服务的动作都有审计
-- [ ] 业务配置只能通过管理接口修改
-- [ ] 用户可自助重置并查看操作记录
-- [ ] 管理员审计页、配置页、Grafana 审计大盘可用
+- [x] 场景 7、8、9 自动化测试通过
+- [x] design.md 5.9.1 表中所有已实现服务的动作都有审计
+- [x] 业务配置只能通过管理接口修改
+- [x] 用户可自助重置并查看操作记录
+- [x] 管理员审计页、配置页、Grafana 审计大盘可用
+
+**阶段验收说明（2026-12-09，alpaca-mock）：**
+- **测试**：`./gradlew build integrationTest --continue` 通过：JVM 单元测试 929 个、集成测试 278 个、契约测试 36 个（按各模块 `build/test-results` 统计），没有失败和跳过。输入没有变化的任务复用了当天之前通过的结果。前端 158 个测试通过。
+- **关键场景**（集成测试）：
+  - 场景 7：account `ResetCrashScenarioTest`（真实进程 `kill -9` 后续做）、ledger `ResetScenarioTest`（零头、对账）、order `OrderPlacementIntegrationTest`（重置期间拒单）；
+  - 场景 8：common-audit `AuditScenarioIntegrationTest`（审计与业务同事务）；
+  - 场景 9：audit-service `HashChainIntegrationTest`（篡改检测）、`RebalanceIntegrationTest`（两实例再平衡不分叉）。
+- **审计覆盖**：5.9.1 中已实现服务的 18 个动作在生产代码里都有记录位置：
+  - account：`ACCOUNT_PROVISION`、`ACCOUNT_RESET`、`PROFILE_UPDATE`、`CONFIG_UPDATE`；
+  - order：`ORDER_CREATE`、`ORDER_CANCEL`、`ORDER_RECOVER`；
+  - ledger：`FUNDS_ALLOCATE` / `RECLAIM` / `DUST` / `FREEZE` / `RELEASE`、`BALANCE_INIT`、`BALANCE_ADJUST`、`FEE_ADJUST`；
+  - risk：`RISK_RULE_APPLIED`；
+  - audit-service：`AUDIT_QUERY`；
+  - 安全层：`ACCESS_DENIED`。
+
+  每个动作都有集成测试检查对应的审计记录。开发库 `audit_log` 中已出现其中 14 个；`BALANCE_INIT`、`BALANCE_ADJUST`、`FEE_ADJUST`、`ORDER_RECOVER` 在 P6 之后还没有实际发生，只由测试覆盖。strategy（P7）和 Keycloak 事件（P8）还没实现。
+- **配置只能经管理接口修改**：用 Nacos v3 管理接口实测，对不存在、不在白名单里的 `acceptance-probe.yaml` 写入：
+  - 匿名、`svc-dev`（服务只读账号）、`config-admin`（account）都返回 403；
+  - `config-admin` 读白名单外的 `common.yaml` 也是 403；`svc-dev` 读配置正常；
+  - 之后用 `ops` 确认这个 Data ID 没有被创建。
+  - 代码里只有 account 的 `NacosConfigClient` 写 Nacos。`scripts/dev.sh` 只发布不存在的初始配置；`ops` 账号只供人工应急。
+- **浏览器**：E2E（`pnpm -C web e2e`）4 个场景通过：`reset.spec.ts`（二次确认、完成提示、24 小时限制、操作记录）、`admin.spec.ts`（配置页差异预览与原因、审计页查到记录和前后对比），以及 smoke、trading。Grafana `Audit` 大盘在 P6-T10 中用浏览器检查过，本次又确认了数据源健康和 14 个面板都在。
+- **验收中修复**：审计页用相同的筛选条件再次查询时，查询 key 不变，页面一直显示缓存、不重新请求，新到的记录看不到。E2E 在 audit-service 稍慢时会因此失败。现在相同条件再次查询会强制重新读取，并加了单元测试。
+- **开发环境**：
+  - 6 次重置全部 `DONE`，Redis 没有残留的 `account:status:*`；
+  - account、order、ledger 的 `outbox` / `audit_outbox` 全部 `SENT`；
+  - 订单没有停在中间状态的（8 `FILLED`、13 `CANCELED`、5 `REJECTED_LOCAL`）；
+  - ledger 每种资产的分录之和都是 0。
+- **已知问题（之后处理）**：
+  - P5 验收记下的三项已知问题本次没有复查；
+  - Keycloak 用户事件接入审计大盘在 P8；
+  - 归档脚本 `scripts/audit-archive.sh` 只在集成测试里跑过，开发库的分区还没有到归档期限。

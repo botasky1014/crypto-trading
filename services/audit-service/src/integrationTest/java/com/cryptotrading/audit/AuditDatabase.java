@@ -9,7 +9,8 @@ import org.testcontainers.utility.DockerImageName;
 
 /**
  * One PostgreSQL for every audit-service integration test (started once per test JVM) with the roles of Compose:
- * Flyway runs as the schema owner {@code audit}, the service as {@code audit_app} (audit-roles.sql). {@link
+ * Flyway runs as the schema owner {@code audit}, the service as {@code audit_app}, Grafana as {@code grafana_audit}
+ * (audit-roles.sql). {@link
  * #superuser()} plays the database administrator who tampers with records.
  */
 public final class AuditDatabase {
@@ -18,6 +19,10 @@ public final class AuditDatabase {
     public static final String OWNER_PASSWORD = "audit-owner-pw";
     public static final String APP = "audit_app";
     public static final String APP_PASSWORD = "audit-app-pw";
+    /** Grafana's read-only role (P6-T10). */
+    public static final String READER = "grafana_audit";
+
+    public static final String READER_PASSWORD = "grafana-audit-pw";
 
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
                     DockerImageName.parse("timescale/timescaledb:2.32.1-pg18").asCompatibleSubstituteFor("postgres"))
@@ -57,6 +62,10 @@ public final class AuditDatabase {
 
     public static JdbcTemplate app() {
         return as(APP, APP_PASSWORD);
+    }
+
+    public static JdbcTemplate reader() {
+        return as(READER, READER_PASSWORD);
     }
 
     public static JdbcTemplate owner() {

@@ -76,10 +76,11 @@
 - 审计（P6-T02，`libs/common-audit`，服务加依赖即可）：在 `service.impl` 的 `@Transactional` 方法上加 `@Audited(action, resourceType, resourceId = "#orderId")`（SpEL，参数按名称，返回值 `#result`，调用前为 null，要写 `#result?.id`；另有 `onBehalfOf`、`reason`）。方法必须在事务中运行（否则调用前抛异常）；成功记录与业务同一事务写入 `audit_outbox`（表结构 `db/fragments/audit_outbox.sql`，复制进 Flyway），失败 / 拒绝另起事务记 `FAILURE` / `DENIED`。前后快照由每种资源类型一个 `AuditSnapshotProvider` bean 提供（返回对象，不要返回 JSON 字符串）；敏感字段按名称自动去掉，其他的标 `@AuditMasked`。系统任务用 `AuditContext.runAsSystem("system:<任务>", ...)`，代用户操作用 `AuditContext.runOnBehalfOf(userId, ...)` 或注解的 `onBehalfOf`；服务 client 令牌自动记为 `system:<client>`。安全层的 403 自动记为 `ACCESS_DENIED`。`audit_outbox` 由 common-kafka 的 `OutboxFactory` 单独投递到 `audit.events`（key `resourceType:resourceId`）；Outbox 指标带 `table` 标签。集成测试解码记录用 `AuditEvent.getDecoder().decode(payload)`，写法见 common-audit 的 `AuditScenarioIntegrationTest`。 已处理、不抛异常的失败用 `failedWhen`（SpEL，为真记 `FAILURE`，业务照常提交）和 `errorCode`（P6-T04，如本地拒单）。切面只对经过代理的调用生效：要审计的步骤放在单独的 bean（order 的 `OrderRecords`、ledger 的 `OpeningAllocation` / `PlatformRecords`），不要在同一个类里自调用。资源类型：account `USER_PROFILE` / `CONFIG` / `ACCOUNT_RESET`，order `ORDER`，ledger `BALANCE` / `FREEZE` / `RECONCILE_DIFF`（各动作的位置见 design.md 5.9.1）。服务集成测试用 `AuditRecords.of(jdbc, type, id)` 从 `audit_outbox` 解码检查。
 - audit-service（8087，P6-T03）：
   - 导入 `nacos:common.yaml`、`nacos:audit-service.yaml`，消费 `audit.events`（消费组 `audit-service`），链号 = Kafka 分区号。
-  - 数据库有两个账号：
+  - 数据库有三个账号：
     - 运行账号 `audit_app`（`DB_PASSWORD_AUDIT_APP`，由 `scripts/dev.sh` 的 `DB_ROLES` 创建）；
-    - Flyway 用 schema 属主 `audit`（`spring.flyway.user`），迁移脚本用占位符 `${appUser}` 给运行账号授权。
-    - 新表要在迁移里给 `audit_app` 授最小权限。
+    - Flyway 用 schema 属主 `audit`（`spring.flyway.user`），迁移脚本用占位符 `${appUser}` 给运行账号授权；
+    - Grafana 只读账号 `grafana_audit`（P6-T10，`DB_PASSWORD_GRAFANA_AUDIT`，`DB_ROLES` 中标 `readonly`），由迁移用占位符 `${readerUser}` 授权：只授元数据列，不授快照（`before` / `after`）、`client_ip`、`user_agent`。
+    - 新表要在迁移里给 `audit_app` 授最小权限；审计大盘要用的新列或新表再给 `grafana_audit` 授 SELECT。
   - 只追加：`audit_log`（按月分区 `audit_log_YYYY_MM`）和 `audit_chain_seq` 的触发器拒绝 `UPDATE` / `DELETE` / `TRUNCATE`。
     - 新分区只能经 `SECURITY DEFINER` 函数 `ensure_audit_log_partition` 创建（它同时给分区加 TRUNCATE 触发器）。
     - 测试里清表用超级用户加 `session_replication_role = replica`，写法见集成测试的 `AuditDatabase.truncate`。
@@ -99,7 +100,7 @@
 - alpaca-probe（`tools/alpaca-probe`，Spring Shell 4）：默认 `--target=mock`；`--target=paper` 连真实模拟盘，只有任务明确要求时才用；Key 从 Vault 读取（AppRole `probe`，需要 `core`），`probe` 和服务一样在 `vault-init.sh` 的 `APPROLES` 里。下单前必须输入 `yes`，没有跳过选项。新命令写在 `controller/ProbeCommands`，经 `service/ProbeService` 调用 starter。
 - Nacos 账号：服务一律用 `svc-dev`（配置只读、注册读写，密码 `NACOS_SERVICE_PASSWORD`）；只有 account 写配置时用 `config-admin`（只能读写白名单中的 6 个 Data ID）；人工应急改配置用 `ops`（`NACOS_OPS_PASSWORD`）；管理员 `nacos` 不给服务用。账号和权限由 `scripts/dev.sh up core` 创建，`NACOS_ACCOUNTS` 里删掉的权限会被收回。
 - 业务配置管理（P6-T05，account）：`GET /api/admin/configs`、`GET` / `PUT /api/admin/configs/{dataId}`（`content`、`reason` 必填，`md5` 取自 GET，新建时不传；不一致 409 `CONFIG_CHANGED`）。白名单在 account 的 `application.yml`（`account.config-admin.managed-data-ids`），新的业务 Data ID 要同时加到这里和 `scripts/dev.sh` 的 `config-admin` 权限。Nacos v3 管理接口的 CAS 只认请求头 `casMd5`。审计 `CONFIG_UPDATE`（资源类型 `CONFIG`）。risk 在阈值变化时直接经 KafkaTemplate 发 `RISK_RULE_APPLIED`（资源 `RISK_CONFIG:risk.yaml`，没有 Outbox），所以 risk 也需要 `mq`。
-- Grafana（`obs`，http://localhost:3000）只能用 Keycloak 中有 `admin` 角色的账号单点登录（Editor），其他用户被拒绝。内置管理员 `grafana-admin` 只作应急：`GRAFANA_LOGIN_FORM_DISABLED=false scripts/dev.sh up obs` 临时打开登录表单，或用 Basic 认证调 API。
+- Grafana（`obs`，http://localhost:3000）只能用 Keycloak 中有 `admin` 角色的账号单点登录（Editor），其他用户被拒绝。数据源在 `deploy/grafana/provisioning/datasources/`：`prometheus` 和审计库 `audit-postgres`（P6-T10，只读账号的密码由 Compose 以环境变量传入，文件里写 `$DB_PASSWORD_GRAFANA_AUDIT`）。审计大盘 `deploy/grafana/dashboards/audit.json`：SQL 面板的服务、动作筛选用 `allValue: __all` + `string_to_array('${var:csv}', ',')`，不要用 `IN (${var:sqlstring})`（时间范围内没有数据时会生成 `IN ()`）。内置管理员 `grafana-admin` 只作应急：`GRAFANA_LOGIN_FORM_DISABLED=false scripts/dev.sh up obs` 临时打开登录表单，或用 Basic 认证调 API。
 - Keycloak（`core`，http://localhost:8180）：realm 文件 `deploy/keycloak/realm-crypto-trading.json` 只在 realm 不存在时导入，文件里的密钥一律写成 `${ENV}` 占位符（值在 `.env.local`，经 Compose 传给容器）；控制台改了 realm 后用 `scripts/keycloak-export.sh` 导出回仓库（导出的是完整 realm；realm 文件一旦含 `clientScopes`，导入时就不再创建默认 scope，所以不要手写增加 client scope）。令牌 issuer 固定为 `http://localhost:8180/realms/crypto-trading`。
 - Jackson 3 中，JSON 缺少的字段映射到基本类型（`boolean`、`long`、`double`）会报错（`FAIL_ON_NULL_FOR_PRIMITIVES` 默认开启）：外部 JSON 里可能缺省的字段用包装类型并标 `@Nullable`。
 - 动态刷新的配置用可变的 `@ConfigurationProperties` 类（不用 record）。不连 Nacos 的切片测试要关闭 `spring.cloud.nacos.config.enabled` / `discovery.enabled`，并设置 `spring.config.on-not-found=ignore`（放在测试资源 `no-nacos.properties`，用 `@TestPropertySource(locations = "classpath:no-nacos.properties")` 引用）。

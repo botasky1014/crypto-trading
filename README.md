@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P6 审计、配置管理与重置进行中，已完成 P6-T01 审计事件契约、P6-T02 `common-audit` 公共库、P6-T03 audit-service、P6-T04 各服务审计、P6-T05 业务配置管理接口、P6-T06 重置期间拒单、P6-T07 自助重置 Saga、P6-T08 重置场景测试、P6-T09 设置页 / 审计页 / 配置页） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P6 审计、配置管理与重置已完成，下一步 P7 读模型与策略） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
@@ -96,7 +96,7 @@
    - **market-data**（8082）：启动后从 alpaca-mock 接收行情。`http/market-data.http` 查询交易对、快照和 K 线。故障切换演练时再用运行配置 `market-data-2` 启动第二个实例（8092），两个实例选举 Leader，杀掉 Leader 后另一个接管。
    - **risk**（gRPC 9095）：没有 HTTP 接口，8084 只有 Actuator；依赖 market-data 写入 Redis 的交易规则和价格。
    - **order**（8083）：下单需要 risk、ledger 已在运行。`http/order.http` 下单、撤单、查询。
-   - **audit-service**（8087）：`./gradlew :services:audit-service:bootRun`，汇总各服务的审计记录。数据库运行账号是 `audit_app`（`up core` 创建），Flyway 用 schema 属主 `audit`。
+   - **audit-service**（8087）：`./gradlew :services:audit-service:bootRun`，汇总各服务的审计记录。数据库运行账号是 `audit_app`（`up core` 创建），Flyway 用 schema 属主 `audit`；Grafana 用只读账号 `grafana_audit`（同样由 `up core` 创建，只能读审计记录的元数据）。
 
    连真实模拟盘（仅在任务要求时）：`ALPACA_TARGET=paper ./gradlew :services:<name>:bootRun`。
 
@@ -131,7 +131,7 @@
    scripts/dev.sh up core obs
    ```
 
-   Prometheus：http://localhost:9090/targets；Grafana：http://localhost:3000，点 "Sign in with Keycloak"，用 Keycloak 中有 `admin` 角色的账号登录（开发账号 `admin`），首页就是 `Service Instances` 大盘；另有 `Market Data`、`Platform Funds`、`Trading` 大盘。没有 `admin` 角色的用户会被拒绝。Grafana 内置管理员 `grafana-admin`（密码是 `.env.local` 的 `GRAFANA_ADMIN_PASSWORD`）只在应急时用，用法见 [P1 计划](docs/plans/P1-auth-gateway-frontend.md) 中 P1-T08 的说明。新服务要在 `deploy/compose/prometheus/targets/*.json` 中加抓取目标。
+   Prometheus：http://localhost:9090/targets；Grafana：http://localhost:3000，点 "Sign in with Keycloak"，用 Keycloak 中有 `admin` 角色的账号登录（开发账号 `admin`），首页就是 `Service Instances` 大盘；另有 `Market Data`、`Platform Funds`、`Trading`、`Audit` 大盘（`Audit` 直接查审计库，需要 audit-service 至少启动过一次以完成授权）。没有 `admin` 角色的用户会被拒绝。Grafana 内置管理员 `grafana-admin`（密码是 `.env.local` 的 `GRAFANA_ADMIN_PASSWORD`）只在应急时用，用法见 [P1 计划](docs/plans/P1-auth-gateway-frontend.md) 中 P1-T08 的说明。新服务要在 `deploy/compose/prometheus/targets/*.json` 中加抓取目标。
 
 9. 停止中间件：`scripts/dev.sh down`（保留数据卷）；`scripts/dev.sh stats` 查看容器内存；`scripts/dev.sh reset` 删除全部数据卷（会先确认）。其他命令见 [docs/plan.md](docs/plan.md) 第 5 节。
 

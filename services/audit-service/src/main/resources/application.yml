@@ -45,6 +45,8 @@ spring:
     create-schemas: false
     placeholders:
       appUser: ${spring.datasource.username}
+      # Grafana's read-only role (P6-T10, created by scripts/dev.sh DB_ROLES).
+      readerUser: grafana_audit
 
 springdoc:
   api-docs:

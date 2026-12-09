@@ -87,6 +87,16 @@ describe('AuditView', () => {
     expect(sent.get('page')).toBe('1')
   })
 
+  it('reads the records again when the same search is repeated', async () => {
+    const queries = fakeAudit()
+    const { wrapper } = await renderPage()
+
+    await wrapper.get('[data-testid="audit-filter"]').trigger('submit')
+    await vi.waitFor(() => expect(queries).toHaveLength(2))
+    await wrapper.get('[data-testid="audit-filter"]').trigger('submit')
+    await vi.waitFor(() => expect(queries).toHaveLength(3))
+  })
+
   it('opens a record with its before / after diff', async () => {
     fakeAudit()
     const { wrapper } = await renderPage()

@@ -1,0 +1,22 @@
+apiVersion: 1
+
+# Audit dashboard (P6-T10): the audit schema through the read-only role grafana_audit (created by
+# scripts/dev.sh DB_ROLES, privileges granted by audit-service's Flyway V2: metadata columns of
+# audit_log and the chain tables, no snapshots).
+datasources:
+  - name: Audit DB
+    uid: audit-postgres
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: postgres:5432
+    user: grafana_audit
+    editable: false
+    jsonData:
+      database: crypto
+      sslmode: disable
+      postgresVersion: 1800
+      timescaledb: false
+      maxOpenConns: 2
+      maxIdleConns: 1
+    secureJsonData:
+      password: $DB_PASSWORD_GRAFANA_AUDIT

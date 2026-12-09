@@ -173,6 +173,40 @@ class HashChainIntegrationTest {
     }
 
     @Test
+    void grafanaReaderOnlyReadsMetadata() {
+        append(0, 2);
+        chainCheck.checkAll();
+        JdbcTemplate reader = AuditDatabase.reader();
+
+        // What the audit dashboard reads (P6-T10).
+        assertThat(reader.queryForObject(
+                        "SELECT count(*) FROM audit_log WHERE actor_id = ? AND result = 'SUCCESS'", Long.class, ALICE))
+                .isEqualTo(2);
+        assertThat(reader.queryForObject("SELECT count(*) FROM audit_chain_check WHERE ok", Long.class))
+                .isEqualTo(1);
+        // Not the snapshots, client IP or user agent (Grafana reads are not audited), not the service's own tables.
+        assertDenied(reader, "SELECT before FROM audit_log", "permission denied");
+        assertDenied(reader, "SELECT client_ip FROM audit_log", "permission denied");
+        assertDenied(reader, "SELECT * FROM audit_log", "permission denied");
+        assertDenied(reader, "SELECT * FROM audit_outbox", "permission denied");
+        assertDenied(reader, "SELECT * FROM consumed_event", "permission denied");
+        // Read-only: by default, and without the privileges if a session turns that off.
+        assertDenied(
+                reader,
+                "INSERT INTO audit_chain_check (run_id, partition, ok, records_checked, last_seq)"
+                        + " VALUES (gen_random_uuid(), 0, true, 0, 0)",
+                "read-only transaction");
+        reader.execute("SET default_transaction_read_only = off");
+        assertDenied(
+                reader,
+                "INSERT INTO audit_chain_check (run_id, partition, ok, records_checked, last_seq)"
+                        + " VALUES (gen_random_uuid(), 0, true, 0, 0)",
+                "permission denied");
+        assertDenied(reader, "UPDATE audit_log SET reason = 'x'", "permission denied");
+        assertDenied(reader, "DELETE FROM audit_chain_check", "permission denied");
+    }
+
+    @Test
     void redeliveredEventIsStoredOnce() {
         AuditEvent event = AuditEvents.of(ALICE);
 

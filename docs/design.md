@@ -1058,7 +1058,7 @@ flowchart LR
 | 弹性伸缩 | Autoscaling | 每个服务当前副本数、目标副本数、触发扩容的指标值与阈值 |
 | 服务器 / 集群 | Nodes & Cluster | 节点 CPU、内存、磁盘、网络；Pod 状态；未调度 Pod |
 | 中间件 | Middleware | Kafka（吞吐、消费积压）、PostgreSQL（连接、慢查询）、Redis（命中率、内存）、Nacos、Keycloak |
-| 审计 | Audit | 审计事件数（按动作、结果）；最近的失败 / 拒绝操作；管理员操作列表；各分区哈希链校验状态；Keycloak 注册与登录失败趋势 |
+| 审计 | Audit | 审计事件数（按动作、结果）；最近的失败 / 拒绝操作；管理员操作列表；各分区哈希链校验状态；Keycloak 注册与登录失败趋势（v0 见 P6-T10：PostgreSQL 只读数据源 `grafana_audit`，只能读 `audit` schema 的元数据，读不到前后快照；Keycloak 部分在 P8） |
 
 从任一面板可以通过 Exemplar 跳转到 Trace，再从 Trace 跳转到日志。
 

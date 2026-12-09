@@ -53,14 +53,19 @@ function instant(local: string): string {
 }
 
 function search() {
-  applied.value = {
+  const next: AuditFilter = {
     ...form.value,
     action: form.value.action.trim().toUpperCase(),
     resourceType: form.value.resourceType.trim().toUpperCase(),
     from: instant(form.value.from),
     to: instant(form.value.to),
   }
+  // The same search again (same filters, first page) has the same query key: read it again
+  // explicitly, so records that arrived since then show up.
+  const same = page.value === 1 && JSON.stringify(next) === JSON.stringify(applied.value)
+  applied.value = next
   page.value = 1
+  if (same) void logs.refetch()
 }
 
 function clear() {
