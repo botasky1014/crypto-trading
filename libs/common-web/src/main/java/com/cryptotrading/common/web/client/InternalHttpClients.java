@@ -1,5 +1,6 @@
 package com.cryptotrading.common.web.client;
 
+import io.micrometer.observation.ObservationRegistry;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -40,10 +41,7 @@ public class InternalHttpClients {
     private final @Nullable ClientHttpRequestInterceptor loadBalancer;
     private final Map<String, URI> urls;
 
-    /**
-     * @param loadBalancer resolves {@code http://<service id>} through service discovery; {@code null} when the
-     *     service has no load balancer (then every target needs a fixed URL)
-     */
+    /** Without observations (no client spans, no trace headers); used by tests. */
     public InternalHttpClients(
             String clientId,
             String clientSecret,
@@ -52,6 +50,32 @@ public class InternalHttpClients {
             Duration readTimeout,
             Map<String, URI> urls,
             @Nullable ClientHttpRequestInterceptor loadBalancer) {
+        this(
+                clientId,
+                clientSecret,
+                tokenUri,
+                connectTimeout,
+                readTimeout,
+                urls,
+                loadBalancer,
+                ObservationRegistry.NOOP);
+    }
+
+    /**
+     * @param loadBalancer resolves {@code http://<service id>} through service discovery; {@code null} when the
+     *     service has no load balancer (then every target needs a fixed URL)
+     * @param observationRegistry records a client observation per call, which also puts the trace context
+     *     ({@code traceparent}) on the request (P8-T02)
+     */
+    public InternalHttpClients(
+            String clientId,
+            String clientSecret,
+            String tokenUri,
+            Duration connectTimeout,
+            Duration readTimeout,
+            Map<String, URI> urls,
+            @Nullable ClientHttpRequestInterceptor loadBalancer,
+            ObservationRegistry observationRegistry) {
         ClientRegistration registration = ClientRegistration.withRegistrationId(REGISTRATION_ID)
                 .clientId(clientId)
                 .clientSecret(clientSecret)
@@ -78,7 +102,10 @@ public class InternalHttpClients {
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(connectTimeout).build());
         requestFactory.setReadTimeout(readTimeout);
-        this.builder = RestClient.builder().requestFactory(requestFactory).requestInterceptor(oauth2);
+        this.builder = RestClient.builder()
+                .requestFactory(requestFactory)
+                .requestInterceptor(oauth2)
+                .observationRegistry(observationRegistry);
         this.loadBalancer = loadBalancer;
         this.urls = Map.copyOf(urls);
     }

@@ -1,5 +1,6 @@
 package com.cryptotrading.strategy.scheduler;
 
+import com.cryptotrading.common.observability.tracing.TraceContinuation;
 import com.cryptotrading.strategy.client.MarketDataBarsClient;
 import com.cryptotrading.strategy.client.PairRulesClient;
 import com.cryptotrading.strategy.client.RuntimeStateStore;
@@ -49,6 +50,8 @@ final class StrategyRunner {
 
     private static final Logger log = LoggerFactory.getLogger(StrategyRunner.class);
 
+    static final String SPAN = "strategy event";
+
     private final RunningInstance instance;
     private final String owner;
     private final StrategyLogics logics;
@@ -59,7 +62,8 @@ final class StrategyRunner {
     private final StrategyProperties.RuntimeSettings settings;
     private final Clock clock;
     private final RuntimeMetrics metrics;
-    private final BlockingQueue<Object> queue;
+    private final TraceContinuation traces;
+    private final BlockingQueue<Queued> queue;
 
     /** Bars the logic reads; null until the logic exists (bars of the pair are queued meanwhile). */
     private volatile @Nullable BarTimeframe timeframe;
@@ -83,7 +87,8 @@ final class StrategyRunner {
             PairRulesClient pairRules,
             StrategyProperties.RuntimeSettings settings,
             Clock clock,
-            RuntimeMetrics metrics) {
+            RuntimeMetrics metrics,
+            TraceContinuation traces) {
         this.instance = instance;
         this.owner = owner;
         this.logics = logics;
@@ -94,6 +99,7 @@ final class StrategyRunner {
         this.settings = settings;
         this.clock = clock;
         this.metrics = metrics;
+        this.traces = traces;
         this.queue = new ArrayBlockingQueue<>(settings.getQueueCapacity());
     }
 
@@ -141,10 +147,15 @@ final class StrategyRunner {
     }
 
     private void enqueue(Object event) {
-        if (!stopped && !queue.offer(event)) {
+        // The trace of the Kafka record (a bar, an order event) goes with the event to the runner's thread, so a
+        // signal emitted for it is in the same trace (P8-T02, design.md 9.5).
+        if (!stopped && !queue.offer(new Queued(event, traces.currentTraceParent()))) {
             log.warn("Queue of strategy instance {} is full: dropping {}", instance.id(), event);
         }
     }
+
+    /** An event and the trace it arrived in (null without tracing). */
+    private record Queued(Object event, @Nullable String traceParent) {}
 
     private void run() {
         try {
@@ -176,12 +187,12 @@ final class StrategyRunner {
             Instant now = clock.instant();
             long waitMillis = Duration.between(now, nextWake(current)).toMillis();
             // A due timer goes before waiting events, so a busy pair cannot hold it back.
-            Object event = waitMillis > 0 ? queue.poll(waitMillis, TimeUnit.MILLISECONDS) : null;
+            Queued queued = waitMillis > 0 ? queue.poll(waitMillis, TimeUnit.MILLISECONDS) : null;
             if (stopped) {
                 return;
             }
-            if (event != null) {
-                handle(current, event);
+            if (queued != null) {
+                traces.inSpan(SPAN, queued.traceParent(), () -> handle(current, queued.event()));
             } else {
                 wake(current, clock.instant());
             }

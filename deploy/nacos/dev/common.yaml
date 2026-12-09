@@ -14,3 +14,11 @@ spring:
 apicurio:
   registry:
     url: http://localhost:8088/apis/registry/v3
+# OTel Collector (Compose `obs`, P8-T02): every service exports its spans over OTLP/HTTP. Without the endpoint
+# (tests, tools without Nacos) nothing is exported. Sampling is done by the Collector (tail sampling).
+management:
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4318/v1/traces

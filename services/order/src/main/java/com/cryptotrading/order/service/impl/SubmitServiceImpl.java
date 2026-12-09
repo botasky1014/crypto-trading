@@ -8,6 +8,7 @@ import com.cryptotrading.alpaca.model.trading.PlaceOrderRequest;
 import com.cryptotrading.alpaca.ratelimit.AlpacaRateLimiter;
 import com.cryptotrading.alpaca.ratelimit.RateLimitDecision;
 import com.cryptotrading.alpaca.ratelimit.RateLimitPriority;
+import com.cryptotrading.common.observability.tracing.TraceContinuation;
 import com.cryptotrading.order.config.OrderProperties;
 import com.cryptotrading.order.mapper.OrderMapper;
 import com.cryptotrading.order.model.entity.Order;
@@ -36,12 +37,16 @@ class SubmitServiceImpl implements SubmitService {
 
     private static final Logger log = LoggerFactory.getLogger(SubmitServiceImpl.class);
 
+    static final String SPAN_SUBMIT = "order submit";
+    static final String SPAN_RESUBMIT = "order resubmit";
+
     private final SubmitRecords records;
     private final OrderMapper orders;
     private final AlpacaTradingApi alpaca;
     private final AlpacaRateLimiter rateLimiter;
     private final OrderProperties properties;
     private final OrderMetrics metrics;
+    private final TraceContinuation traces;
 
     SubmitServiceImpl(
             SubmitRecords records,
@@ -49,7 +54,9 @@ class SubmitServiceImpl implements SubmitService {
             AlpacaTradingApi alpaca,
             AlpacaRateLimiter rateLimiter,
             OrderProperties properties,
-            OrderMetrics metrics) {
+            OrderMetrics metrics,
+            TraceContinuation traces) {
+        this.traces = traces;
         this.records = records;
         this.orders = orders;
         this.alpaca = alpaca;
@@ -80,6 +87,12 @@ class SubmitServiceImpl implements SubmitService {
             records.finish(orderId, "order not found");
             return;
         }
+        // Continues the trace of the placing request (P8-T02): risk, freeze, POST to Alpaca in one trace.
+        traces.inSpan(SPAN_SUBMIT, order.getTraceParent(), () -> submit(order));
+    }
+
+    private void submit(Order order) {
+        long orderId = Objects.requireNonNull(order.getId());
         OrderStatus status = Objects.requireNonNull(order.getStatus());
         if (status == OrderStatus.SUBMITTING) {
             // An earlier attempt went SUBMITTING and its instance died (or lost the lease) before the outcome was
@@ -114,6 +127,11 @@ class SubmitServiceImpl implements SubmitService {
         if (order == null || order.getStatus() != OrderStatus.UNKNOWN) {
             return false;
         }
+        return traces.inSpan(SPAN_RESUBMIT, order.getTraceParent(), () -> resubmit(order));
+    }
+
+    private boolean resubmit(Order order) {
+        long orderId = Objects.requireNonNull(order.getId());
         // The user's token was spent on the first attempt: the resubmission takes a global ORDER token only.
         RateLimitDecision token = rateLimiter.tryAcquire(RateLimitPriority.ORDER);
         if (!token.allowed()) {

@@ -22,7 +22,7 @@
 
 **实现记录（2026-12-10）：**
 - 配置文件：`deploy/compose/otel-collector/config.yml`、`tempo/tempo.yml`、`loki/loki.yml`、`alloy/config.alloy`；Grafana 数据源 `deploy/grafana/provisioning/datasources/{prometheus,tempo,loki}.yml`。版本与兼容性要点见 `docs/verification/compatibility.md` P8-T01。
-- Collector（contrib 0.166.0）：OTLP 4317 / 4318 发布到宿主机，只有 traces 管道（`memory_limiter` → `batch` → Tempo），尾部采样在 P8-T02 加。
+- Collector（contrib 0.166.0）：OTLP 4317 / 4318 发布到宿主机，只有 traces 管道（`memory_limiter` → `batch` → Tempo），尾部采样在 P8-T02 加（已加，见 P8-T02）。
 - Tempo 3.1.1 单进程（`-target=all`），保留 24 小时，没开 metrics generator；Loki 3.7.11 保留 48 小时；Alloy 1.22.0 采集仓库根目录 `logs/*.json`（已加入 `.gitignore`，`dev.sh up obs` 会先创建），文件名即 `service_name` 标签，`trace_id` 作为结构化元数据。Keycloak 容器日志在 P8-T03 加。
 - 关联：Prometheus `exemplarTraceIdDestinations`（标签 `trace_id` → Tempo，Prometheus 加 `--enable-feature=exemplar-storage`）；Tempo `tracesToLogsV2`（`service.name` → `service_name`，按 traceId 过滤）；Loki 派生字段（结构化元数据 `trace_id` → Tempo）。
 - Loki、Collector 镜像没有 shell，健康检查用一次性容器 `obs-healthcheck-tools` 放进数据卷的静态 busybox；Tempo 用自带的 `-health`；Alloy 用 bash `/dev/tcp`。
@@ -37,7 +37,7 @@
 
 **Checklist：**
 - [x] 四个组件 healthy
-- [x] 数据源之间可互相跳转（Loki ↔ Tempo 已在 Explore 中点击验证；Exemplar → Tempo 待 P8-T02 有数据后点击验证）
+- [x] 数据源之间可互相跳转（Loki ↔ Tempo 已在 Explore 中点击验证；Exemplar → Tempo 在 P8-T02 点击验证）
 - [x] 内存记录已更新
 
 ---
@@ -51,10 +51,34 @@
 
 **验证：** 在浏览器下单 → Grafana"交易"大盘的下单延迟面板点 Exemplar → 打开 Trace，看到跨 gateway、order、risk、ledger、Kafka、Alpaca（mock）的 span。
 
+**实现记录（2026-12-10）：**
+- 依赖（`libs/common-observability`）：Boot 4.1 的 `spring-boot-micrometer-tracing-opentelemetry` + `micrometer-tracing-bridge-otel` + `opentelemetry-exporter-otlp`（发送器换成 JDK HttpClient，排除 OkHttp）；JDBC 用 datasource-micrometer 2.3.1（`datasource-micrometer-spring-boot`，BOM 进 `platform`）。没用 `spring-boot-starter-opentelemetry`：它还带 `micrometer-registry-otlp`，会把指标也经 OTLP 推送（指标仍由 Prometheus 抓取）。
+- 导出地址只在 Nacos `common.yaml`（`management.opentelemetry.tracing.export.otlp.endpoint: http://localhost:4318/v1/traces`）；测试和不连 Nacos 的工具没有这个地址，不导出。服务端全部导出（`management.tracing.sampling.probability=1.0`，`ObservabilityDefaults`），采样只在 Collector 做。
+- Collector `tail_sampling`：`errors`（任一 span 状态 ERROR）、`slow`（> 1000 ms）、`random`（`OTEL_SAMPLING_PERCENTAGE`，默认 10，`OTEL_SAMPLING_PERCENTAGE=100 scripts/dev.sh up obs` 全部保留）；`decision_wait` 10 秒，决定缓存 20,000 条（一个 Trace 之后到达的 span 按缓存的决定处理）。
+- 传播：HTTP（服务端、`RestClient`，含 `InternalHttpClients`，现在把 `ObservationRegistry` 交给 RestClient）、gRPC（Spring gRPC 默认的客户端 / 服务端 Observation）、Kafka（common-kafka 已开的模板和监听器 Observation；Outbox 投递按存下的 `traceparent` 还原）。Alpaca 的调用是 order 里的 `http post` 客户端 span（`http.url=…/v2/orders`），alpaca-mock 本身不产生 span。
+- 跨线程、跨时间续接（新的 `TraceContinuation`，common-observability 自动配置）：
+  - order：`orders.trace_parent`（`V4__order_trace_parent.sql`）在 `OrderRecords.insertNew` 记下下单请求的 traceparent；提交（`order submit` / `order resubmit`）、成交回报（`order trade update`，`OrderMapper.selectTraceParent`）、恢复（`order recover unknown`、`order release stuck`）都在这个 Trace 里开子 span。所以 `order_submit_latency` 的 Exemplar 指向的是该订单的下单 Trace。未完结订单轮询（`pollOpenOrders`）不续接。
+  - strategy：`StrategyRunner` 入队时记下当前 traceparent，在 runner 线程上以 `strategy event` 续接，策略产生的信号（Outbox）因此和触发它的 K 线、订单事件在同一个 Trace。
+- 降噪（被丢掉的 Observation 既没有 span 也没有对应的指标，这些指标没有大盘或告警用到）：
+  - 不跟踪高频行情 Topic `md.quotes`、`md.trades`、`md.orderbook`（common-kafka 的 `ObservationPredicate`，生产和消费都不记）：报价约 50 条/秒，每条都会成为独立的 Trace。K 线（`md.bars.*`）照常跟踪，策略信号从它开始。
+  - 关闭 `tasks.scheduled` 和 `spring.security` Observation（order 的提交任务每 200 ms 一次）。
+  - JDBC、Lettuce / Redis 的 Observation 只在已有 span 内记录（`TracingAutoConfiguration.childOnlyObservations`）；datasource-micrometer 自己设置父 Observation，被丢弃的父 Observation（no-op）不算。
+  - 不记录 Actuator 请求（Prometheus 抓取、健康检查）。
+- Grafana"交易"大盘"Order submit latency"面板的 P99 查询打开 `exemplar`。
+
+**验证结果（2026-12-10）：**
+- 采样（Collector 默认 10%，合成 OTLP Trace）：300 个 5 ms 正常 Trace 保留 38 个（约 12.7%），20 个错误 Trace、20 个 1.5 秒的慢 Trace 全部保留；`otelcol_processor_tail_sampling_count_traces_sampled` 按策略计数与之一致。之后以 `OTEL_SAMPLING_PERCENTAGE=100` 重启 Collector 做端到端验证。
+- 启动 `core mq obs mock` 与 8 个服务（bootRun）：Tempo 中出现 account、audit-service、gateway、ledger、market-data、order、risk、strategy 的 span。稳定运行时没有孤立的 JDBC / Redis / 定时任务 Trace，只有 K 线（`md.bars.1m send`）和 strategy 接管实例时补读 K 线的 HTTP 调用作为根。启动阶段（Flyway 等）仍有一批一次性的 JDBC 根 span。
+- 一条订单的完整 Trace（`803f2516…`，431 个 span，7 个服务）：`md.bars.1m send` → strategy `md.bars.1m process` → `strategy event` → Outbox `strategy.signals send` → `strategy.signals process` → order `POST /internal/orders` → `crypto.risk.RiskService/Check`（order 客户端 + risk 服务端；risk 内再调 ledger `/internal/portfolio/{userId}/summary`）→ ledger `POST /internal/freezes`（→ `ledger.events` / `audit.events`）→ `order submit` → Alpaca mock `POST /v2/orders` → 两次 `order trade update` → `order.events` → ledger 结算（`ledger.events`、`audit.events`）→ market-data、account、strategy 的消费。
+- gateway：经 gateway 的请求（`/api-docs/order`）Trace 为 gateway `http get` → `HTTP GET`（路由）→ order `http get /v3/api-docs`。
+- 浏览器下单（alice，BTC/USD 市价买 0.0005，全部成交）：按订单的 `trace_parent` 在 Tempo 查到该 Trace（`6c8bea81…`，183 个 span，8 个服务），根是 gateway `http post` → `HTTP POST` → order `POST /api/orders` → `crypto.risk.RiskService/Check`（risk 内调 ledger 持仓摘要）→ ledger `POST /internal/freezes` → `order submit` → Alpaca mock `POST /v2/orders` → 两次 `order trade update` → `order.events` → ledger 结算（`ledger.events`、`audit.events`）→ market-data、account、strategy、audit-service 的消费。
+- Exemplar：Prometheus `query_exemplars` 中 `order_submit_latency_seconds_bucket` 的 Exemplar 带上述 trace_id；在 Grafana"交易"大盘"Order submit latency"面板上点 Exemplar 点 → "View trace"，在 Explore 中打开 Tempo 的该 Trace。
+- 注意：默认 10% 采样下，大部分正常请求的 Exemplar 指向的 Trace 被采样丢掉（Tempo 查不到）；错误和慢请求一定在。要稳定点开 Exemplar，本地临时用 100%。
+
 **Checklist：**
-- [ ] 经过 Kafka 与 Outbox 后链路不断
-- [ ] gRPC span 存在
-- [ ] 采样策略生效
+- [x] 经过 Kafka 与 Outbox 后链路不断
+- [x] gRPC span 存在
+- [x] 采样策略生效
 
 ---
 

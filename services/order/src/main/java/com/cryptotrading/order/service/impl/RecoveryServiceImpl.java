@@ -6,6 +6,7 @@ import com.cryptotrading.alpaca.error.AlpacaNotFoundException;
 import com.cryptotrading.alpaca.ratelimit.AlpacaRateLimiter;
 import com.cryptotrading.alpaca.ratelimit.RateLimitDecision;
 import com.cryptotrading.alpaca.ratelimit.RateLimitPriority;
+import com.cryptotrading.common.observability.tracing.TraceContinuation;
 import com.cryptotrading.order.client.LedgerClient;
 import com.cryptotrading.order.config.OrderProperties;
 import com.cryptotrading.order.mapper.OrderMapper;
@@ -57,6 +58,9 @@ class RecoveryServiceImpl implements RecoveryService {
 
     private static final Logger log = LoggerFactory.getLogger(RecoveryServiceImpl.class);
 
+    static final String SPAN_UNKNOWN = "order recover unknown";
+    static final String SPAN_STUCK_NEW = "order release stuck";
+
     private final OrderMapper orders;
     private final TradeUpdateRecords snapshots;
     private final OrderRecords orderRecords;
@@ -68,6 +72,7 @@ class RecoveryServiceImpl implements RecoveryService {
     private final OrderProperties properties;
     private final OrderMetrics metrics;
     private final Clock clock;
+    private final TraceContinuation traces;
 
     /** Last order id of the previous poll page; 0 starts from the beginning. */
     private final AtomicLong pollCursor = new AtomicLong();
@@ -83,7 +88,8 @@ class RecoveryServiceImpl implements RecoveryService {
             LedgerClient ledger,
             OrderProperties properties,
             OrderMetrics metrics,
-            ObjectProvider<Clock> clock) {
+            ObjectProvider<Clock> clock,
+            TraceContinuation traces) {
         this.orders = orders;
         this.snapshots = snapshots;
         this.orderRecords = orderRecords;
@@ -95,6 +101,7 @@ class RecoveryServiceImpl implements RecoveryService {
         this.properties = properties;
         this.metrics = metrics;
         this.clock = clock.getIfAvailable(Clock::systemUTC);
+        this.traces = traces;
     }
 
     @Override
@@ -107,26 +114,31 @@ class RecoveryServiceImpl implements RecoveryService {
                 break;
             }
             handled++;
-            long orderId = Objects.requireNonNull(order.getId());
-            String clientOrderId = Objects.requireNonNull(order.getClientOrderId());
-            try {
-                var reported = alpaca.getOrderByClientOrderId(clientOrderId);
-                TradeUpdateOutcome outcome = snapshots.recoverUnknown(orderId, reported);
-                log.info("UNKNOWN order {} found at Alpaca ({}): {}", orderId, reported.status(), outcome);
-                metrics.recovery(JOB_UNKNOWN, "found_" + outcome.name().toLowerCase(Locale.ROOT));
-            } catch (AlpacaNotFoundException e) {
-                log.info("UNKNOWN order {} ({}) is not at Alpaca; resubmitting", orderId, clientOrderId);
-                boolean sent = submitService.resubmit(orderId);
-                metrics.recovery(JOB_UNKNOWN, sent ? "resubmitted" : "not_resubmitted");
-            } catch (AlpacaException e) {
-                log.warn("UNKNOWN order {}: Alpaca query failed, next round: {}", orderId, e.toString());
-                metrics.recovery(JOB_UNKNOWN, "query_failed");
-            } catch (RuntimeException e) {
-                log.error("Recovering UNKNOWN order {} failed", orderId, e);
-                metrics.recovery(JOB_UNKNOWN, "failed");
-            }
+            // In the trace of the order's placing request (P8-T02).
+            traces.inSpan(SPAN_UNKNOWN, order.getTraceParent(), () -> recoverUnknown(order));
         }
         return handled;
+    }
+
+    private void recoverUnknown(Order order) {
+        long orderId = Objects.requireNonNull(order.getId());
+        String clientOrderId = Objects.requireNonNull(order.getClientOrderId());
+        try {
+            var reported = alpaca.getOrderByClientOrderId(clientOrderId);
+            TradeUpdateOutcome outcome = snapshots.recoverUnknown(orderId, reported);
+            log.info("UNKNOWN order {} found at Alpaca ({}): {}", orderId, reported.status(), outcome);
+            metrics.recovery(JOB_UNKNOWN, "found_" + outcome.name().toLowerCase(Locale.ROOT));
+        } catch (AlpacaNotFoundException e) {
+            log.info("UNKNOWN order {} ({}) is not at Alpaca; resubmitting", orderId, clientOrderId);
+            boolean sent = submitService.resubmit(orderId);
+            metrics.recovery(JOB_UNKNOWN, sent ? "resubmitted" : "not_resubmitted");
+        } catch (AlpacaException e) {
+            log.warn("UNKNOWN order {}: Alpaca query failed, next round: {}", orderId, e.toString());
+            metrics.recovery(JOB_UNKNOWN, "query_failed");
+        } catch (RuntimeException e) {
+            log.error("Recovering UNKNOWN order {} failed", orderId, e);
+            metrics.recovery(JOB_UNKNOWN, "failed");
+        }
     }
 
     @Override
@@ -179,26 +191,34 @@ class RecoveryServiceImpl implements RecoveryService {
                 unchangedFor(List.of(OrderStatus.NEW), properties.getRecovery().getStuckNewAfter(), 0);
         int rejected = 0;
         for (Order order : stuck) {
-            long orderId = Objects.requireNonNull(order.getId());
-            try {
-                if (!ledger.release(orderId)) {
-                    log.warn("Stuck NEW order {}: the freeze could not be released yet", orderId);
-                    metrics.recovery(JOB_STUCK_NEW, "release_failed");
-                    continue;
-                }
-                String reason = RejectReason.LEDGER_UNAVAILABLE.name();
-                if (orderRecords.rejectStuck(order, reason)) {
-                    log.info("Stuck NEW order {} released and rejected ({})", orderId, reason);
-                    metrics.orderRejected(reason);
-                    metrics.recovery(JOB_STUCK_NEW, "rejected");
-                    rejected++;
-                }
-            } catch (RuntimeException e) {
-                log.error("Releasing stuck NEW order {} failed", orderId, e);
-                metrics.recovery(JOB_STUCK_NEW, "failed");
+            if (traces.inSpan(SPAN_STUCK_NEW, order.getTraceParent(), () -> releaseStuckNew(order))) {
+                rejected++;
             }
         }
         return rejected;
+    }
+
+    /** True when the order was released and rejected. */
+    private boolean releaseStuckNew(Order order) {
+        long orderId = Objects.requireNonNull(order.getId());
+        try {
+            if (!ledger.release(orderId)) {
+                log.warn("Stuck NEW order {}: the freeze could not be released yet", orderId);
+                metrics.recovery(JOB_STUCK_NEW, "release_failed");
+                return false;
+            }
+            String reason = RejectReason.LEDGER_UNAVAILABLE.name();
+            if (orderRecords.rejectStuck(order, reason)) {
+                log.info("Stuck NEW order {} released and rejected ({})", orderId, reason);
+                metrics.orderRejected(reason);
+                metrics.recovery(JOB_STUCK_NEW, "rejected");
+                return true;
+            }
+        } catch (RuntimeException e) {
+            log.error("Releasing stuck NEW order {} failed", orderId, e);
+            metrics.recovery(JOB_STUCK_NEW, "failed");
+        }
+        return false;
     }
 
     @Override

@@ -22,6 +22,7 @@ import com.cryptotrading.alpaca.ratelimit.RateLimitPriority;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.core.error.CommonErrorCode;
 import com.cryptotrading.common.mybatis.fill.ActorProvider;
+import com.cryptotrading.common.observability.tracing.TraceContinuation;
 import com.cryptotrading.order.exception.OrderErrorCode;
 import com.cryptotrading.order.mapper.OrderIdempotencyMapper;
 import com.cryptotrading.order.mapper.OrderMapper;
@@ -68,7 +69,8 @@ class CancelServiceImplTest {
             mock(SubmitOutboxMapper.class),
             status,
             mock(ActorProvider.class),
-            new StaticListableBeanFactory().getBeanProvider(Clock.class));
+            new StaticListableBeanFactory().getBeanProvider(Clock.class),
+            TraceContinuation.NONE);
     final CancelServiceImpl service = new CancelServiceImpl(orders, records, alpaca, limiter, new OrderMetrics(meters));
 
     @BeforeEach

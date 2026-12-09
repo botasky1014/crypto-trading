@@ -83,6 +83,11 @@ public interface OrderMapper extends BaseMapper<Order> {
             @Param("updatedAt") Instant updatedAt,
             @Param("updatedBy") String updatedBy);
 
+    /** The W3C traceparent stored with the order (P8-T02); null when unknown or not stored. */
+    @Select("SELECT trace_parent FROM orders WHERE id = #{id}")
+    @Nullable
+    String selectTraceParent(@Param("id") long id);
+
     /** The order, locked until the end of the transaction (trade updates, P5-T06); null when unknown. */
     @Select("SELECT * FROM orders WHERE id = #{id} FOR UPDATE")
     @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)

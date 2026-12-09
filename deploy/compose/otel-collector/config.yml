@@ -1,6 +1,7 @@
 # OpenTelemetry Collector (contrib distribution) for the local Compose environment (profile `obs`).
 # Services on the host send OTLP to localhost:4317 (gRPC) / localhost:4318 (HTTP); traces go to Tempo.
-# Tail sampling (design.md 9.5) is added in P8-T02.
+# Services export every span (sampling probability 1.0); the Collector keeps a trace by tail sampling
+# (design.md 9.5, P8-T02).
 extensions:
   health_check:
     endpoint: 0.0.0.0:13133
@@ -19,6 +20,30 @@ processors:
     check_interval: 1s
     limit_mib: 140
     spike_limit_mib: 30
+  # A trace is kept when any policy says so: an error anywhere in it, longer than 1 second, or the random share
+  # (10%; OTEL_SAMPLING_PERCENTAGE=100 scripts/dev.sh up obs keeps everything while developing). The decision is
+  # made decision_wait after the first span; later spans of a kept trace (e.g. the fill of an order hours later)
+  # follow the cached decision, and the random share is a hash of the trace ID, so it is stable.
+  tail_sampling:
+    decision_wait: 10s
+    num_traces: 20000
+    expected_new_traces_per_sec: 50
+    decision_cache:
+      sampled_cache_size: 20000
+      non_sampled_cache_size: 20000
+    policies:
+      - name: errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: slow
+        type: latency
+        latency:
+          threshold_ms: 1000
+      - name: random
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: ${env:OTEL_SAMPLING_PERCENTAGE:-10}
   batch: {}
 
 exporters:
@@ -44,5 +69,5 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter, tail_sampling, batch]
       exporters: [otlp_grpc/tempo]

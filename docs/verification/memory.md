@@ -265,6 +265,19 @@ design.md 10.1 对可观测性 6 个组件的估算是 1.3 GB：实测 `docker s
 - 新增的 4 个组件合计 anon 383 MiB（Collector、Loki、Alloy 都在 100 MiB 以内）；Prometheus 比 P0-T10 多了约 35 MiB（目标更多，开了 Exemplar 存储）。
 - **内存紧张时可以按需关闭的组件**（总量目前没有接近上限，只作记录）：
   1. Kafka UI（anon 395 MiB，Q10 已写明最先关）；
-  2. Tempo（173 MiB）和 OTel Collector（59 MiB）：不看链路时停掉，`docker stop crypto-trading-tempo-1 crypto-trading-otel-collector-1`；服务的 OTLP 导出失败只会记日志，不影响业务（P8-T02 接入后核实）；
+  2. Tempo（173 MiB）和 OTel Collector（59 MiB）：不看链路时停掉，`docker stop crypto-trading-tempo-1 crypto-trading-otel-collector-1`；服务的 OTLP 导出失败只会记日志，不影响业务；
   3. Loki + Alloy（151 MiB）：不看集中日志时停掉；
   4. 整个 `obs`（726 MiB）：不看大盘时不启动。
+
+## P8-T02：服务接入链路追踪后的 Collector 与 Tempo（2026-12-10）
+
+`core mq obs mock` + 8 个服务（bootRun），Collector 以 `OTEL_SAMPLING_PERCENTAGE=100` 运行（全部保留，比默认 10% 的流量大），策略实例持续下单，运行约 20 分钟后读数（anon 读法同 P8-T01）：
+
+| 组件 | `docker stats` | anon（实际） | 容器上限 |
+| --- | --- | --- | --- |
+| otel-collector（加了 `tail_sampling`，最多缓存 20,000 条 Trace 10 秒） | 87 MiB | 81 MiB | 192 MiB |
+| tempo | 225 MiB | 103 MiB | 256 MiB |
+
+- Collector 比 P8-T01 多约 22 MiB（尾部采样要把 Trace 在内存里留到 `decision_wait` 结束），离 `memory_limiter` 的 140 MiB 还远。
+- Tempo 的 `docker stats` 接近上限，但其中一半以上是页缓存（块文件），anon 只有 103 MiB，没有 OOM 或重启；不需要调整。默认 10% 采样时写入量更小。
+- 服务导出失败（Collector 停掉）不影响业务：OTel SDK 的批处理导出器只记日志、丢弃 span。

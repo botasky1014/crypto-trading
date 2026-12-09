@@ -80,6 +80,10 @@ jqwik = "1.10.2"
 # Built on Jackson 3.1.8 (tools.jackson), the same version Boot 4.1.3 manages. Validates strategy parameters against
 # the JSON Schemas of strategy_def (P7-T04, design.md 5.7.2).
 json-schema-validator = "3.0.9"
+# Source: https://repo1.maven.org/maven2/net/ttddyy/observation/datasource-micrometer-bom/ (checked 2026-12-10;
+# 2.3.1 released 2026-11-18, built against Spring Boot 4.1.2). JDBC spans for Micrometer Tracing (P8-T02):
+# Spring Boot does not instrument JDBC itself.
+datasource-micrometer = "2.3.1"
 
 # ---- Code quality (P0-T08); checked 2026-11-24 ----
 # Source: https://plugins.gradle.org/plugin/com.diffplug.spotless
@@ -110,6 +114,7 @@ mybatis-plus-bom = { module = "com.baomidou:mybatis-plus-bom", version.ref = "my
 springdoc-openapi-bom = { module = "org.springdoc:springdoc-openapi-bom", version.ref = "springdoc" }
 spring-shell-dependencies = { module = "org.springframework.shell:spring-shell-dependencies", version.ref = "spring-shell" }
 shedlock-bom = { module = "net.javacrumbs.shedlock:shedlock-bom", version.ref = "shedlock" }
+datasource-micrometer-bom = { module = "net.ttddyy.observation:datasource-micrometer-bom", version.ref = "datasource-micrometer" }
 
 # Libraries without a BOM; versions are constrained in platform/
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }

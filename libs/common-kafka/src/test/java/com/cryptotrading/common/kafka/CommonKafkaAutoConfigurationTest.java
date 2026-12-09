@@ -5,6 +5,11 @@ import static org.mockito.Mockito.mock;
 
 import com.cryptotrading.common.kafka.idempotency.ConsumedEvents;
 import com.cryptotrading.common.mybatis.consumed.ConsumedEventStore;
+import com.cryptotrading.events.Topics;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationPredicate;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration;
@@ -12,6 +17,8 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.support.micrometer.KafkaRecordReceiverContext;
+import org.springframework.kafka.support.micrometer.KafkaRecordSenderContext;
 
 class CommonKafkaAutoConfigurationTest {
 
@@ -67,5 +74,30 @@ class CommonKafkaAutoConfigurationTest {
         runner.run(context -> assertThat(context).doesNotHaveBean(ConsumedEvents.class));
         runner.withBean(ConsumedEventStore.class, () -> mock(ConsumedEventStore.class))
                 .run(context -> assertThat(context).hasSingleBean(ConsumedEvents.class));
+    }
+
+    @Test
+    void highFrequencyMarketDataIsNotObserved() {
+        ObservationPredicate predicate = new CommonKafkaAutoConfiguration().untracedMarketDataTopics();
+
+        assertThat(predicate.test("spring.kafka.template", sent(Topics.MD_QUOTES)))
+                .isFalse();
+        assertThat(predicate.test("spring.kafka.listener", received(Topics.MD_ORDERBOOK)))
+                .isFalse();
+        assertThat(predicate.test("spring.kafka.template", sent(Topics.MD_BARS_1M)))
+                .isTrue();
+        assertThat(predicate.test("spring.kafka.listener", received(Topics.ORDER_EVENTS)))
+                .isTrue();
+        assertThat(predicate.test("http.server.requests", new Observation.Context()))
+                .isTrue();
+    }
+
+    private static KafkaRecordSenderContext sent(String topic) {
+        return new KafkaRecordSenderContext(new ProducerRecord<>(topic, "k", "v"), "template", () -> "cluster");
+    }
+
+    private static KafkaRecordReceiverContext received(String topic) {
+        return new KafkaRecordReceiverContext(
+                new ConsumerRecord<>(topic, 0, 0L, "k", "v"), "listener", () -> "cluster");
     }
 }

@@ -15,6 +15,8 @@ import com.cryptotrading.alpaca.model.trading.OrderSide;
 import com.cryptotrading.alpaca.model.trading.OrderStatus;
 import com.cryptotrading.alpaca.model.trading.OrderType;
 import com.cryptotrading.alpaca.model.trading.TimeInForce;
+import com.cryptotrading.common.observability.tracing.TraceContinuation;
+import com.cryptotrading.order.mapper.OrderMapper;
 import com.cryptotrading.order.model.enums.TradeUpdateOutcome;
 import com.cryptotrading.order.statemachine.OrderEvent;
 import java.math.BigDecimal;
@@ -28,7 +30,8 @@ class TradeUpdateServiceImplTest {
 
     final TradeUpdateRecords records = mock(TradeUpdateRecords.class);
     final OrderMetrics metrics = mock(OrderMetrics.class);
-    final TradeUpdateServiceImpl service = new TradeUpdateServiceImpl(records, metrics);
+    final TradeUpdateServiceImpl service =
+            new TradeUpdateServiceImpl(records, metrics, mock(OrderMapper.class), TraceContinuation.NONE);
 
     @ParameterizedTest
     @CsvSource({

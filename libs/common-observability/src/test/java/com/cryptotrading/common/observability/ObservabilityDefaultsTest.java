@@ -19,6 +19,14 @@ class ObservabilityDefaultsTest {
         assertThat(environment.getProperty("management.endpoints.web.exposure.include"))
                 .isEqualTo("health,info,prometheus");
         assertThat(environment.getProperty("logging.structured.format.console")).isEqualTo("ecs");
+        // Every trace is exported; the Collector samples (P8-T02).
+        assertThat(environment.getProperty("management.tracing.sampling.probability"))
+                .isEqualTo("1.0");
+        assertThat(environment.getProperty("management.observations.enable.tasks.scheduled"))
+                .isEqualTo("false");
+        // The OTLP endpoint comes from Nacos, never from the defaults.
+        assertThat(environment.getProperty("management.opentelemetry.tracing.export.otlp.endpoint"))
+                .isNull();
     }
 
     @Test

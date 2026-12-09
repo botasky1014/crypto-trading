@@ -1,5 +1,6 @@
 package com.cryptotrading.strategy.scheduler;
 
+import com.cryptotrading.common.observability.tracing.TraceContinuation;
 import com.cryptotrading.strategy.client.MarketDataBarsClient;
 import com.cryptotrading.strategy.client.MemberLeases;
 import com.cryptotrading.strategy.client.PairRulesClient;
@@ -50,6 +51,7 @@ public class ShardScheduler {
     private final StrategyProperties properties;
     private final Clock clock;
     private final RuntimeMetrics metrics;
+    private final TraceContinuation traces;
 
     public ShardScheduler(
             MemberLeases leases,
@@ -62,7 +64,8 @@ public class ShardScheduler {
             PairRulesClient pairRules,
             StrategyProperties properties,
             Clock clock,
-            RuntimeMetrics metrics) {
+            RuntimeMetrics metrics,
+            TraceContinuation traces) {
         this.leases = leases;
         this.runtime = runtime;
         this.runners = runners;
@@ -74,6 +77,7 @@ public class ShardScheduler {
         this.properties = properties;
         this.clock = clock;
         this.metrics = metrics;
+        this.traces = traces;
     }
 
     @Scheduled(fixedDelayString = "${strategy.runtime.rebalance-interval:5s}")
@@ -125,7 +129,8 @@ public class ShardScheduler {
                         pairRules,
                         properties.getRuntime(),
                         clock,
-                        metrics);
+                        metrics,
+                        traces);
                 runners.put(runner);
                 runner.start();
                 log.info("Running strategy instance {} ({} {})", instance.id(), instance.type(), instance.symbol());

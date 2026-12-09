@@ -1,7 +1,8 @@
-// Observability conventions v0 (P0-T07): Actuator endpoints, Prometheus metrics with common tags,
-// health groups and ECS JSON logs. A service only needs the dependency; defaults are applied by
-// ObservabilityDefaults and can be overridden in the service's own configuration.
-// Tracing (OpenTelemetry), exemplars and the business metric facades are added in P8.
+// Observability conventions (design.md 9.2): Actuator endpoints, Prometheus metrics with common tags and exemplars,
+// health groups, ECS JSON logs (P0-T07) and tracing (P8-T02): Micrometer Tracing with the OpenTelemetry bridge,
+// spans exported over OTLP to the OTel Collector, JDBC spans. A service only needs the dependency; defaults are
+// applied by ObservabilityDefaults and can be overridden in the service's own configuration.
+// The business metric facades are added in P8-T04.
 plugins {
     id 'java-library'
     id 'crypto-trading.java-conventions'
@@ -14,7 +15,27 @@ dependencies {
     // No version: managed by the Micrometer BOM that the Spring Boot BOM imports.
     runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
 
+    // Tracing (P8-T02). Not spring-boot-starter-opentelemetry: it also brings micrometer-registry-otlp, which would
+    // push every metric over OTLP as well (metrics are scraped by Prometheus, design.md 9.1).
+    implementation 'org.springframework.boot:spring-boot-micrometer-tracing-opentelemetry'
+    implementation 'io.micrometer:micrometer-tracing'
+    // The Micrometer Tracing -> OpenTelemetry bridge (the Boot module above only auto-configures it).
+    runtimeOnly 'io.micrometer:micrometer-tracing-bridge-otel'
+    // OTLP span exporter with the JDK HttpClient sender instead of OkHttp (no OkHttp / Kotlin on the classpath).
+    runtimeOnly('io.opentelemetry:opentelemetry-exporter-otlp') {
+        exclude group: 'io.opentelemetry', module: 'opentelemetry-exporter-sender-okhttp'
+    }
+    runtimeOnly 'io.opentelemetry:opentelemetry-exporter-sender-jdk'
+    // JDBC spans (Spring Boot does not instrument JDBC); the auto-configuration only acts on a DataSource.
+    runtimeOnly 'net.ttddyy.observation:datasource-micrometer-spring-boot'
+    // Observation contexts of HTTP server requests (skipping /actuator); every service has spring-web.
+    compileOnly 'org.springframework:spring-web'
+    compileOnly 'jakarta.servlet:jakarta.servlet-api'
+
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-micrometer-metrics-test'
+    testImplementation 'org.springframework.boot:spring-boot-micrometer-tracing-test'
+    testImplementation 'io.micrometer:micrometer-tracing-bridge-otel'
+    testImplementation 'io.opentelemetry:opentelemetry-sdk-testing'
 }

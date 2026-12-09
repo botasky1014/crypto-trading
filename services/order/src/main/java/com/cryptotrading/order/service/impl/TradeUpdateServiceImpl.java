@@ -1,6 +1,8 @@
 package com.cryptotrading.order.service.impl;
 
 import com.cryptotrading.alpaca.model.stream.TradeUpdate;
+import com.cryptotrading.common.observability.tracing.TraceContinuation;
+import com.cryptotrading.order.mapper.OrderMapper;
 import com.cryptotrading.order.model.entity.Order;
 import com.cryptotrading.order.model.enums.TradeUpdateOutcome;
 import com.cryptotrading.order.service.TradeUpdateService;
@@ -15,12 +17,19 @@ class TradeUpdateServiceImpl implements TradeUpdateService {
 
     private static final Logger log = LoggerFactory.getLogger(TradeUpdateServiceImpl.class);
 
+    static final String SPAN = "order trade update";
+
     private final TradeUpdateRecords records;
     private final OrderMetrics metrics;
+    private final OrderMapper orders;
+    private final TraceContinuation traces;
 
-    TradeUpdateServiceImpl(TradeUpdateRecords records, OrderMetrics metrics) {
+    TradeUpdateServiceImpl(
+            TradeUpdateRecords records, OrderMetrics metrics, OrderMapper orders, TraceContinuation traces) {
         this.records = records;
         this.metrics = metrics;
+        this.orders = orders;
+        this.traces = traces;
     }
 
     @Override
@@ -56,7 +65,9 @@ class TradeUpdateServiceImpl implements TradeUpdateService {
             log.debug("Trade update {} of order {} needs no action", update.eventName(), orderId);
             return TradeUpdateOutcome.IGNORED;
         }
-        return records.apply(orderId, event, update);
+        // The stream message carries no trace context: continue the trace of the order's placing request (P8-T02),
+        // so the fill and its settlement in ledger (order.events) are in the same trace.
+        return traces.inSpan(SPAN, orders.selectTraceParent(orderId), () -> records.apply(orderId, event, update));
     }
 
     /** The local order id of a {@code ct-<id>} client_order_id, or null for anything else. */

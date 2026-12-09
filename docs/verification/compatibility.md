@@ -507,3 +507,19 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
   - Tempo `tracesToLogsV2` 用 `tags: [{key: service.name, value: service_name}]` + `filterByTraceID`，生成的查询是 `{service_name="<服务>"} | ... contains "<traceId>" ... or trace_id="<traceId>"`，所以 Loki 的 `service_name` 标签必须等于 span 的 `service.name`（`spring.application.name`）。
   - 经 `/api/ds/query` 按 ID 查 Trace 时 `queryType` 要写 `traceId`；写 `traceql` 会把 ID 当成 TraceQL 解析，返回 400。
 - **Alloy 1.22**：`local.file_match` → `discovery.relabel`（从 `__path__` 取文件名作为 `service_name`）→ `loki.source.file`。不要设 `tail_from_end = true`：新出现的文件会从末尾开始读，丢掉文件创建到被发现之间（最多一个 `sync_period`）写入的行；读取位置存在 `--storage.path`（数据卷 `alloy-data`），重启不会重复发送。`alloy fmt` 用制表符缩进，仓库文件用空格，内容一致即可。
+
+## P8-T02：Micrometer Tracing 1.7 + OpenTelemetry 1.62、datasource-micrometer 2.3、Collector 尾部采样（2026-12-10）
+
+版本来源：Micrometer Tracing、OpenTelemetry 由 Spring Boot 4.1.3 BOM 管理（1.7.3 / 1.62.0）；datasource-micrometer 2.3.1 取自 Maven Central（2026-12-10 的最新版，按 Boot 4.1.2 构建），`net.ttddyy.observation:datasource-micrometer-bom` 进 `platform`。
+
+- **Boot 4.1 的模块拆分**：链路的自动配置在 `spring-boot-micrometer-tracing-opentelemetry`（依赖 `spring-boot-opentelemetry`），但它不带 `micrometer-tracing-bridge-otel` 和 OTLP 导出器，要自己加（starter `spring-boot-starter-opentelemetry` 会加，但同时带 `micrometer-registry-otlp`，把指标也推给 OTLP，所以不用）。导出地址属性是 `management.opentelemetry.tracing.export.otlp.endpoint`（不是 Boot 3 的 `management.otlp.tracing.endpoint`），没设置时不创建导出器。`opentelemetry-exporter-otlp` 默认用 OkHttp 发送，排除 `opentelemetry-exporter-sender-okhttp`、改用 `opentelemetry-exporter-sender-jdk`，少一个依赖。
+- **采样**：`management.tracing.sampling.probability` 默认 0.1，服务端设成 1.0，由 Collector 尾部采样；Exemplar 默认只带已采样的 Trace（`management.tracing.exemplars.include=sampled-traces`），服务端全采样后每个桶都有 Exemplar。
+- **Observation 过滤**：`management.observations.enable.<前缀>=false` 关闭整类 Observation（span 和指标一起没了）；按上下文过滤用 `ObservationPredicate` bean（Boot 自动注册到 `ObservationRegistry`）。`Tracer.NOOP.currentSpan()` 返回 no-op span 而不是 null；OTel 桥接在没有 span 时返回 null。Predicate 在 Observation 创建时调用，这时上下文里只有显式设置的父 Observation（datasource-micrometer 会把查询的父设为连接 Observation，被丢弃的父是 `Observation.NOOP`），所以判断"是否在 span 内"要同时看 `Tracer.currentSpan()`。
+- **Spring Kafka 4.1**：`KafkaRecordSenderContext.getDestination()` / `KafkaRecordReceiverContext.getSource()` 是 Topic 名，按 Topic 过滤 Observation 用它们。
+- **RestClient**：`RestClient.builder()` 自己创建时默认不带 Observation，要 `.observationRegistry(...)`（Boot 注入的 `RestClient.Builder` 已经设好）。common-web 的 `InternalHttpClients` 现在传入 `ObservationRegistry`。
+- **Spring gRPC（Boot 4.1）**：客户端、服务端 Observation 默认开启（`spring.grpc.{client,server}.observation.enabled`），span 名为 `crypto.risk.RiskService/Check`，W3C 上下文经 metadata 传播，不需要额外配置。
+- **Spring Cloud Gateway 2025.1**：每个请求有服务端 span（`http get`，没有路由模板）和路由的客户端 span（`HTTP GET`），后端服务的 span 挂在后者下面。
+- **datasource-micrometer 2.3**：属性 `jdbc.includes`（只留 `CONNECTION`、`QUERY`，不记 `FETCH` / 结果集）、`jdbc.datasource-proxy.include-parameter-values=false`（参数值不进 span）、`jdbc.opentelemetry.metrics.enabled=false`。span 名为 `connection` / `query`，SQL 在属性 `jdbc.query[0]`。
+- **Collector `tail_sampling`（0.166）**：策略之间是"或"（任一策略要保留就保留）；`probabilistic` 按 trace ID 哈希，同一 Trace 的决定稳定；`decision_cache` 让决定之后到达的 span 沿用决定（下单几小时后的成交回报仍属同一 Trace）。配置里可以用 `${env:OTEL_SAMPLING_PERCENTAGE:-10}` 默认值语法。指标 `otelcol_processor_tail_sampling_count_traces_sampled{policy,decision}` 可以核对各策略的命中数。
+- **Tempo 查询**：`GET /api/v2/traces/<id>` 查不到时返回 200 和 `{"trace":{}}`，不是 404，脚本判断时要看 `trace.resourceSpans`。
+

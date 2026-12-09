@@ -18,6 +18,7 @@ import com.cryptotrading.alpaca.ratelimit.AlpacaRateLimiter;
 import com.cryptotrading.alpaca.ratelimit.RateLimitBucket;
 import com.cryptotrading.alpaca.ratelimit.RateLimitDecision;
 import com.cryptotrading.alpaca.ratelimit.RateLimitPriority;
+import com.cryptotrading.common.observability.tracing.TraceContinuation;
 import com.cryptotrading.order.client.LedgerClient;
 import com.cryptotrading.order.config.OrderProperties;
 import com.cryptotrading.order.mapper.OrderMapper;
@@ -70,7 +71,8 @@ class RecoveryServiceImplTest {
                 ledger,
                 properties,
                 new OrderMetrics(meters),
-                clock);
+                clock,
+                TraceContinuation.NONE);
     }
 
     @BeforeEach

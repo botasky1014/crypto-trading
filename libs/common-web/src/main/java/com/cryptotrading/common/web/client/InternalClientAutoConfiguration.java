@@ -1,5 +1,6 @@
 package com.cryptotrading.common.web.client;
 
+import io.micrometer.observation.ObservationRegistry;
 import java.util.Objects;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -37,7 +38,10 @@ public class InternalClientAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     InternalHttpClients internalHttpClients(
-            InternalClientProperties properties, Environment environment, ObjectProvider<LoadBalancing> loadBalancing) {
+            InternalClientProperties properties,
+            Environment environment,
+            ObjectProvider<LoadBalancing> loadBalancing,
+            ObjectProvider<ObservationRegistry> observationRegistry) {
         String clientId = properties.clientId() != null
                 ? properties.clientId()
                 : "svc-" + environment.getRequiredProperty("spring.application.name");
@@ -52,7 +56,8 @@ public class InternalClientAutoConfiguration {
                 properties.connectTimeout(),
                 properties.readTimeout(),
                 properties.urls(),
-                lb == null ? null : lb.interceptor().get());
+                lb == null ? null : lb.interceptor().get(),
+                observationRegistry.getIfAvailable(() -> ObservationRegistry.NOOP));
     }
 
     @Configuration(proxyBeanMethods = false)

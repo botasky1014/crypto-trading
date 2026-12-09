@@ -65,6 +65,9 @@ public class Order extends BaseEntity {
     /** Idempotency-Key of the request that created the order (P7-T06; carried by order.events). */
     private @Nullable UUID idempotencyKey;
 
+    /** W3C traceparent of the placing request (P8-T02): later work on the order continues that trace. */
+    private @Nullable String traceParent;
+
     public static String clientOrderId(long orderId) {
         return CLIENT_ORDER_ID_PREFIX + orderId;
     }

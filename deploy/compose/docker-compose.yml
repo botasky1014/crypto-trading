@@ -430,14 +430,16 @@ services:
     mem_limit: 32m
 
   otel-collector:
-    # OTLP from the services on the host (design.md 9.1) -> Tempo. Contrib distribution: the tail sampling
-    # processor (P8-T02) is only in contrib.
+    # OTLP from the services on the host (design.md 9.1) -> tail sampling -> Tempo. Contrib distribution: the
+    # tail sampling processor (P8-T02) is only in contrib.
     image: otel/opentelemetry-collector-contrib:0.166.0
     profiles: [obs]
     command: ["--config=/etc/otelcol-contrib/config.yml"]
     environment:
       # Soft limit for the Go runtime, below the container limit (memory_limiter refuses data at 140 MiB).
       GOMEMLIMIT: 150MiB
+      # Share of the traces kept besides errors and slow ones (tail sampling, P8-T02); 100 keeps all of them.
+      OTEL_SAMPLING_PERCENTAGE: ${OTEL_SAMPLING_PERCENTAGE:-10}
     ports:
       - "127.0.0.1:4317:4317"   # OTLP gRPC
       - "127.0.0.1:4318:4318"   # OTLP HTTP

@@ -24,6 +24,8 @@ dependencies {
     api platform(libs.springdoc.openapi.bom)
     api platform(libs.spring.shell.dependencies)
     api platform(libs.shedlock.bom)
+    // JDBC observations (P8-T02).
+    api platform(libs.datasource.micrometer.bom)
 
     // Libraries that no imported BOM manages.
     constraints {

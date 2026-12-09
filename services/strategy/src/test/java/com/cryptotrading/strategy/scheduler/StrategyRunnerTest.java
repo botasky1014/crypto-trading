@@ -10,6 +10,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import com.cryptotrading.common.observability.tracing.TraceContinuation;
 import com.cryptotrading.strategy.client.MarketDataBarsClient;
 import com.cryptotrading.strategy.client.PairRulesClient;
 import com.cryptotrading.strategy.client.RuntimeStateStore;
@@ -129,7 +130,8 @@ class StrategyRunnerTest {
                 mock(PairRulesClient.class),
                 settings,
                 Clock.systemUTC(),
-                metrics);
+                metrics,
+                TraceContinuation.NONE);
         return runner;
     }
 

@@ -24,6 +24,7 @@ import com.cryptotrading.alpaca.ratelimit.AlpacaRateLimiter;
 import com.cryptotrading.alpaca.ratelimit.RateLimitBucket;
 import com.cryptotrading.alpaca.ratelimit.RateLimitDecision;
 import com.cryptotrading.alpaca.ratelimit.RateLimitPriority;
+import com.cryptotrading.common.observability.tracing.TraceContinuation;
 import com.cryptotrading.order.config.OrderProperties;
 import com.cryptotrading.order.mapper.OrderMapper;
 import com.cryptotrading.order.model.entity.Order;
@@ -54,8 +55,8 @@ class SubmitServiceImplTest {
     final AlpacaTradingApi alpaca = mock(AlpacaTradingApi.class);
     final AlpacaRateLimiter limiter = mock(AlpacaRateLimiter.class);
     final SimpleMeterRegistry meters = new SimpleMeterRegistry();
-    final SubmitServiceImpl service =
-            new SubmitServiceImpl(records, orders, alpaca, limiter, new OrderProperties(), new OrderMetrics(meters));
+    final SubmitServiceImpl service = new SubmitServiceImpl(
+            records, orders, alpaca, limiter, new OrderProperties(), new OrderMetrics(meters), TraceContinuation.NONE);
 
     @BeforeEach
     void setUp() {

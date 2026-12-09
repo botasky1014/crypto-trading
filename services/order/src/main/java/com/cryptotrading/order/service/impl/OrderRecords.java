@@ -3,6 +3,7 @@ package com.cryptotrading.order.service.impl;
 import com.cryptotrading.common.audit.Audited;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.common.mybatis.fill.ActorProvider;
+import com.cryptotrading.common.observability.tracing.TraceContinuation;
 import com.cryptotrading.order.exception.OrderErrorCode;
 import com.cryptotrading.order.mapper.OrderIdempotencyMapper;
 import com.cryptotrading.order.mapper.OrderMapper;
@@ -36,6 +37,7 @@ class OrderRecords {
     private final OrderStatusService status;
     private final ActorProvider actor;
     private final Clock clock;
+    private final TraceContinuation traces;
 
     OrderRecords(
             OrderMapper orders,
@@ -43,13 +45,15 @@ class OrderRecords {
             SubmitOutboxMapper submitOutbox,
             OrderStatusService status,
             ActorProvider actor,
-            ObjectProvider<Clock> clock) {
+            ObjectProvider<Clock> clock,
+            TraceContinuation traces) {
         this.orders = orders;
         this.idempotency = idempotency;
         this.submitOutbox = submitOutbox;
         this.status = status;
         this.actor = actor;
         this.clock = clock.getIfAvailable(Clock::systemUTC);
+        this.traces = traces;
     }
 
     /**
@@ -61,6 +65,7 @@ class OrderRecords {
     @Transactional
     public boolean insertNew(Order order, UUID key) {
         order.setIdempotencyKey(key);
+        order.setTraceParent(traces.currentTraceParent());
         orders.insert(order);
         String userId = Objects.requireNonNull(order.getUserId());
         int recorded = idempotency.insertIfAbsent(

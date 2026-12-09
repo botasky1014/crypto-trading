@@ -36,6 +36,23 @@ public class ObservabilityDefaults implements EnvironmentPostProcessor {
         map.put("management.metrics.distribution.percentiles-histogram.alpaca.http.requests", "true");
         // Structured JSON logs in ECS format; service.name comes from spring.application.name.
         map.put("logging.structured.format.console", "ecs");
+
+        // Tracing (P8-T02, design.md 9.5). Every trace is recorded and exported: the OTel Collector decides which
+        // ones to keep (tail sampling: errors, slow requests, 10% of the rest). The OTLP endpoint is not a default:
+        // management.opentelemetry.tracing.export.otlp.endpoint comes from Nacos common.yaml, so tests and tools
+        // without Nacos export nothing.
+        map.put("management.tracing.sampling.probability", "1.0");
+        // Polling jobs (outbox, submit_outbox every 200 ms, leases) would each start a trace per run; the work they
+        // do for a request continues that request's trace instead (TraceContinuation). Spring Security's filter
+        // observations add a dozen spans to every request without telling much.
+        map.put("management.observations.enable.tasks.scheduled", "false");
+        map.put("management.observations.enable.spring.security", "false");
+        // JDBC spans (datasource-micrometer): connection and statement, not every ResultSet call; no parameter
+        // values (they can contain user data). Its OpenTelemetry metrics are off: JDBC is only traced, database
+        // metrics come from Hikari and the PostgreSQL exporter (P8-T05).
+        map.put("jdbc.includes", "CONNECTION,QUERY");
+        map.put("jdbc.datasource-proxy.include-parameter-values", "false");
+        map.put("jdbc.opentelemetry.metrics.enabled", "false");
         return Map.copyOf(map);
     }
 
