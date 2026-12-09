@@ -1,7 +1,10 @@
-// strategy service (design.md 5.7): strategy definitions and instances (P7-T04); sharding, the three built-in
-// strategies and the order executor follow in P7-T05 to P7-T09.
+// strategy service (design.md 5.7): strategy definitions and instances (P7-T04); sharding, snapshots and the
+// event feed of running instances (P7-T05); the three built-in strategies and the order executor follow in P7-T06
+// to P7-T09.
 plugins {
     id 'crypto-trading.spring-service'
+    // Consumer of market-data's internal bar history contract (P7-T05).
+    id 'crypto-trading.contract-test'
 }
 
 dependencies {
@@ -11,6 +14,16 @@ dependencies {
     // Audit records of instance changes (STRATEGY_*), delivered from audit_outbox to audit.events (common-kafka).
     implementation project(':libs:common-audit')
     implementation project(':libs:common-kafka')
+    // Running instances (P7-T05): bars (md.bars.1m / md.bars.agg) and order events (order.events).
+    implementation project(':libs:events-schema')
+    // The bars an instance missed, from market-data's internal API with strategy's service client (svc-strategy,
+    // client_credentials tokens of common-web InternalHttpClients), service discovery, and the client secret from
+    // Vault (AppRole strategy).
+    implementation project(':libs:market-data-api')
+    implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
+    implementation 'org.springframework.cloud:spring-cloud-starter-loadbalancer'
+    implementation 'org.springframework.cloud:spring-cloud-starter-vault-config'
+    implementation 'io.micrometer:micrometer-core'
     // Pair rules written by market-data (md:assets): tradable pairs and their minimums.
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     // Parameters are checked against the JSON Schema of their strategy type (strategy_def).
@@ -26,6 +39,7 @@ dependencies {
     runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.awaitility:awaitility'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
 
@@ -44,4 +58,15 @@ dependencies {
     integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     integrationTestImplementation 'org.testcontainers:testcontainers-postgresql'
     integrationTestImplementation 'com.redis:testcontainers-redis'
+    integrationTestImplementation 'org.awaitility:awaitility'
+    integrationTestImplementation project(':libs:events-schema')
+    integrationTestImplementation project(':libs:market-data-api')
+    integrationTestImplementation 'tools.jackson.core:jackson-databind'
+
+    // Contract tests (P7-T05): MarketDataBarsClient against market-data's stubs for strategy.
+    contractTestImplementation project(':libs:common-web')
+    contractTestImplementation project(':libs:market-data-api')
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
+    consumedStubs project(path: ':services:market-data', configuration: 'contractStubs')
 }

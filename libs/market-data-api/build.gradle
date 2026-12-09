@@ -1,0 +1,13 @@
+// Contract of market-data's internal REST API (design.md 7.2, P7-T05): the HTTP Interface strategy uses through
+// common-web's InternalHttpClients to read the bars it missed after taking over an instance, and the bar record that
+// market-data's controllers return (the public history endpoint as well).
+plugins {
+    id 'java-library'
+    id 'crypto-trading.java-conventions'
+    id 'crypto-trading.test-conventions'
+}
+
+dependencies {
+    // @HttpExchange annotations.
+    api 'org.springframework:spring-web'
+}

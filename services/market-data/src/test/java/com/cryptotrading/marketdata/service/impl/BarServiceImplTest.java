@@ -9,10 +9,10 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import com.cryptotrading.api.marketdata.BarResponse;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.marketdata.converter.BarConverter;
 import com.cryptotrading.marketdata.mapper.BarMapper;
-import com.cryptotrading.marketdata.model.dto.BarResponse;
 import com.cryptotrading.marketdata.model.entity.MarketBar;
 import com.cryptotrading.marketdata.service.AssetService;
 import java.math.BigDecimal;

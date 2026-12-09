@@ -1,7 +1,7 @@
 package com.cryptotrading.marketdata.service;
 
+import com.cryptotrading.api.marketdata.BarResponse;
 import com.cryptotrading.events.marketdata.Bar;
-import com.cryptotrading.marketdata.model.dto.BarResponse;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;

@@ -1102,6 +1102,7 @@
       "nodeReRegistrationTimeout": -1,
       "defaultClientScopes": [
         "internal.order",
+        "internal.market-data",
         "basic"
       ],
       "optionalClientScopes": []
@@ -1361,6 +1362,16 @@
           }
         }
       ]
+    },
+    {
+      "id": "5bd5346c-c57d-401c-bd33-e0e4e076da5b",
+      "name": "internal.market-data",
+      "description": "Internal API of market-data (service accounts only, design.md 8.1)",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     },
     {
       "id": "6edb0be5-d276-4906-aac5-1f4621fd317d",

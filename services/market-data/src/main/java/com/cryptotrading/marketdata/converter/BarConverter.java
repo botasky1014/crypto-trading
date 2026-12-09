@@ -1,6 +1,6 @@
 package com.cryptotrading.marketdata.converter;
 
-import com.cryptotrading.marketdata.model.dto.BarResponse;
+import com.cryptotrading.api.marketdata.BarResponse;
 import com.cryptotrading.marketdata.model.entity.MarketBar;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;

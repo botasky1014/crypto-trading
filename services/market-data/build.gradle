@@ -4,6 +4,8 @@
 // P3-T07 bars, P3-T08 browser push (push/, WebFlux WebSocket on the same Tomcat port).
 plugins {
     id 'crypto-trading.spring-service'
+    // Producer of the internal bar history contract for strategy (P7-T05).
+    id 'crypto-trading.contract-test'
 }
 
 dependencies {
@@ -13,6 +15,8 @@ dependencies {
     implementation project(':libs:alpaca-spring-boot-starter')
     implementation project(':libs:common-kafka')
     implementation project(':libs:common-leader')
+    // Internal bar history for strategy (P7-T05): the HTTP Interface and the bar record the controllers return.
+    implementation project(':libs:market-data-api')
     // 1m → 5m / 15m / 1h bars (P3-T07).
     implementation 'org.apache.kafka:kafka-streams'
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
@@ -59,6 +63,11 @@ dependencies {
     integrationTestImplementation 'com.redis:testcontainers-redis'
     integrationTestImplementation 'org.awaitility:awaitility'
     integrationTestImplementation 'org.springframework:spring-webflux'
+
+    // Contract tests (P7-T05): the internal bar history for strategy, through MockMvc with BarService mocked.
+    contractTestImplementation project(':libs:market-data-api')
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    contractTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
 }
 
 tasks.named('compileJava', JavaCompile).configure {

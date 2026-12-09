@@ -634,6 +634,14 @@ message CheckResponse {
   - 运行中的实例不能修改或删除（409 `STRATEGY_RUNNING`），要先暂停；类型不能修改。
   - 删除是软删除（`DELETED`），列表和接口都不再返回（404），行和信号记录保留。
   - 别人的实例一律 404 `STRATEGY_NOT_FOUND`。
+- **实现（P7-T05，用户决定 2026-12-09：历史 K 线走 market-data 的内部接口）：**
+  - 租约：每个服务实例启动时生成一个随机 ID，每 5 秒（`strategy.runtime.rebalance-interval`）续约 `strategy:instances:{id}`（TTL 15 秒）、扫描所有租约，从数据库读全部 `RUNNING` 实例，用 HRW（FNV-1a + SplitMix64，64 位）算出自己负责的集合，差量启停。正常停止时先停掉全部运行器再删除自己的租约（在 `ContextClosedEvent` 上做，这时 Redis 连接还在），其他实例在下一次重算时接管；崩溃时等租约过期。
+  - 运行器：每个负责的实例一个虚拟线程和一个有界队列（`strategy.runtime.queue-capacity`，满了丢弃并告警）。到期的定时任务先于排队的事件执行。实例被暂停、删除、迁走，或版本号变化（暂停→修改→启动发生在两次重算之间）时停止；出错的运行器在下一次重算时重启。
+  - 策略逻辑是 `StrategyLogic`（每种类型一个 `StrategyLogicFactory` bean，由 P7-T06 到 P7-T08 提供；没有实现的类型空转）：声明要读的 K 线周期和预热根数，接收 K 线、订单事件和定时回调，状态是一个 JSON。同一开始时间的 K 线后到的替换前一根（未收盘的 K 线会更新）。
+  - 快照 `strategy:state:{id}`（Hash：`owner`、`lastBarStart`、`state`、`updatedAt`，TTL 7 天，每次写入延长；没有事件时至少每小时写一次）：每处理一个事件写一次。接管时先读快照，再把 `owner` 改成自己；写入用 Lua 脚本，`owner` 不是自己时不写。成员列表暂时不一致时，一个实例可能短暂在两个服务实例上运行，旧的那个在下一次写入时发现 `owner` 已被改掉，就自行停止；重复的信号由确定性信号 ID 去重（P7-T09）。
+  - 补读：运行器先登记接收实时事件，再从快照的 `lastBarStart`（含）起经 market-data `GET /internal/market/{symbol}/bars` 读到现在（每页 1500 根，按时间窗口分页），按顺序交给逻辑，然后处理排队的实时 K 线；早于已处理的最后一根的 K 线丢弃。没有快照时读预热根数。读不到（重试 3 次）就只用实时 K 线继续。日 K 线不在 Kafka 上，每天结束后 1 分钟从历史接口读。
+  - 事件：消费 `md.bars.1m`、`md.bars.agg`、`order.events`，每个服务实例一个随机消费组（`strategy-runtime-<随机>`），从末尾读，失败只记日志不进 DLT；分钟 K 线按 Leader epoch 过滤。K 线交给同一交易对、同一周期的运行器，订单事件交给同一用户、同一交易对的运行器。
+  - 指标：`strategy_members`、`strategy_runners_active`、`strategy_catchup_bars_total`、`strategy_runner_failures_total`、`strategy_runner_fenced_total`。
 
 ### 5.8 alpaca-mock
 
@@ -916,8 +924,8 @@ sequenceDiagram
 | `alpaca:rl:global` | Hash | Alpaca 全局令牌桶 | 自动 |
 | `alpaca:rl:user:{userId}` | Hash | Alpaca 用户配额桶 | 自动 |
 | `risk:cnt:{userId}:{minute}` | String | 下单频率计数 | 2 分钟 |
-| `strategy:instances:{id}` | String | strategy 实例租约 | 15 秒 |
-| `strategy:state:{instanceId}` | Hash | 策略状态快照 | 7 天 |
+| `strategy:instances:{id}` | String | strategy 服务实例的租约（id 为启动时生成的随机 ID，值为进程号），每次重算时续约 | 15 秒 |
+| `strategy:state:{instanceId}` | Hash | 策略状态快照：`owner`（持有的服务实例，只有它能写）、`lastBarStart`（已处理的最后一根 K 线的开始时间）、`state`（策略自己的 JSON）、`updatedAt`（P7-T05） | 7 天（每次写入延长） |
 | `pf:summary:{userId}` | Hash | 持仓汇总缓存 | 10 秒 |
 | `account:reset-lock:{userId}` | String | 重置 24 小时限制 | 24 小时 |
 | `account:status:{userId}` | String | 重置进行中标记（`RESETTING`），order 据此拒单 | 重置结束删除 |
@@ -976,11 +984,12 @@ sequenceDiagram
 | account → ledger | REST | `POST /internal/accounts/{userId}/provision`、`GET /internal/accounts/{userId}/balances`、`POST /internal/accounts/{userId}/reset` |
 | account → order | REST | `POST /internal/users/{userId}/cancel-all`、`POST /internal/orders`（系统卖单） |
 | account → strategy | REST | `POST /internal/users/{userId}/pause-all` |
+| strategy → market-data | REST | `GET /internal/market/{symbol}/bars?tf&from&to&limit`（接管后补读历史 K 线，P7-T05） |
 | risk → ledger | REST | `GET /internal/portfolio/{userId}/summary`（R06 / R07，`pf:summary` 缓存缺失时，P7-T02） |
 
 内部调用使用 Keycloak client_credentials 令牌 + mTLS，按 scope 授权。
 
-- **实现（P4-T04）：** 每个服务的 `/internal/**` 要求 scope `internal.<服务名>`（common-web 默认规则，`crypto-trading.security.internal-scope` 可改）。授予：`svc-account` → `internal.ledger`、`internal.order`、`internal.strategy`；`svc-order` → `internal.ledger`；`svc-strategy` → `internal.order`（P7 策略下单）；`svc-risk` → `internal.ledger`（P7-T02，读取持仓汇总）。服务客户端的令牌只带 `basic` 和这些 scope，没有 realm 角色，所以也调不了 `/api/admin/**`；用户令牌没有 internal scope。调用方用 common-web 的 `InternalHttpClients`（HTTP Interface + LoadBalancer，client_credentials 令牌自动获取、全服务共用、过期前 60 秒或收到 401 / 403 后重新获取）。
+- **实现（P4-T04）：** 每个服务的 `/internal/**` 要求 scope `internal.<服务名>`（common-web 默认规则，`crypto-trading.security.internal-scope` 可改）。授予：`svc-account` → `internal.ledger`、`internal.order`、`internal.strategy`；`svc-order` → `internal.ledger`；`svc-strategy` → `internal.order`（P7 策略下单）、`internal.market-data`（P7-T05，读取历史 K 线）；`svc-risk` → `internal.ledger`（P7-T02，读取持仓汇总）。服务客户端的令牌只带 `basic` 和这些 scope，没有 realm 角色，所以也调不了 `/api/admin/**`；用户令牌没有 internal scope。调用方用 common-web 的 `InternalHttpClients`（HTTP Interface + LoadBalancer，client_credentials 令牌自动获取、全服务共用、过期前 60 秒或收到 401 / 403 后重新获取）。
 - gateway 在安全检查和路由之前对 `/internal` 及其下所有路径直接返回 404，即使 Nacos 里误加了路由也不会转发。
 - `POST /internal/accounts/{userId}/provision` 总是返回 200：`fundingStatus`（`FUNDED` / `INSUFFICIENT_PLATFORM_FUNDS`）、`newlyFunded`（只有真正划拨的那次为 true）、用户各资产余额。资金不足时只建余额行、不划拨，之后可以再调。`POST /internal/freezes` 新建返回 201、重复返回 200；`DELETE /internal/freezes/{orderId}` 幂等返回 204。
 - 重置相关（P6-T07）：ledger `GET /internal/accounts/{userId}/balances` 返回各资产余额；`POST /internal/accounts/{userId}/reset`（`resetId`）按重置 ID 幂等，有冻结余额时 409 `RESET_NOT_READY`，返回 `fundingStatus` 和新余额。order `POST /internal/orders` 只接受 `source = RESET`，一律 202 返回订单当前状态（`finished` 表示已终态），同一 `(userId, idempotencyKey)` 重复调用返回同一订单；`POST /internal/users/{userId}/cancel-all` 对可撤订单置 `CANCEL_REQUESTED` 并发撤单，返回仍未终态的订单数 `openOrders`。两者都以 `system:account-reset` 代用户记审计。

@@ -1,6 +1,6 @@
 package com.cryptotrading.marketdata.controller;
 
-import com.cryptotrading.marketdata.model.dto.BarResponse;
+import com.cryptotrading.api.marketdata.BarResponse;
 import com.cryptotrading.marketdata.model.dto.MarketSnapshotResponse;
 import com.cryptotrading.marketdata.service.BarService;
 import com.cryptotrading.marketdata.service.MarketSnapshotService;

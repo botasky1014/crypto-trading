@@ -34,6 +34,10 @@ public interface StrategyInstanceMapper extends BaseMapper<StrategyInstance> {
     @Nullable
     StrategyInstance selectForUpdate(@Param("id") long id);
 
+    /** Every RUNNING instance (the scheduler splits them among the service instances, P7-T05). */
+    @Select("SELECT * FROM strategy_instance WHERE status = 'RUNNING' ORDER BY id")
+    List<StrategyInstance> selectRunning();
+
     /** Signals per instance of the user: instance_id, n. */
     @Select("SELECT s.instance_id, count(*) AS n FROM signal s WHERE s.user_id = #{userId} GROUP BY s.instance_id")
     List<Map<String, Object>> countSignals(@Param("userId") String userId);

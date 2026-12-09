@@ -25,7 +25,7 @@ KV_MOUNT=secret
 ALPACA_PATH=crypto-trading/alpaca
 ALPACA_READERS=(order market-data ledger probe)
 KEYCLOAK_PATH=crypto-trading/keycloak
-# "<policy (service)>|<Keycloak client>": the service reads that client's secret (strategy gets its AppRole in P7).
+# "<policy (service)>|<Keycloak client>": the service reads that client's secret.
 CLIENT_SECRET_READERS=(
   "account|svc-account"
   "order|svc-order"
@@ -40,6 +40,8 @@ APPROLES=(
   "account|ACCOUNT|account"
   # ledger's portfolio summary for R06 / R07 (P7-T02).
   "risk|RISK|risk"
+  # market-data's bar history (P7-T05) and order's internal API (P7-T09).
+  "strategy|STRATEGY|strategy"
   # alpaca-probe --target=paper (P2-T08), not a service.
   "probe|PROBE|probe"
 )

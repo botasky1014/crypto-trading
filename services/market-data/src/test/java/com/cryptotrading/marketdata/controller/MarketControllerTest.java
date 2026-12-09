@@ -7,9 +7,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.cryptotrading.api.marketdata.BarResponse;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.marketdata.exception.MarketDataErrorCode;
-import com.cryptotrading.marketdata.model.dto.BarResponse;
 import com.cryptotrading.marketdata.model.dto.MarketSnapshotResponse;
 import com.cryptotrading.marketdata.model.dto.PriceLevelResponse;
 import com.cryptotrading.marketdata.service.BarService;

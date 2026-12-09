@@ -8,11 +8,14 @@ spring:
     virtual:
       enabled: true
   config:
-    # Required imports: startup fails if Nacos or a config is missing.
+    # Required imports: startup fails if Nacos, a config or the Vault secret is missing.
     # common.yaml: middleware addresses (Redis, Kafka, Apicurio); strategy.yaml: business settings (design.md 5.10).
+    # The Vault secret is the client secret of Keycloak client svc-strategy (field
+    # crypto-trading.internal-client.client-secret, scripts/vault-init.sh): market-data's bar history (P7-T05).
     import:
       - nacos:common.yaml
       - nacos:strategy.yaml
+      - vault://secret/crypto-trading/keycloak/svc-strategy
   cloud:
     nacos:
       # Namespace `dev` = Docker Compose environment. Account svc-dev (read config, register).
@@ -27,9 +30,18 @@ spring:
         namespace: dev
         username: ${NACOS_USERNAME:svc-dev}
         password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
+    vault:
+      # AppRole `strategy` (scripts/vault-init.sh): read-only access to its Keycloak client secret (P7-T05).
+      uri: ${VAULT_ADDR:http://127.0.0.1:8200}
+      authentication: APPROLE
+      app-role:
+        role-id: ${VAULT_ROLE_ID_STRATEGY:}
+        secret-id: ${VAULT_SECRET_ID_STRATEGY:}
+      fail-fast: true
   data:
     redis:
-      # Host and port come from common.yaml; the password is a secret (.env.local). Pair rules (md:assets).
+      # Host and port come from common.yaml; the password is a secret (.env.local). Pair rules (md:assets), leases
+      # of the service instances (strategy:instances:*) and snapshots of running instances (strategy:state:*).
       password: ${REDIS_PASSWORD:}
   # Own schema and login role `strategy` (design.md 6.1; created by deploy/compose/postgres/init).
   datasource:

@@ -7,7 +7,7 @@
 # when the realm does not exist yet. Run this for a realm created before P4-T04, or after a
 # KEYCLOAK_CLIENT_SECRET_SVC_* value in .env.local changed (the secret in Keycloak must equal the one in Vault).
 # Idempotent:
-#   - client scopes internal.ledger / internal.order / internal.strategy;
+#   - client scopes internal.ledger / internal.order / internal.strategy / internal.market-data (P7-T05);
 #   - confidential clients svc-account / svc-order / svc-strategy / svc-risk (client_credentials only), secret from
 #     .env.local;
 #   - default client scopes of each client: `basic` (the sub claim) and the internal scopes it is granted, nothing
@@ -39,7 +39,7 @@ trap 'rm -f "$CONFIG"' EXIT
 kc() { $K "$@" --config "$CONFIG"; }
 kc config credentials --server http://localhost:8180 --realm master --user kc-admin --password "$KC_ADMIN_PW" >/dev/null
 
-for scope in internal.ledger internal.order internal.strategy; do
+for scope in internal.ledger internal.order internal.strategy internal.market-data; do
   if ! kc get client-scopes -r $R --fields name --format csv --noquotes | grep -qx "$scope"; then
     kc create client-scopes -r $R -s name=$scope -s protocol=openid-connect \
       -s description="Internal API of ${scope#internal.} (service accounts only, design.md 8.1)" \
@@ -79,11 +79,11 @@ setup_client() {
   echo "client $client ready: default scopes basic $*"
 }
 
-# Grants (design.md 7.2): account calls ledger, order and strategy; order calls ledger; strategy places orders;
-# risk reads ledger's portfolio summary (P7-T02).
+# Grants (design.md 7.2): account calls ledger, order and strategy; order calls ledger; strategy places orders and
+# reads market-data's bar history (P7-T05); risk reads ledger's portfolio summary (P7-T02).
 setup_client svc-account "$S_ACCOUNT" internal.ledger internal.order internal.strategy
 setup_client svc-order "$S_ORDER" internal.ledger
-setup_client svc-strategy "$S_STRATEGY" internal.order
+setup_client svc-strategy "$S_STRATEGY" internal.order internal.market-data
 setup_client svc-risk "$S_RISK" internal.ledger
 SCRIPT
 

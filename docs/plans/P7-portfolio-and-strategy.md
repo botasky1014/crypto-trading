@@ -245,8 +245,43 @@
 **验证：** 单元测试 HRW 分配的稳定性（增加一个实例时迁移比例接近 1/N）；集成测试两个服务实例的分配无重叠、无遗漏。
 
 **Checklist：**
-- [ ] 分配无重叠、无遗漏
-- [ ] 快照与补读后状态正确
+- [x] 分配无重叠、无遗漏
+- [x] 快照与补读后状态正确
+
+**完成情况（2026-12-09）：**
+- 用户决定（2026-12-09）：历史 K 线走 market-data 新增的内部接口 `GET /internal/market/{symbol}/bars`（参数和返回与公开接口相同），契约在新库 `libs/market-data-api`；Keycloak 新增 scope `internal.market-data` 授给 `svc-strategy`；strategy 现在就用 Vault AppRole `strategy` 读 `svc-strategy` 的密钥（P7-T09 也要用）。
+- market-data：
+  - `InternalMarketController` 与公开接口共用 `BarService.history`；`BarResponse` 移到 `libs/market-data-api`（OpenAPI 结构名不变，前端类型不受影响）。
+  - 成为契约测试的生产方（`contracts/strategy/`：按开始时间补读、未知交易对 404）。
+- 配套：
+  - `scripts/keycloak-service-clients.sh` 加 `internal.market-data`，已在本机 Keycloak 执行并用 `keycloak-export.sh` 导出 realm（只多了这个 scope 和 `svc-strategy` 的默认 scope）；
+  - `scripts/vault-init.sh` 的 `APPROLES` 加 `strategy`，`.env.example` 加 `VAULT_ROLE_ID_STRATEGY` / `VAULT_SECRET_ID_STRATEGY`；
+  - `deploy/keycloak/README.md`。
+- strategy（实现细节见 design.md 5.7.2 的 P7-T05 说明）：
+  - `scheduler/`：`Hrw`（Rendezvous Hashing）、`ShardScheduler`（每 5 秒续约、重算、差量启停）、`StrategyRunner`（每个实例一个虚拟线程和队列，快照、补读、定时）、`Runners`、`RuntimeMetrics`；
+  - `client/`：`MemberLeases`（租约）、`RuntimeStateStore`（快照，Lua 按 `owner` 防止旧持有者覆盖）、`MarketDataBarsClient`（历史 K 线，分页）；
+  - `strategy/StrategyLogic` / `StrategyLogicFactory` / `StrategyLogics`：策略逻辑的接口，P7-T06 到 P7-T08 每种类型提供一个工厂 bean，在那之前三种类型都空转；
+  - `listener/StrategyEventsListener`：每个服务实例一个随机消费组，从末尾读 `md.bars.1m`、`md.bars.agg`、`order.events`，分给本实例的运行器；
+  - 参数 `strategy.runtime.*`（`StrategyProperties.RuntimeSettings`，默认值写在代码里，不放 Nacos）；不跑策略的测试设 `strategy.runtime.enabled=false`。
+- 本机实测中发现并修复了一个问题：`@PreDestroy` 执行时 Redis 连接工厂已经停止，删不掉自己的租约，其他实例要等 15 秒租约过期才接管。改为在 `ContextClosedEvent` 上停止运行器并删除租约，集成测试加了"正常停止后租约立即消失"的断言。
+- 验证：
+  - 单元测试：
+    - `HrwTest`：分配与成员顺序无关；4 个成员时各约 25%；从 1 到 6 个成员，每加一个，迁移比例都接近 1/N（误差 2% 以内），且迁移的都去了新成员；成员离开时只有它的实例迁移；3 个成员各自算出的集合无重叠、无遗漏。
+    - `StrategyRunnerTest`：接管时从快照恢复，从最后一根起补读，同一时间的 K 线替换，补读期间到达的旧实时 K 线被丢弃、新的按顺序处理；无快照时读预热；历史接口失败时继续用实时 K 线；订单事件只收本用户本交易对；到期定时先执行；快照被别人认领后停止。
+    - `MarketDataBarsClientTest`：长缺口按窗口分页。
+  - 集成测试 `ShardingIntegrationTest`（PostgreSQL + Redis 容器，同一 JVM 中启动多个应用，market-data 和令牌端点用本地 HTTP 服务模拟）：
+    - 两个实例分配 10 个运行中的策略实例，无重叠、无遗漏，快照的 `owner` 与运行者一致；
+    - 一个正常停止后租约立即删除，另一个接管全部；接管的实例从快照最后一根起补读，得到更新后的那根和新的一根，之后的实时 K 线只处理一次，没有重复、没有遗漏；
+    - 第三个实例加入后重新分配，仍无重叠、无遗漏；
+    - 暂停、删除的实例停止运行。
+    - 连续 3 次运行都通过，每次约 11 秒。
+  - 契约测试：market-data（生产方）2 个、strategy（消费方）2 个。
+  - `./gradlew build` 通过。
+  - 本机：
+    - strategy 用 AppRole `strategy` 启动；
+    - `svc-strategy` 令牌调 market-data 内部 K 线接口 200，`svc-order` 令牌 403，无令牌 401，经 gateway 404；
+    - 两个 strategy 实例（8086、8096）互相看到对方（`strategy_members` 为 2），停止 8096 后它的租约立即消失，8086 的成员数变为 1。
+    - 因为浏览器面板已关闭、没有用户令牌，本机没有建策略实例看分配；分配和接管由集成测试覆盖。
 
 ---
 

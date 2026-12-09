@@ -1,12 +1,13 @@
 package com.cryptotrading.marketdata.service.impl;
 
+import com.cryptotrading.api.marketdata.BarResponse;
+import com.cryptotrading.api.marketdata.MarketDataInternalApi;
 import com.cryptotrading.common.core.error.BusinessException;
 import com.cryptotrading.events.marketdata.Bar;
 import com.cryptotrading.events.marketdata.Timeframe;
 import com.cryptotrading.marketdata.converter.BarConverter;
 import com.cryptotrading.marketdata.exception.MarketDataErrorCode;
 import com.cryptotrading.marketdata.mapper.BarMapper;
-import com.cryptotrading.marketdata.model.dto.BarResponse;
 import com.cryptotrading.marketdata.model.entity.MarketBar;
 import com.cryptotrading.marketdata.model.enums.BarTimeframe;
 import com.cryptotrading.marketdata.service.BarService;
@@ -27,7 +28,7 @@ import org.springframework.stereotype.Service;
 public class BarServiceImpl implements BarService {
 
     static final int DEFAULT_LIMIT = 500;
-    static final int MAX_LIMIT = 1500;
+    static final int MAX_LIMIT = MarketDataInternalApi.MAX_BARS;
     static final Set<Timeframe> AGGREGATED = Set.of(Timeframe.M5, Timeframe.M15, Timeframe.H1);
 
     private final BarMapper mapper;
