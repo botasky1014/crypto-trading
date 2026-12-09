@@ -381,6 +381,7 @@
       "R08": "限价会与本平台同一交易对的反向挂单价格交叉。",
       "RISK_REJECTED": "风控拒绝了这笔订单。",
       "TRADING_BLOCKED": "你的账户当前不能交易。",
+      "ACCOUNT_RESETTING": "你的账户正在重置，重置完成后才能下单。",
       "RISK_UNAVAILABLE": "风控暂时不可用，资金未冻结，请重试。",
       "NO_REFERENCE_PRICE": "该交易对当前没有市场价格。",
       "LEDGER_UNAVAILABLE": "暂时无法冻结资金，请重试。",

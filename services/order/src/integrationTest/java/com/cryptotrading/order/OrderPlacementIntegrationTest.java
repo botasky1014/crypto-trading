@@ -7,6 +7,13 @@ import static org.mockito.BDDMockito.given;
 import com.cryptotrading.api.risk.CheckRequest;
 import com.cryptotrading.api.risk.CheckResponse;
 import com.cryptotrading.api.risk.RiskServiceGrpc;
+import com.cryptotrading.order.model.dto.OrderResponse;
+import com.cryptotrading.order.model.dto.PlaceOrderRequest;
+import com.cryptotrading.order.model.enums.OrderSide;
+import com.cryptotrading.order.model.enums.OrderSource;
+import com.cryptotrading.order.model.enums.OrderType;
+import com.cryptotrading.order.model.enums.TimeInForce;
+import com.cryptotrading.order.service.OrderService;
 import com.redis.testcontainers.RedisContainer;
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
@@ -141,6 +148,9 @@ class OrderPlacementIntegrationTest {
 
     @MockitoBean
     JwtDecoder jwtDecoder;
+
+    @Autowired
+    OrderService orderService;
 
     RestClient client;
 
@@ -380,6 +390,42 @@ class OrderPlacementIntegrationTest {
                     assertThat(event.getErrorCode()).isEqualTo("R04");
                     assertThat(event.getAfter()).contains("\"status\":\"REJECTED_LOCAL\"");
                 });
+    }
+
+    @Test
+    void ordersOfAResettingAccountAreRejectedExceptTheResetsOwn() {
+        // P6-T06: account marks the reset in Redis; order checks it before anything else.
+        redis.opsForValue().set("account:status:alice", "RESETTING");
+
+        ResponseEntity<Map<String, Object>> blocked = place("alice", UUID.randomUUID(), limit("BUY", "0.001", "60000"));
+        OrderResponse resetSell = orderService.place(
+                "alice",
+                UUID.randomUUID(),
+                new PlaceOrderRequest(
+                        "BTC/USD",
+                        OrderSide.SELL,
+                        OrderType.LIMIT,
+                        TimeInForce.GTC,
+                        new BigDecimal("0.002"),
+                        null,
+                        new BigDecimal("70000")),
+                OrderSource.RESET);
+
+        assertThat(field(blocked, "status")).isEqualTo("REJECTED_LOCAL");
+        assertThat(field(blocked, "rejectReason")).isEqualTo("ACCOUNT_RESETTING");
+        assertThat(queued(orderId(blocked))).isZero();
+        assertThat(AuditRecords.of(jdbc, "ORDER", Long.toString(orderId(blocked))))
+                .extracting(e -> e.getAction() + ":" + e.getResult() + ":" + e.getErrorCode())
+                .containsExactly("ORDER_CREATE:FAILURE:ACCOUNT_RESETTING");
+        assertThat(resetSell.status().name()).isEqualTo("FUNDS_FROZEN");
+        assertThat(queued(resetSell.orderId())).isEqualTo(1);
+        assertThat(LedgerFreezeStub.CALLS).hasSize(1);
+
+        // The reset ended: the user trades again.
+        redis.delete("account:status:alice");
+        ResponseEntity<Map<String, Object>> after = place("alice", UUID.randomUUID(), limit("BUY", "0.001", "60000"));
+
+        assertThat(field(after, "status")).isEqualTo("FUNDS_FROZEN");
     }
 
     @Test

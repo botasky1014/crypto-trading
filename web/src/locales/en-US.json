@@ -381,6 +381,7 @@
       "R08": "The limit price would cross an open order on the opposite side on this platform.",
       "RISK_REJECTED": "The risk check rejected the order.",
       "TRADING_BLOCKED": "Your account cannot trade right now.",
+      "ACCOUNT_RESETTING": "Your account is being reset; you can place orders again when the reset is done.",
       "RISK_UNAVAILABLE": "The risk check is unavailable. Nothing was frozen; please try again.",
       "NO_REFERENCE_PRICE": "There is no market price for this pair right now.",
       "LEDGER_UNAVAILABLE": "Funds could not be frozen right now. Please try again.",

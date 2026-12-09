@@ -70,7 +70,7 @@ class OrderServiceImplTest {
         given(orders.nextId()).willReturn(42L);
         // Mockito answers 0 for a Long; an unknown key is null.
         given(idempotency.findOrderId(USER, KEY)).willReturn(null);
-        given(guard.blockReason(USER)).willReturn(Optional.empty());
+        given(guard.blockReason(eq(USER), any())).willReturn(Optional.empty());
         given(records.insertNew(any(), eq(KEY))).willAnswer(call -> {
             call.<Order>getArgument(0).setCreatedAt(Instant.parse("2026-12-07T12:00:00Z"));
             return true;
@@ -155,9 +155,9 @@ class OrderServiceImplTest {
 
     @Test
     void aBlockedUserIsRejectedBeforeRisk() {
-        given(guard.blockReason(USER)).willReturn(Optional.of("TRADING_BLOCKED"));
+        given(guard.blockReason(USER, OrderSource.MANUAL)).willReturn(Optional.of("ACCOUNT_RESETTING"));
 
-        assertThat(place(limit(OrderSide.BUY, "0.001", "50000")).rejectReason()).isEqualTo("TRADING_BLOCKED");
+        assertThat(place(limit(OrderSide.BUY, "0.001", "50000")).rejectReason()).isEqualTo("ACCOUNT_RESETTING");
         verifyNoInteractions(risk, ledger);
     }
 

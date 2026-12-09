@@ -99,7 +99,7 @@ class OrderServiceImpl implements OrderService {
     private void process(Order order) {
         String userId = Objects.requireNonNull(order.getUserId());
         long orderId = Objects.requireNonNull(order.getId());
-        Optional<String> blocked = tradingGuard.blockReason(userId);
+        Optional<String> blocked = tradingGuard.blockReason(userId, Objects.requireNonNull(order.getSource()));
         if (blocked.isPresent()) {
             reject(order, blocked.get());
             return;

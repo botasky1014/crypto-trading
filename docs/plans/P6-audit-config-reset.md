@@ -253,7 +253,14 @@
 **验证：** 手动设置该键后下单被拒，删除后恢复。
 
 **Checklist：**
-- [ ] 系统卖单不受限制
+- [x] 系统卖单不受限制
+
+**完成说明（2026-12-09）：**
+- order：`service/impl/ResetTradingGuard` 取代 P5 的放行实现；`UserTradingGuard.blockReason(userId, source)` 多了订单来源，`RESET` 订单直接放行、不读 Redis。键存在（不看值）即拒单，原因 `ACCOUNT_RESETTING`（新增到 `RejectReason`，前端两个语言包已加文案）。
+- 文档没有规定 Redis 读不到时怎么办：按 design.md 5.3.2 中 risk 不可用时的做法不放行，拒单原因用已有的 `TRADING_BLOCKED`。
+- 拒单照常记审计 `ORDER_CREATE` `FAILURE`（错误码 `ACCOUNT_RESETTING`）。
+- 测试：`ResetTradingGuardTest`（无键、有键、`RESET` 不读 Redis、Redis 故障）；`OrderPlacementIntegrationTest.ordersOfAResettingAccountAreRejectedExceptTheResetsOwn`（真实 Redis：手动单被拒且不冻结、`RESET` 卖单冻结入队、删键后恢复）。
+- 实测：给 admin 设 `account:status:{sub} = RESETTING` 后经 gateway 下单 → `REJECTED_LOCAL ACCOUNT_RESETTING`，审计 `ORDER_CREATE FAILURE ACCOUNT_RESETTING`；删除键后同样的单 `FUNDS_FROZEN`（之后已撤单）。
 
 ---
 

@@ -348,8 +348,8 @@ sequenceDiagram
 
 - **实现（P5-T03）：**
   - 请求体 `symbol`、`side`、`type`、`tif`，`qty` 与 `notional` 二选一（`notional` 只用于市价买），限价单必须有 `limitPrice`、市价单不能有；数值为正、最多 18 位小数。不合法返回 400 `INVALID_ORDER`，不落库。
-  - 顺序：幂等检查 → 生成订单 ID（序列）并在同一事务里落库 `NEW` 和 `order_idempotency`（`ON CONFLICT DO NOTHING`，并发的同一个 Key 只有一个请求继续，其他请求返回胜出者的订单）→ `UserTradingGuard`（P6 前放行）→ R08（order 自己检查，见 5.5）→ risk（gRPC，deadline 默认 2 秒，Nacos `order.risk.deadline`）→ 计算冻结金额（5.4.3）→ ledger 冻结 → 同一事务置 `FUNDS_FROZEN` 并写 `submit_outbox`（P5-T04 的提交任务读取）。
-  - **POST 一律返回 202 和订单当前状态**（`orderId`、`clientOrderId`、`status`、`rejectReason` 等，金额按存储精度 18 位小数）：进入提交队列的是 `FUNDS_FROZEN`；被拒绝的是 `REJECTED_LOCAL`，`rejectReason` 为风控规则编码（如 `R04`）、ledger 的错误码（如 `INSUFFICIENT_BALANCE`）或 order 自己的原因（`R08`、`TRADING_BLOCKED`、`RISK_UNAVAILABLE`、`NO_REFERENCE_PRICE`、`LEDGER_UNAVAILABLE`）。重复的 Key 返回首次请求的订单的当前状态。
+  - 顺序：幂等检查 → 生成订单 ID（序列）并在同一事务里落库 `NEW` 和 `order_idempotency`（`ON CONFLICT DO NOTHING`，并发的同一个 Key 只有一个请求继续，其他请求返回胜出者的订单）→ `UserTradingGuard`（P6-T06：Redis `account:status:{userId}` 存在时拒单 `ACCOUNT_RESETTING`，`source = RESET` 的订单不检查；读不到 Redis 时拒单 `TRADING_BLOCKED`，与 risk 不可用时一样不放行）→ R08（order 自己检查，见 5.5）→ risk（gRPC，deadline 默认 2 秒，Nacos `order.risk.deadline`）→ 计算冻结金额（5.4.3）→ ledger 冻结 → 同一事务置 `FUNDS_FROZEN` 并写 `submit_outbox`（P5-T04 的提交任务读取）。
+  - **POST 一律返回 202 和订单当前状态**（`orderId`、`clientOrderId`、`status`、`rejectReason` 等，金额按存储精度 18 位小数）：进入提交队列的是 `FUNDS_FROZEN`；被拒绝的是 `REJECTED_LOCAL`，`rejectReason` 为风控规则编码（如 `R04`）、ledger 的错误码（如 `INSUFFICIENT_BALANCE`）或 order 自己的原因（`R08`、`ACCOUNT_RESETTING`、`TRADING_BLOCKED`、`RISK_UNAVAILABLE`、`NO_REFERENCE_PRICE`、`LEDGER_UNAVAILABLE`）。重复的 Key 返回首次请求的订单的当前状态。
   - risk 不可用（超时、连接失败）时拒单（`RISK_UNAVAILABLE`），不放行。
   - ledger 冻结结果未知（超时、5xx）时先调用释放（幂等，404 视为没有冻结）：释放成功则 `REJECTED_LOCAL`（`LEDGER_UNAVAILABLE`）；释放也失败则订单留在 `NEW`，由 P5-T07 的恢复任务释放并拒绝。冻结成功但本地置 `FUNDS_FROZEN` 失败时同样释放冻结。
 - **提交（P5-T04）：** `submit_outbox` 由每个实例的提交任务轮询（默认每 200 ms，`order.submit.*`）：`FOR UPDATE SKIP LOCKED` 认领到期消息并顺延 60 秒作为租约（同一时间只有一个实例处理一条消息，实例死掉后租约到期再被认领）。处理一条消息：
