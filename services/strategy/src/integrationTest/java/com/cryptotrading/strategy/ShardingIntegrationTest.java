@@ -163,6 +163,7 @@ class ShardingIntegrationTest {
         properties.put("spring.data.redis.host", REDIS.getHost());
         properties.put("spring.data.redis.port", REDIS.getFirstMappedPort());
         properties.put("strategy.runtime.enabled", "true");
+        properties.put("spring.main.allow-bean-definition-overriding", "true");
         properties.put("strategy.runtime.rebalance-interval", "300ms");
         properties.put("strategy.runtime.lease-ttl", "2s");
         properties.put("crypto-trading.internal-client.token-uri", marketData.url() + "/token");

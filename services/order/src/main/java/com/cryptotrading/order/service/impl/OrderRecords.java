@@ -60,6 +60,7 @@ class OrderRecords {
      */
     @Transactional
     public boolean insertNew(Order order, UUID key) {
+        order.setIdempotencyKey(key);
         orders.insert(order);
         String userId = Objects.requireNonNull(order.getUserId());
         int recorded = idempotency.insertIfAbsent(

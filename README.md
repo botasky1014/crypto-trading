@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P7 读模型与策略进行中，P7-T01 持仓与盈亏读模型、P7-T02 风控 R06 / R07、P7-T03 资产页完整版、P7-T04 strategy 服务骨架与策略管理、P7-T05 分片调度与状态快照已完成） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P7 读模型与策略进行中，P7-T01 持仓与盈亏读模型、P7-T02 风控 R06 / R07、P7-T03 资产页完整版、P7-T04 strategy 服务骨架与策略管理、P7-T05 分片调度与状态快照、P7-T06 均线交叉策略已完成） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |

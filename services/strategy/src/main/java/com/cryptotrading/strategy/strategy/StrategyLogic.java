@@ -16,6 +16,14 @@ public interface StrategyLogic {
     @Nullable
     BarTimeframe timeframe();
 
+    /**
+     * Where the catch-up starts, given the last bar of the snapshot: by default there. A logic that dropped its bar
+     * history (e.g. its parameters changed while paused) returns null to get its warm-up bars instead.
+     */
+    default @Nullable Instant resumeFrom(@Nullable Instant lastBarStart) {
+        return lastBarStart;
+    }
+
     /** Bars read before the first event of an instance without a snapshot (e.g. the slow average's length). */
     default int warmupBars() {
         return 0;

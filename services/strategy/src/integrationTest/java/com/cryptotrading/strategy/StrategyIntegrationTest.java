@@ -6,7 +6,13 @@ import static org.mockito.BDDMockito.given;
 
 import com.cryptotrading.events.EventClasses;
 import com.cryptotrading.events.audit.AuditEvent;
+import com.cryptotrading.strategy.model.dto.RunningInstance;
+import com.cryptotrading.strategy.model.dto.SignalDraft;
+import com.cryptotrading.strategy.model.enums.StrategyType;
+import com.cryptotrading.strategy.service.SignalService;
+import com.cryptotrading.strategy.strategy.SignalIds;
 import com.redis.testcontainers.RedisContainer;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -80,6 +86,9 @@ class StrategyIntegrationTest {
 
     @Autowired
     StringRedisTemplate redis;
+
+    @Autowired
+    SignalService signals;
 
     @MockitoBean
     JwtDecoder jwtDecoder;
@@ -423,5 +432,31 @@ class StrategyIntegrationTest {
                 .satisfies(view -> assertThat(view).containsEntry("signalCount", 3));
         assertThat(call(HttpMethod.GET, ALICE, "/api/strategies/" + id).getBody())
                 .containsEntry("signalCount", 3);
+    }
+
+    /** P7-T06: a signal decided again (replay, takeover) is stored once, under its deterministic id. */
+    @Test
+    void aSignalIsRecordedOncePerId() {
+        long id = createdId(ALICE, "DCA", DCA);
+        RunningInstance instance = new RunningInstance(id, ALICE, StrategyType.DCA, "BTC/USD", "{}", 0);
+        Instant at = Instant.parse("2026-12-09T10:05:00Z");
+        SignalDraft draft = new SignalDraft(
+                "BUY", "BUY", "MARKET", null, new BigDecimal("25"), null, "fast average crossed above slow", at);
+        String signalId = SignalIds.of(id, at, "BUY");
+
+        assertThat(signals.record(instance, signalId, draft)).isTrue();
+        assertThat(signals.record(instance, signalId, draft)).isFalse();
+
+        assertThat(jdbc.queryForMap(
+                        "SELECT instance_id, user_id, action, side, order_type, notional, created_by FROM signal"
+                                + " WHERE id = ?",
+                        signalId))
+                .containsEntry("instance_id", id)
+                .containsEntry("user_id", ALICE)
+                .containsEntry("action", "BUY")
+                .containsEntry("order_type", "MARKET")
+                .satisfies(row -> assertThat((BigDecimal) row.get("notional")).isEqualByComparingTo("25"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM signal", Integer.class))
+                .isEqualTo(1);
     }
 }

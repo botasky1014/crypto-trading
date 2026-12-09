@@ -7,7 +7,11 @@ import com.cryptotrading.strategy.model.dto.BarData;
 import com.cryptotrading.strategy.model.dto.OrderUpdate;
 import com.cryptotrading.strategy.model.dto.RunningInstance;
 import com.cryptotrading.strategy.model.dto.RuntimeSnapshot;
+import com.cryptotrading.strategy.model.dto.SignalDraft;
 import com.cryptotrading.strategy.model.enums.BarTimeframe;
+import com.cryptotrading.strategy.service.SignalService;
+import com.cryptotrading.strategy.strategy.SignalIds;
+import com.cryptotrading.strategy.strategy.StrategyContext;
 import com.cryptotrading.strategy.strategy.StrategyLogic;
 import com.cryptotrading.strategy.strategy.StrategyLogics;
 import java.time.Clock;
@@ -44,6 +48,7 @@ final class StrategyRunner {
     private final StrategyLogics logics;
     private final RuntimeStateStore store;
     private final MarketDataBarsClient history;
+    private final SignalService signals;
     private final StrategyProperties.RuntimeSettings settings;
     private final Clock clock;
     private final RuntimeMetrics metrics;
@@ -67,6 +72,7 @@ final class StrategyRunner {
             StrategyLogics logics,
             RuntimeStateStore store,
             MarketDataBarsClient history,
+            SignalService signals,
             StrategyProperties.RuntimeSettings settings,
             Clock clock,
             RuntimeMetrics metrics) {
@@ -75,6 +81,7 @@ final class StrategyRunner {
         this.logics = logics;
         this.store = store;
         this.history = history;
+        this.signals = signals;
         this.settings = settings;
         this.clock = clock;
         this.metrics = metrics;
@@ -134,9 +141,9 @@ final class StrategyRunner {
         try {
             RuntimeSnapshot snapshot = store.load(instance.id());
             store.claim(instance.id(), owner);
-            StrategyLogic created = logics.create(instance, snapshot == null ? null : snapshot.state());
+            StrategyLogic created = logics.create(instance, snapshot == null ? null : snapshot.state(), new Context());
             logic = created;
-            lastBarStart = snapshot == null ? null : snapshot.lastBarStart();
+            lastBarStart = created.resumeFrom(snapshot == null ? null : snapshot.lastBarStart());
             timeframe = created.timeframe();
             catchUp(created);
             scheduleHistoryPoll(clock.instant());
@@ -296,5 +303,21 @@ final class StrategyRunner {
         log.info("Strategy instance {} was taken over by another service instance; stopping here", instance.id());
         stopped = true;
         return false;
+    }
+
+    /** The logic's view of the runner: the clock and the signal table. */
+    private final class Context implements StrategyContext {
+
+        @Override
+        public Instant now() {
+            return clock.instant();
+        }
+
+        @Override
+        public String emit(SignalDraft signal) {
+            String id = SignalIds.of(instance.id(), signal.triggeredAt(), signal.action());
+            signals.record(instance, id, signal);
+            return id;
+        }
     }
 }

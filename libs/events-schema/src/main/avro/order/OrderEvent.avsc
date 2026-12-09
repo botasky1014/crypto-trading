@@ -222,6 +222,18 @@
       ],
       "doc": "OrderRejected: reason code, e.g. ALPACA_403; null for other events.",
       "default": null
+    },
+    {
+      "name": "idempotencyKey",
+      "type": [
+        "null",
+        {
+          "type": "string",
+          "avro.java.string": "String"
+        }
+      ],
+      "doc": "Idempotency-Key the order was placed with (UUID; for a strategy order its signal id, P7-T06); null in events written before it was added.",
+      "default": null
     }
   ]
 }

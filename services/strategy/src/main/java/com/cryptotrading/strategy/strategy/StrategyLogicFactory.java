@@ -13,6 +13,7 @@ public interface StrategyLogicFactory {
      * Creates the logic of a running instance, from its snapshot when it ran before.
      *
      * @param state the instance's last snapshot ({@link StrategyLogic#state()}), null for an instance that never ran
+     * @param context the time and the signal sink, valid for the logic's whole life
      */
-    StrategyLogic create(RunningInstance instance, @Nullable String state);
+    StrategyLogic create(RunningInstance instance, @Nullable String state, StrategyContext context);
 }

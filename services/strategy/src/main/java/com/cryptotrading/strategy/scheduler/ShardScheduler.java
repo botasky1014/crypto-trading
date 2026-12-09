@@ -5,6 +5,7 @@ import com.cryptotrading.strategy.client.MemberLeases;
 import com.cryptotrading.strategy.client.RuntimeStateStore;
 import com.cryptotrading.strategy.config.StrategyProperties;
 import com.cryptotrading.strategy.model.dto.RunningInstance;
+import com.cryptotrading.strategy.service.SignalService;
 import com.cryptotrading.strategy.service.StrategyRuntimeService;
 import com.cryptotrading.strategy.strategy.StrategyLogics;
 import java.time.Clock;
@@ -43,6 +44,7 @@ public class ShardScheduler {
     private final StrategyLogics logics;
     private final RuntimeStateStore store;
     private final MarketDataBarsClient history;
+    private final SignalService signals;
     private final StrategyProperties properties;
     private final Clock clock;
     private final RuntimeMetrics metrics;
@@ -54,6 +56,7 @@ public class ShardScheduler {
             StrategyLogics logics,
             RuntimeStateStore store,
             MarketDataBarsClient history,
+            SignalService signals,
             StrategyProperties properties,
             Clock clock,
             RuntimeMetrics metrics) {
@@ -63,6 +66,7 @@ public class ShardScheduler {
         this.logics = logics;
         this.store = store;
         this.history = history;
+        this.signals = signals;
         this.properties = properties;
         this.clock = clock;
         this.metrics = metrics;
@@ -108,7 +112,15 @@ public class ShardScheduler {
         for (RunningInstance instance : owned.values()) {
             if (runners.get(instance.id()) == null) {
                 StrategyRunner runner = new StrategyRunner(
-                        instance, leases.self(), logics, store, history, properties.getRuntime(), clock, metrics);
+                        instance,
+                        leases.self(),
+                        logics,
+                        store,
+                        history,
+                        signals,
+                        properties.getRuntime(),
+                        clock,
+                        metrics);
                 runners.put(runner);
                 runner.start();
                 log.info("Running strategy instance {} ({} {})", instance.id(), instance.type(), instance.symbol());

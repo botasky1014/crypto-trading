@@ -292,8 +292,33 @@
 **验证：** 用固定 K 线序列的单元测试断言信号时点；连 mock 回放运行，看到信号与订单。
 
 **Checklist：**
-- [ ] 无未来数据（只用已收盘 K 线）
-- [ ] 重复 K 线不产生重复信号
+- [x] 无未来数据（只用已收盘 K 线）
+- [x] 重复 K 线不产生重复信号
+
+**完成说明（2026-12-09）：**
+- 用户决定：
+  - T06 只产生信号（写 `signal` 表），下单执行器、`strategy.signals` 和"看到订单"的验证留给 P7-T09；
+  - 策略按订单事件上的幂等键识别自己的成交：order 在订单上保存 Idempotency-Key（`V3__order_idempotency_key.sql`，回填旧订单），`OrderEvent` 新增可空字段 `idempotencyKey`（BACKWARD 兼容，已注册 v2）；
+  - 卖出全部时策略记录的持仓含了被扣掉的手续费，由 P7-T09 的执行器按 ledger 可用余额截断（届时给 `svc-strategy` 加 `internal.ledger`）。
+- 实现见 design.md 5.7.2"均线交叉（P7-T06）"：
+  - `strategy/MaCrossLogic`、`MaCrossLogicFactory`、`MaCrossParams`、`MaCrossState`、`SignalIds`、`StrategyContext`；
+  - `service/SignalService` + `SignalServiceImpl`（`SignalMapper.insertIfAbsent`）；
+  - `StrategyLogic.resumeFrom`（参数改了周期时重新预热）；
+  - 运行器把 `StrategyContext` 交给逻辑工厂；`OrderUpdate` 带上 `idempotencyKey`。
+- 验证：
+  - 单元测试 `MaCrossLogicTest`（8 个，固定 K 线序列，快线 2 / 慢线 3）：
+    - 交叉的那根收盘前不产生信号，下一根到达时产生，触发时间 = 该根收盘时间，原因里的均线值正确；
+    - 没有持仓时下穿不产生信号；
+    - 未收盘 K 线的多次更新只取最后一次；重复、更早的 K 线和从快照重启后重放都不再产生信号；
+    - 卖出数量 = 自己信号订单的累计成交（部分成交、重复事件、别的实例和手动订单都不影响），卖出成交后持仓归零；持仓和未完结订单在重启后保留；
+    - 预热历史和暂停期间的交叉不执行，过旧的交叉不执行，定时回调能收盘最后一根，改周期参数后重新预热。
+  - 集成测试：`StrategyIntegrationTest.aSignalIsRecordedOncePerId`（同一 ID 只存一条）；order 的 `OrderPlacementIntegrationTest` 检查订单上保存了幂等键，`OrderSubmitIntegrationTest` 检查 `OrderAccepted` 事件带上幂等键；`ShardingIntegrationTest` 用测试逻辑替换 MA_CROSS 的工厂（允许 bean 覆盖）后照常通过。
+  - `./gradlew build` 通过。
+  - 本机连 mock 回放：
+    - 直接在库里建了一个运行中的 MA_CROSS 实例（BTC/USD，1m，快线 2、慢线 3，每次 20 USD；没有浏览器登录，未经接口创建）；
+    - 约 8 分钟内产生 2 个买入信号（触发时间 10:48、10:52），与 market-data `bar_1m` 中的收盘价手算一致（如 10:48：SMA(2)=45005.0225、SMA(3)=44973.2883，上一根 44965.27 < 45044.50），10:50 的下穿因没有持仓没有信号；
+    - 停止 strategy 再启动，从快照补读后信号仍是 2 条；
+    - 验证后把实例改为暂停。订单部分在 P7-T09 验证。
 
 ---
 

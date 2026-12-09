@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -96,6 +97,8 @@ class OrderSubmitIntegrationTest {
     @MockitoBean
     JwtDecoder jwtDecoder;
 
+    static final UUID KEY = UUID.fromString("5e1f0000-0000-4000-8000-000000000006");
+
     @BeforeEach
     void setUp() {
         AlpacaMockProcess.reset();
@@ -119,6 +122,7 @@ class OrderSubmitIntegrationTest {
         order.setLimitPrice(new BigDecimal("20000"));
         order.setStatus(status);
         order.setFilledQty(BigDecimal.ZERO);
+        order.setIdempotencyKey(KEY);
         orders.insert(order);
         jdbc.update("INSERT INTO submit_outbox (order_id) VALUES (?)", id);
         return id;
@@ -163,6 +167,8 @@ class OrderSubmitIntegrationTest {
             assertThat(event.getQty()).isEqualByComparingTo("0.001");
             assertThat(event.getFilledQty()).isEqualByComparingTo("0");
             assertThat(event.getRejectReason()).isNull();
+            // P7-T06: a strategy recognizes the fills of its own signals by the key.
+            assertThat(event.getIdempotencyKey()).isEqualTo(KEY.toString());
         });
         assertThat(jdbc.queryForObject("SELECT msg_key FROM outbox WHERE topic = 'order.events'", String.class))
                 .isEqualTo("alice");

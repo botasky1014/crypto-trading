@@ -217,12 +217,15 @@ class OrderPlacementIntegrationTest {
 
     @Test
     void aLimitBuyIsFrozenWithFeeAndQueuedForSubmission() {
-        ResponseEntity<Map<String, Object>> response =
-                place("alice", UUID.randomUUID(), limit("BUY", "0.001", "60000"));
+        UUID key = UUID.randomUUID();
+        ResponseEntity<Map<String, Object>> response = place("alice", key, limit("BUY", "0.001", "60000"));
 
         assertThat(response.getStatusCode().value()).isEqualTo(202);
         long id = orderId(response);
         assertThat(field(response, "status")).isEqualTo("FUNDS_FROZEN");
+        // P7-T06: the key is kept on the order, for order.events.
+        assertThat(jdbc.queryForObject("SELECT idempotency_key FROM orders WHERE id = ?", UUID.class, id))
+                .isEqualTo(key);
         assertThat(field(response, "clientOrderId")).isEqualTo("ct-" + id);
         assertThat(status(id)).isEqualTo("FUNDS_FROZEN");
         assertThat(queued(id)).isEqualTo(1);

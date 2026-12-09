@@ -19,6 +19,8 @@ import com.cryptotrading.strategy.model.dto.RunningInstance;
 import com.cryptotrading.strategy.model.dto.RuntimeSnapshot;
 import com.cryptotrading.strategy.model.enums.BarTimeframe;
 import com.cryptotrading.strategy.model.enums.StrategyType;
+import com.cryptotrading.strategy.service.SignalService;
+import com.cryptotrading.strategy.strategy.StrategyContext;
 import com.cryptotrading.strategy.strategy.StrategyLogic;
 import com.cryptotrading.strategy.strategy.StrategyLogicFactory;
 import com.cryptotrading.strategy.strategy.StrategyLogics;
@@ -99,7 +101,8 @@ class StrategyRunnerTest {
                 BigDecimal.ONE,
                 BigDecimal.ONE,
                 BigDecimal.TEN,
-                T1);
+                T1,
+                null);
     }
 
     StrategyRunner runner() {
@@ -110,7 +113,7 @@ class StrategyRunnerTest {
             }
 
             @Override
-            public StrategyLogic create(RunningInstance instance, @Nullable String state) {
+            public StrategyLogic create(RunningInstance instance, @Nullable String state, StrategyContext context) {
                 return new RecordingLogic(state, warmup, wakeUp);
             }
         };
@@ -120,6 +123,7 @@ class StrategyRunnerTest {
                 new StrategyLogics(List.of(factory)),
                 store,
                 history,
+                mock(SignalService.class),
                 settings,
                 Clock.systemUTC(),
                 metrics);

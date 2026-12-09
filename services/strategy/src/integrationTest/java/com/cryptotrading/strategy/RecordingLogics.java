@@ -4,6 +4,7 @@ import com.cryptotrading.strategy.model.dto.BarData;
 import com.cryptotrading.strategy.model.dto.RunningInstance;
 import com.cryptotrading.strategy.model.enums.BarTimeframe;
 import com.cryptotrading.strategy.model.enums.StrategyType;
+import com.cryptotrading.strategy.strategy.StrategyContext;
 import com.cryptotrading.strategy.strategy.StrategyLogic;
 import com.cryptotrading.strategy.strategy.StrategyLogicFactory;
 import java.util.ArrayList;
@@ -22,8 +23,9 @@ public class RecordingLogics {
 
     static final JsonMapper JSON = JsonMapper.builder().build();
 
+    /** Replaces the real MA_CROSS logic (same bean name; the test allows bean definition overriding). */
     @Bean
-    StrategyLogicFactory recordingLogicFactory() {
+    StrategyLogicFactory maCrossLogicFactory() {
         return new StrategyLogicFactory() {
             @Override
             public StrategyType type() {
@@ -31,7 +33,7 @@ public class RecordingLogics {
             }
 
             @Override
-            public StrategyLogic create(RunningInstance instance, @Nullable String state) {
+            public StrategyLogic create(RunningInstance instance, @Nullable String state, StrategyContext context) {
                 return new Recording(state == null ? List.of() : parse(state));
             }
         };

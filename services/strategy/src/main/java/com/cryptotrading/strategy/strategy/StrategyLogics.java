@@ -33,13 +33,13 @@ public class StrategyLogics {
         }
     }
 
-    public StrategyLogic create(RunningInstance instance, @Nullable String state) {
+    public StrategyLogic create(RunningInstance instance, @Nullable String state, StrategyContext context) {
         StrategyLogicFactory factory = factories.get(instance.type());
         if (factory == null) {
             log.info("No logic for {} yet: instance {} runs idle", instance.type(), instance.id());
             return new IdleLogic();
         }
-        return factory.create(instance, state);
+        return factory.create(instance, state, context);
     }
 
     /** Reads nothing, does nothing. */

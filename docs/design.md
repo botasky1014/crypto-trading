@@ -642,6 +642,14 @@ message CheckResponse {
   - 补读：运行器先登记接收实时事件，再从快照的 `lastBarStart`（含）起经 market-data `GET /internal/market/{symbol}/bars` 读到现在（每页 1500 根，按时间窗口分页），按顺序交给逻辑，然后处理排队的实时 K 线；早于已处理的最后一根的 K 线丢弃。没有快照时读预热根数。读不到（重试 3 次）就只用实时 K 线继续。日 K 线不在 Kafka 上，每天结束后 1 分钟从历史接口读。
   - 事件：消费 `md.bars.1m`、`md.bars.agg`、`order.events`，每个服务实例一个随机消费组（`strategy-runtime-<随机>`），从末尾读，失败只记日志不进 DLT；分钟 K 线按 Leader epoch 过滤。K 线交给同一交易对、同一周期的运行器，订单事件交给同一用户、同一交易对的运行器。
   - 指标：`strategy_members`、`strategy_runners_active`、`strategy_catchup_bars_total`、`strategy_runner_failures_total`、`strategy_runner_fenced_total`。
+- **均线交叉（P7-T06，用户决定 2026-12-09：T06 只产生信号，下单留给 P7-T09；策略按订单事件上的幂等键识别自己的成交；卖出数量由执行器按可用余额截断）：**
+  - 逻辑在 `strategy/MaCrossLogic`（工厂 `MaCrossLogicFactory`）：快线、慢线是收盘价的简单移动平均。上一根收盘时快线 ≤ 慢线、这一根收盘时快线 > 慢线是上穿，产生市价买入信号（`notional` = 每次金额）；反过来是下穿，策略自己有持仓时产生市价卖出信号（`qty` = 策略自己的持仓），没有持仓不产生信号。
+  - **只用已收盘的 K 线：** `md.bars.agg` 会发未收盘 K 线的更新，所以一根 K 线在开始时间更晚的 K 线到达时才算收盘；收不到下一根时，在它结束后 2 分钟由定时回调收盘。未收盘的 K 线只记最新值，不参与判断。
+  - **不重复：** 不晚于已收盘的最后一根的 K 线一律忽略（重复、乱序、补读重叠）。信号 ID 是 `实例ID + 触发时间（该 K 线的收盘时间）+ 动作` 的 name-based UUID（`strategy/SignalIds`），写入 `signal` 表用 `INSERT ... ON CONFLICT DO NOTHING`，接管、重启后重放同一根 K 线也只存一条。
+  - **不交易旧的交叉：** 实例启动（或暂停后再启动，按行版本号判断）时记下 `armedAt`，收盘早于它的 K 线（预热历史、暂停期间的 K 线）只用来计算均线；收盘距今超过 2 个周期的交叉（长时间中断后补读）也不执行。暂停期间改了周期或快慢线参数时丢弃已有 K 线、重新预热（`StrategyLogic.resumeFrom` 返回 null）；只改金额不影响。
+  - **策略自己的持仓：** 信号 ID 就是下单的 Idempotency-Key（P7-T09）。order 把幂等键存在订单上（`orders.idempotency_key`，V3 迁移回填了旧订单）并放进 `OrderEvent.idempotencyKey`，逻辑只认自己信号的订单事件，按累计成交量的增量更新持仓（重复、乱序的事件不重复计算），终态后不再跟踪。手动订单、同一交易对的其他实例不影响。
+  - 买入的手续费从买到的币里扣，策略记录的持仓会略多于实际到账，卖出全部时由 P7-T09 的执行器按用户可用余额截断（向下取整到 `qtyIncrement`，低于 `minOrderSize` 跳过）。
+  - 逻辑通过 `StrategyContext`（当前时间、`emit` 写信号）与运行器交互；状态 JSON 含收盘价（慢线周期 + 1 根）、未收盘 K 线、持仓、未完结的信号订单。
 
 ### 5.8 alpaca-mock
 
@@ -898,7 +906,7 @@ sequenceDiagram
 
 | 事件 | Topic | 字段 |
 | --- | --- | --- |
-| `OrderEvent` | `order.events`（key = userId） | `eventType`：`OrderAccepted` / `OrderRejected` / `OrderFilled`（部分或全部成交）/ `OrderCanceled` / `OrderExpired`；`orderId`、`clientOrderId`、`userId`、`symbol`、`side`、`type`、`tif`、`source`、`status`（事件后的订单状态）、`qty` / `notional` / `limitPrice`（可空）、`alpacaOrderId`（可空）、`filledQty`（事件后的累计成交量）、`avgFillPrice`（可空）、`fillQty` / `fillPrice`（只有 `OrderFilled` 有，本次成交）、`rejectReason`（只有 `OrderRejected` 有） |
+| `OrderEvent` | `order.events`（key = userId） | `eventType`：`OrderAccepted` / `OrderRejected` / `OrderFilled`（部分或全部成交）/ `OrderCanceled` / `OrderExpired`；`orderId`、`clientOrderId`、`userId`、`symbol`、`side`、`type`、`tif`、`source`、`status`（事件后的订单状态）、`qty` / `notional` / `limitPrice`（可空）、`alpacaOrderId`（可空）、`filledQty`（事件后的累计成交量）、`avgFillPrice`（可空）、`fillQty` / `fillPrice`（只有 `OrderFilled` 有，本次成交）、`rejectReason`（只有 `OrderRejected` 有）、`idempotencyKey`（下单时的 Idempotency-Key，策略订单就是信号 ID；P7-T06 新增，可空，旧事件为 `null`） |
 
 - 只有 Alpaca 报告或决定的变化发事件：`REJECTED_LOCAL`（冻结已在本地释放或从未发生）和 `UNKNOWN` 不发。事件经 Outbox 写入，与状态变化同一事务。
 

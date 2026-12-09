@@ -78,6 +78,7 @@ public class StrategyEventsListener {
                 event.getFilledQty(),
                 event.getFillQty(),
                 event.getFillPrice(),
-                event.getOccurredAt());
+                event.getOccurredAt(),
+                event.getIdempotencyKey());
     }
 }

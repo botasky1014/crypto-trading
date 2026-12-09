@@ -10,6 +10,7 @@ import com.cryptotrading.order.model.enums.OrderType;
 import com.cryptotrading.order.model.enums.TimeInForce;
 import com.cryptotrading.order.statemachine.OrderStatus;
 import java.math.BigDecimal;
+import java.util.UUID;
 import lombok.Getter;
 import lombok.Setter;
 import org.jspecify.annotations.Nullable;
@@ -60,6 +61,9 @@ public class Order extends BaseEntity {
     private @Nullable String alpacaOrderId;
 
     private @Nullable String rejectReason;
+
+    /** Idempotency-Key of the request that created the order (P7-T06; carried by order.events). */
+    private @Nullable UUID idempotencyKey;
 
     public static String clientOrderId(long orderId) {
         return CLIENT_ORDER_ID_PREFIX + orderId;

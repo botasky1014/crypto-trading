@@ -35,6 +35,7 @@ public final class OrderEventConverter {
             @Nullable BigDecimal fillQty,
             @Nullable BigDecimal fillPrice) {
         BigDecimal filled = order.getFilledQty();
+        UUID key = order.getIdempotencyKey();
         return OrderEvent.newBuilder()
                 .setEventId(UUID.randomUUID())
                 .setEventType(type.eventName())
@@ -58,6 +59,7 @@ public final class OrderEventConverter {
                 .setFillQty(storage(fillQty))
                 .setFillPrice(storage(fillPrice))
                 .setRejectReason(type == OrderEventType.REJECTED ? order.getRejectReason() : null)
+                .setIdempotencyKey(key == null ? null : key.toString())
                 .build();
     }
 
