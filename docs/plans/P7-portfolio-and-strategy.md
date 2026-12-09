@@ -172,9 +172,63 @@
 **验证：** `http/strategy.http` 完成增删改查；第 6 个启动请求被拒绝；审计中有对应记录。
 
 **Checklist：**
-- [ ] 参数校验覆盖三种类型
-- [ ] 5 个上限生效
-- [ ] 审计完整
+- [x] 参数校验覆盖三种类型
+- [x] 5 个上限生效
+- [x] 审计完整
+
+**完成情况（2026-12-09）：**
+- 用户决定（2026-12-09）：
+  - 运行中的实例不能修改或删除，要先暂停（409 `STRATEGY_RUNNING`）。
+  - 删除是软删除：状态 `DELETED`，接口不再返回，行和信号保留。
+  - 新建的实例是 `PAUSED`，运行上限只在启动时检查。
+  - 参数范围按提议：
+    - 交易对是实例字段，只接受 `md:assets` 中 `ACTIVE` 的交易对；
+    - 均线：周期 1m / 5m / 15m / 1h / 1d，快线 2–50、慢线 3–200 且快线 < 慢线；
+    - 网格：下限 < 上限，2–50 格，每格数量不低于 `minOrderSize`；
+    - 定投：间隔 1h / 1d / 1w；
+    - 金额不低于交易对最小下单额（没有时 10 USD）、不超过 200,000 USD；
+    - 不限制非运行实例的总数。
+- `services/strategy`（8086）：
+  - 导入 `nacos:common.yaml`、`nacos:strategy.yaml`（新增，`strategy.max-running-per-user: 5`、`strategy.dca.intervals`），用 PostgreSQL schema `strategy`、Redis（`md:assets`）、Kafka（审计记录）；暂时不连 Vault（服务 client `svc-strategy` 在 P7-T09 用到）。
+  - 目录：`strategy/` 放参数检查（`ParamsSchemas` 用 networknt json-schema-validator 3.0.9（基于 Jackson 3）按 schema 校验，`StrategyParams` 检查 schema 表达不了的规则）；`scheduler/` 在 P7-T05 加入。
+- Flyway `V1__strategy.sql`：
+  - `strategy_def` 预置 `MA_CROSS`、`GRID`、`DCA` 三种类型及其参数 JSON Schema（draft 2020-12，金额是字符串，不允许多余字段）；
+  - `strategy_instance`（用户、类型、交易对、参数 JSON、状态 `RUNNING` / `PAUSED` / `DELETED`、`next_run_at`、启动 / 暂停 / 删除时间）；
+  - `signal`（确定性 ID、实例、动作、方向、订单类型、数量 / 金额 / 限价、原因、触发时间、订单 ID 与状态）；
+  - `outbox`、`audit_outbox`、`consumed_event` 复制自公共片段。
+- 接口：
+  - `GET /api/strategies/types`：定投 schema 只列 `strategy.yaml` 允许的间隔；
+  - `GET` / `POST /api/strategies`、`GET` / `PUT` / `DELETE /api/strategies/{id}`、`POST /api/strategies/{id}/start|pause`、`GET /api/strategies/{id}/signals`（分页）；
+  - 列表和详情带 `signalCount`（P7-T10 用）。
+  - 参数错误返回 400 `INVALID_STRATEGY_PARAMS`，`errors` 中每项是 `field` + `rule`；其他错误码 `SYMBOL_NOT_TRADABLE`、`STRATEGY_NOT_FOUND`、`STRATEGY_RUNNING`、`STRATEGY_LIMIT_REACHED`（带 `limit`）、`PAIR_RULES_UNAVAILABLE`。
+- 运行上限：启动时先锁住该用户全部实例行（按 id 顺序）再计数，并发启动也不会超过上限。
+- 审计：
+  - 资源类型 `STRATEGY`（实例 ID），审计的修改都在 `service/impl/StrategyRecords`（每个动作一个事务）。
+  - 调用前先在 `StrategyServiceImpl` 确认实例属于本人。否则失败记录的 before 快照会是别人的实例，而发起人能在"我的操作记录"里看到它；所以别人的实例直接 404、不记审计。
+  - 运行中修改 / 删除、超过上限记 `FAILURE`；参数校验失败不记。
+  - 前端两个语言包加了五个动作名。
+- 配套：
+  - gateway 路由 `/api/strategies/**` 与文档路由、Swagger UI 条目（`deploy/nacos/dev/gateway.yaml`，本机 Nacos 已发布）；
+  - Prometheus 抓取目标 8086；
+  - `.run/strategy.run.xml`；
+  - `http/strategy.http`（`http-client.env.json` 加 `strategyUrl`）；
+  - `pnpm -C web gen:api` 重新生成了类型（加入 `strategy` 命名空间）。
+- 验证：
+  - 单元测试 `StrategyParamsTest`（三种类型的代码规则）、`PairRulesClientTest`。
+  - 集成测试 `StrategyIntegrationTest`（10 个，PostgreSQL + Redis 容器，真实 HTTP）覆盖：
+    - 三种类型的 schema 与代码规则（缺字段、枚举、范围、类型、多余字段、小数格式，以及各条代码规则）；
+    - 不可交易的交易对；
+    - 新建 → 修改 → 启动（重复启动）→ 运行中修改 / 删除被拒 → 暂停 → 删除的完整生命周期，以及审计记录的顺序、结果、错误码和前后快照；
+    - 别人的实例 404 且不留记录；
+    - 第 6 个启动被拒，暂停一个后可以启动；
+    - 8 个并发启动只有 5 个成功；
+    - 信号分页与计数。
+  - `./gradlew build` 通过。
+  - 本机（经 gateway，admin）：
+    - 三种类型各建一个实例；错误参数返回逐项的 `errors`；修改成功。
+    - 再建 3 个定投，前 5 个启动成功，第 6 个 409 `STRATEGY_LIMIT_REACHED`（`limit` 5）；运行中修改 / 删除 409。
+    - 全部暂停并删除后列表为空。
+    - audit-service 中的 `STRATEGY_*` 记录与操作一致：创建 6、修改 1 + 失败 1、启动 5 + 超限失败 1、暂停 6（其中一个原本已暂停）、删除 6 + 失败 1。
 
 ---
 

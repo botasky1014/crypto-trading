@@ -1,0 +1,89 @@
+# strategy service (P7-T04) through the gateway; {{strategyUrl}} (port 8086) works the same without it.
+# Select the environment `dev` (http-client.env.json) and log in as a user (Keycloak, client `web` + PKCE).
+# Instances are created PAUSED; at most strategy.max-running-per-user (5) run at the same time (the next start is
+# 409 STRATEGY_LIMIT_REACHED). Change or delete an instance only while it is paused (409 STRATEGY_RUNNING).
+# Parameter errors are 400 INVALID_STRATEGY_PARAMS with `errors` (field, rule).
+
+### Built-in types and the JSON Schema of their parameters.
+GET {{gatewayUrl}}/api/strategies/types
+Authorization: Bearer {{$auth.token("keycloak")}}
+
+### Moving average crossover on 5-minute bars: buys 25 USD when the 5-bar average crosses above the 20-bar one.
+POST {{gatewayUrl}}/api/strategies
+Authorization: Bearer {{$auth.token("keycloak")}}
+Content-Type: application/json
+
+{
+  "type": "MA_CROSS",
+  "symbol": "BTC/USD",
+  "params": { "timeframe": "5m", "fastPeriod": 5, "slowPeriod": 20, "amount": "25" }
+}
+
+> {% client.global.set("strategyId", response.body.id); %}
+
+### Grid: 10 grids between 90,000 and 100,000, 0.0002 BTC each.
+POST {{gatewayUrl}}/api/strategies
+Authorization: Bearer {{$auth.token("keycloak")}}
+Content-Type: application/json
+
+{
+  "type": "GRID",
+  "symbol": "BTC/USD",
+  "params": { "lowerPrice": "90000", "upperPrice": "100000", "gridCount": 10, "qtyPerGrid": "0.0002" }
+}
+
+### Dollar-cost averaging: 15 USD of ETH every day.
+POST {{gatewayUrl}}/api/strategies
+Authorization: Bearer {{$auth.token("keycloak")}}
+Content-Type: application/json
+
+{
+  "type": "DCA",
+  "symbol": "ETH/USD",
+  "params": { "interval": "1d", "amount": "15" }
+}
+
+### Invalid parameters: 400 with errors slowPeriod:greaterThanFast and amount:minNotional... (one per field).
+POST {{gatewayUrl}}/api/strategies
+Authorization: Bearer {{$auth.token("keycloak")}}
+Content-Type: application/json
+
+{
+  "type": "MA_CROSS",
+  "symbol": "BTC/USD",
+  "params": { "timeframe": "5m", "fastPeriod": 30, "slowPeriod": 20, "amount": "25" }
+}
+
+### The user's instances (with signalCount).
+GET {{gatewayUrl}}/api/strategies
+Authorization: Bearer {{$auth.token("keycloak")}}
+
+### One instance.
+GET {{gatewayUrl}}/api/strategies/{{strategyId}}
+Authorization: Bearer {{$auth.token("keycloak")}}
+
+### New parameters (paused only).
+PUT {{gatewayUrl}}/api/strategies/{{strategyId}}
+Authorization: Bearer {{$auth.token("keycloak")}}
+Content-Type: application/json
+
+{
+  "symbol": "BTC/USD",
+  "params": { "timeframe": "15m", "fastPeriod": 5, "slowPeriod": 20, "amount": "30" }
+}
+
+### Start.
+POST {{gatewayUrl}}/api/strategies/{{strategyId}}/start
+Authorization: Bearer {{$auth.token("keycloak")}}
+
+### Pause.
+POST {{gatewayUrl}}/api/strategies/{{strategyId}}/pause
+Authorization: Bearer {{$auth.token("keycloak")}}
+
+### Signals, newest first.
+GET {{gatewayUrl}}/api/strategies/{{strategyId}}/signals?page=1&size=20
+Authorization: Bearer {{$auth.token("keycloak")}}
+
+### Delete (paused only); the row and its signals are kept.
+DELETE {{gatewayUrl}}/api/strategies/{{strategyId}}
+Authorization: Bearer {{$auth.token("keycloak")}}

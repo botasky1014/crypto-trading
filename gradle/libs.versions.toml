@@ -76,6 +76,10 @@ shedlock = "7.11.0"
 # tests of the ledger invariants (design.md 5.4.1, 13). Built against JUnit Platform 1.14; runs on the JUnit 6 platform
 # of Boot 4.1 (docs/verification/compatibility.md P4-T03).
 jqwik = "1.10.2"
+# Source: https://repo1.maven.org/maven2/com/networknt/json-schema-validator/ (checked 2026-12-09; latest release 3.0.9).
+# Built on Jackson 3.1.8 (tools.jackson), the same version Boot 4.1.3 manages. Validates strategy parameters against
+# the JSON Schemas of strategy_def (P7-T04, design.md 5.7.2).
+json-schema-validator = "3.0.9"
 
 # ---- Code quality (P0-T08); checked 2026-11-24 ----
 # Source: https://plugins.gradle.org/plugin/com.diffplug.spotless
@@ -116,6 +120,7 @@ mapstruct-processor = { module = "org.mapstruct:mapstruct-processor", version.re
 lombok-mapstruct-binding = { module = "org.projectlombok:lombok-mapstruct-binding", version.ref = "lombok-mapstruct-binding" }
 jsr305 = { module = "com.google.code.findbugs:jsr305", version.ref = "jsr305" }
 jqwik = { module = "net.jqwik:jqwik", version.ref = "jqwik" }
+json-schema-validator = { module = "com.networknt:json-schema-validator", version.ref = "json-schema-validator" }
 wiremock-standalone = { module = "org.wiremock:wiremock-standalone", version.ref = "wiremock" }
 avro = { module = "org.apache.avro:avro", version.ref = "avro" }
 apicurio-registry-avro-serde-kafka = { module = "io.apicurio:apicurio-registry-avro-serde-kafka", version.ref = "apicurio-registry" }

@@ -87,6 +87,19 @@ spring:
                 - Path=/api-docs/order
               filters:
                 - SetPath=/v3/api-docs
+            # strategy (P7-T04): strategy instances, their start / pause and signals.
+            - id: strategy
+              uri: lb://strategy
+              predicates:
+                - Path=/api/strategies/**
+              filters:
+                - RequestRateLimiter
+            - id: strategy-api-docs
+              uri: lb://strategy
+              predicates:
+                - Path=/api-docs/strategy
+              filters:
+                - SetPath=/v3/api-docs
             - id: market-data-api-docs
               uri: lb://market-data
               predicates:
@@ -107,6 +120,8 @@ springdoc:
         url: /api-docs/order
       - name: audit-service
         url: /api-docs/audit-service
+      - name: strategy
+        url: /api-docs/strategy
 
 gateway:
   # Per user (JWT sub), across all routes: design.md 6.3 gw:rl:{userId}.

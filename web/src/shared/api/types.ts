@@ -1605,3 +1605,409 @@ export namespace order {
     }
   }
 }
+
+/** OpenAPI document of `strategy` (/api-docs/strategy). */
+export namespace strategy {
+  export interface paths {
+    '/api/strategies/{id}': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      /** One strategy instance; 404 STRATEGY_NOT_FOUND */
+      get: operations['get']
+      /**
+       * Change the pair and parameters of a paused instance (audited STRATEGY_UPDATE)
+       * @description 409 STRATEGY_RUNNING while it runs; otherwise the errors of create
+       */
+      put: operations['update']
+      post?: never
+      /** Delete a paused instance (audited STRATEGY_DELETE); 409 STRATEGY_RUNNING while it runs */
+      delete: operations['delete']
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/strategies': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      /** The user's strategy instances, oldest first */
+      get: operations['list']
+      put?: never
+      /**
+       * Create a strategy instance (PAUSED; audited STRATEGY_CREATE)
+       * @description 400 INVALID_STRATEGY_PARAMS with `errors` (field, rule), 400 SYMBOL_NOT_TRADABLE, 503 PAIR_RULES_UNAVAILABLE
+       */
+      post: operations['create']
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/strategies/{id}/start': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      get?: never
+      put?: never
+      /**
+       * Start an instance (audited STRATEGY_START)
+       * @description 409 STRATEGY_LIMIT_REACHED with `limit` when the user already runs that many instances
+       */
+      post: operations['start']
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/strategies/{id}/pause': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      get?: never
+      put?: never
+      /** Pause an instance (audited STRATEGY_PAUSE) */
+      post: operations['pause']
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/strategies/{id}/signals': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      /** Signals of an instance, newest first */
+      get: operations['signals']
+      put?: never
+      post?: never
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+    '/api/strategies/types': {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      /** Built-in strategy types and the JSON Schema of their parameters */
+      get: operations['types']
+      put?: never
+      post?: never
+      delete?: never
+      options?: never
+      head?: never
+      patch?: never
+      trace?: never
+    }
+  }
+  export type webhooks = Record<string, never>
+  export interface components {
+    schemas: {
+      UpdateStrategyRequest: {
+        symbol: string
+        params: {
+          [key: string]: unknown
+        }
+      }
+      StrategyView: {
+        /** Format: int64 */
+        id: number
+        /** @enum {string} */
+        type: 'MA_CROSS' | 'GRID' | 'DCA'
+        symbol: string
+        params: {
+          [key: string]: unknown
+        }
+        /** @enum {string} */
+        status: 'RUNNING' | 'PAUSED' | 'DELETED'
+        /** Format: date-time */
+        nextRunAt: string | null
+        /** Format: date-time */
+        startedAt: string | null
+        /** Format: date-time */
+        pausedAt: string | null
+        /** Format: date-time */
+        createdAt: string
+        /** Format: date-time */
+        updatedAt: string
+        /** Format: int64 */
+        signalCount: number
+      }
+      CreateStrategyRequest: {
+        /** @enum {string} */
+        type: 'MA_CROSS' | 'GRID' | 'DCA'
+        symbol: string
+        params: {
+          [key: string]: unknown
+        }
+      }
+      PageResponseSignalView: {
+        items: components['schemas']['SignalView'][]
+        /** Format: int64 */
+        page: number
+        /** Format: int64 */
+        size: number
+        /** Format: int64 */
+        total: number
+      }
+      SignalView: {
+        id: string
+        action: string
+        side: string | null
+        orderType: string | null
+        /** Format: decimal */
+        qty: string | null
+        /** Format: decimal */
+        notional: string | null
+        /** Format: decimal */
+        limitPrice: string | null
+        reason: string | null
+        /** Format: date-time */
+        triggeredAt: string
+        /** Format: int64 */
+        orderId: number | null
+        orderStatus: string | null
+      }
+      StrategyTypeView: {
+        /** @enum {string} */
+        type: 'MA_CROSS' | 'GRID' | 'DCA'
+        paramsSchema: {
+          [key: string]: unknown
+        }
+      }
+    }
+    responses: never
+    parameters: never
+    requestBodies: never
+    headers: never
+    pathItems: never
+  }
+  export type $defs = Record<string, never>
+  export interface operations {
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['StrategyView']
+          }
+        }
+      }
+    }
+    update: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': components['schemas']['UpdateStrategyRequest']
+        }
+      }
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['StrategyView']
+          }
+        }
+      }
+    }
+    delete: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description No Content */
+        204: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    list: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['StrategyView'][]
+          }
+        }
+      }
+    }
+    create: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': components['schemas']['CreateStrategyRequest']
+        }
+      }
+      responses: {
+        /** @description Created */
+        201: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['StrategyView']
+          }
+        }
+      }
+    }
+    start: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['StrategyView']
+          }
+        }
+      }
+    }
+    pause: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['StrategyView']
+          }
+        }
+      }
+    }
+    signals: {
+      parameters: {
+        query?: {
+          page?: number
+          size?: number
+        }
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['PageResponseSignalView']
+          }
+        }
+      }
+    }
+    types: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            '*/*': components['schemas']['StrategyTypeView'][]
+          }
+        }
+      }
+    }
+  }
+}

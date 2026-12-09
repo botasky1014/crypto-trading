@@ -1,0 +1,52 @@
+server:
+  port: 8086
+
+spring:
+  application:
+    name: strategy
+  threads:
+    virtual:
+      enabled: true
+  config:
+    # Required imports: startup fails if Nacos or a config is missing.
+    # common.yaml: middleware addresses (Redis, Kafka, Apicurio); strategy.yaml: business settings (design.md 5.10).
+    import:
+      - nacos:common.yaml
+      - nacos:strategy.yaml
+  cloud:
+    nacos:
+      # Namespace `dev` = Docker Compose environment. Account svc-dev (read config, register).
+      config:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: dev
+        username: ${NACOS_USERNAME:svc-dev}
+        password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
+        file-extension: yaml
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: dev
+        username: ${NACOS_USERNAME:svc-dev}
+        password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
+  data:
+    redis:
+      # Host and port come from common.yaml; the password is a secret (.env.local). Pair rules (md:assets).
+      password: ${REDIS_PASSWORD:}
+  # Own schema and login role `strategy` (design.md 6.1; created by deploy/compose/postgres/init).
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:crypto}
+    username: ${DB_USERNAME:strategy}
+    password: ${DB_PASSWORD_STRATEGY:}
+    hikari:
+      schema: strategy
+      maximum-pool-size: 10
+  flyway:
+    schemas: strategy
+    default-schema: strategy
+    create-schemas: false
+
+springdoc:
+  api-docs:
+    # Explicitly on: the gateway aggregates it for Swagger UI.
+    enabled: true
+    path: /v3/api-docs
+  paths-to-match: /api/**

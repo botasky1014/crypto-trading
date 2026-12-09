@@ -625,6 +625,15 @@ message CheckResponse {
 - **状态与故障转移：** 每处理一次事件后把状态写入 Redis `strategy:state:{id}`。接管时加载快照，通过 market-data 的历史 K 线接口补读快照之后的 K 线（strategy 不直接访问 market schema），再切换到实时流；定投若错过执行时间，只补执行一次。
 - **信号与下单：** 信号 ID 确定性生成（`实例ID + 触发时间 + 动作`），写入 `strategy.signals` 后由下单执行器自动调用 order（信号 ID 作为幂等键），重复信号不会重复下单。
 - 用户账户重置时，其所有策略实例自动暂停（记审计）。
+- **实现（P7-T04，用户决定 2026-12-09）：**
+  - 策略定义 `strategy_def` 由 Flyway 预置三种类型：`MA_CROSS`（`timeframe` 1m / 5m / 15m / 1h / 1d、`fastPeriod` 2–50、`slowPeriod` 3–200、`amount`）、`GRID`（`lowerPrice`、`upperPrice`、`gridCount` 2–50、`qtyPerGrid`）、`DCA`（`interval` 1h / 1d / 1w、`amount`）。参数是 JSON Schema（draft 2020-12）描述的对象，金额、价格、数量是字符串；不允许多余字段。
+  - 交易对不放在参数里，是实例的字段，只接受 market-data `md:assets` 中 `ACTIVE` 的交易对。
+  - JSON Schema 表达不了的规则在代码里检查（`strategy/StrategyParams`）：快线周期小于慢线；金额不低于交易对最小下单额（没有时 10 USD）、不超过 200,000 USD（与 R03 一致）；网格 0 < 下限 < 上限、价格是 `priceIncrement` 的整数倍、每格间距不小于一个 `priceIncrement`，每格数量不低于 `minOrderSize`、是 `qtyIncrement` 的整数倍，按下限计的金额不低于最小下单额、按上限计不超过 200,000 USD；定投间隔要在 `strategy.yaml` 的 `strategy.dca.intervals` 中（`GET /api/strategies/types` 返回的 schema 也只列这些间隔）。
+  - 错误返回 400 `INVALID_STRATEGY_PARAMS`，`errors` 列出 `field` 和 `rule`（JSON Schema 关键字，或 `greaterThanFast`、`minNotional`、`maxNotional`、`greaterThanLower`、`priceIncrement`、`stepTooSmall`、`minOrderSize`、`qtyIncrement`、`notAllowed`、`positive`），由前端翻译。不可交易的交易对 400 `SYMBOL_NOT_TRADABLE`；读不到 `md:assets` 时 503 `PAIR_RULES_UNAVAILABLE`。
+  - 实例新建时是 `PAUSED`，由用户启动；运行上限只在启动时检查（`strategy.max-running-per-user`，默认 5），超过时 409 `STRATEGY_LIMIT_REACHED`（带 `limit`）。启动时锁住该用户的全部实例行，并发启动也不会超过上限。
+  - 运行中的实例不能修改或删除（409 `STRATEGY_RUNNING`），要先暂停；类型不能修改。
+  - 删除是软删除（`DELETED`），列表和接口都不再返回（404），行和信号记录保留。
+  - 别人的实例一律 404 `STRATEGY_NOT_FOUND`。
 
 ### 5.8 alpaca-mock
 
@@ -680,6 +689,7 @@ message CheckResponse {
 | `BALANCE_ADJUST` | `RECONCILE_DIFF`（差异 ID） | 管理员确认对账差异，原因是管理员填写的理由；快照含差异和 PLATFORM 该资产的余额 |
 | `FEE_ADJUST` | `BALANCE`（用户 ID，归 PLATFORM 时为 `0`） | 手续费调整（目前只有测试调用） |
 | `CONFIG_UPDATE` | `CONFIG`（Data ID） | account 的 `PUT /api/admin/configs/{dataId}`（P6-T05），原因必填；快照是配置全文和 md5。白名单外的 Data ID 记 `DENIED`（`CONFIG_NOT_MANAGED`，无快照）；YAML 错误、md5 不一致、Nacos 不可用记 `FAILURE`（错误码 `INVALID_YAML` / `CONFIG_CHANGED` / `CONFIG_SERVICE_UNAVAILABLE`） |
+| `STRATEGY_CREATE` / `STRATEGY_UPDATE` / `STRATEGY_START` / `STRATEGY_PAUSE` / `STRATEGY_DELETE` | `STRATEGY`（实例 ID） | strategy 的实例接口（P7-T04），执行者是用户本人；快照是实例（类型、交易对、参数、状态、下次执行时间）。先确认实例属于本人（别人的实例 404，不记审计），再在单独的事务里加锁修改；运行中修改 / 删除（`STRATEGY_RUNNING`）、超过运行上限（`STRATEGY_LIMIT_REACHED`）记 `FAILURE`；参数校验失败不记。重复启动、重复暂停照常返回并记 `SUCCESS` |
 | `RISK_RULE_APPLIED` | `RISK_CONFIG`（`risk.yaml`） | risk 收到 Nacos 刷新、阈值确有变化时（P6-T05），执行者 `system:risk`；每个应用了变更的实例各记一条，`reason` 为 `applied by <pid@主机>: <变化的参数>`，`before` / `after` 是全部阈值（参数名 → 值）。risk 没有数据库，不走 Outbox，由 KafkaTemplate 直接发到 `audit.events`（用户决定 2026-12-09），生产者重试到投递超时仍失败只记错误日志 |
 
 #### 5.9.2 审计记录结构
@@ -939,6 +949,9 @@ sequenceDiagram
 | GET | `/api/portfolio` | ledger | 持仓、成本、浮动盈亏 |
 | GET | `/api/portfolio/equity?range=7d` | ledger | 净值曲线（`1d` / `7d` / `30d`） |
 | GET/POST/PUT/DELETE | `/api/strategies...` | strategy | 策略实例增删改、启停 |
+| GET | `/api/strategies/types` | strategy | 三种策略类型及其参数 JSON Schema（P7-T04） |
+| POST | `/api/strategies/{id}/start`、`/pause` | strategy | 启动 / 暂停（超过运行上限 409，P7-T04） |
+| GET | `/api/strategies/{id}/signals?page&size` | strategy | 实例的信号记录（新的在前） |
 | GET | `/api/admin/audit-logs` | audit-service | 审计查询 |
 | POST | `/api/admin/audit-chain/check` | audit-service | 立即校验全部哈希链（P6-T03） |
 | PUT | `/api/admin/configs/{dataId}` | account | 修改业务配置（必填原因） |

@@ -1,0 +1,9 @@
+# strategy business settings (design.md 5.7, 5.10). Published to namespace `dev` by `scripts/dev.sh up core` only
+# when it does not exist yet; later edits go through the admin config API (account, audited CONFIG_UPDATE).
+# Applied without a restart.
+strategy:
+  # At most this many RUNNING instances per user; the next start is rejected (409 STRATEGY_LIMIT_REACHED).
+  max-running-per-user: 5
+  # Intervals a DCA instance may use (a subset of 1h, 1d, 1w, the values of the DCA parameter schema).
+  dca:
+    intervals: [1h, 1d, 1w]

@@ -510,7 +510,12 @@
       "ORDER_CREATE": "下单",
       "ORDER_RECOVER": "恢复订单",
       "PROFILE_UPDATE": "修改资料",
-      "RISK_RULE_APPLIED": "风控规则生效"
+      "RISK_RULE_APPLIED": "风控规则生效",
+      "STRATEGY_CREATE": "创建策略",
+      "STRATEGY_DELETE": "删除策略",
+      "STRATEGY_PAUSE": "暂停策略",
+      "STRATEGY_START": "启动策略",
+      "STRATEGY_UPDATE": "修改策略"
     },
     "filter": {
       "actor": "操作人 ID",

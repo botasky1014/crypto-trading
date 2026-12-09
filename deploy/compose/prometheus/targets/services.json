@@ -6,5 +6,6 @@
   {"targets": ["host.docker.internal:8083"]},
   {"targets": ["host.docker.internal:8084"]},
   {"targets": ["host.docker.internal:8085"]},
+  {"targets": ["host.docker.internal:8086"]},
   {"targets": ["host.docker.internal:8087"]}
 ]

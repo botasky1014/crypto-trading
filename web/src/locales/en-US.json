@@ -510,7 +510,12 @@
       "ORDER_CREATE": "Order placed",
       "ORDER_RECOVER": "Order recovered",
       "PROFILE_UPDATE": "Profile updated",
-      "RISK_RULE_APPLIED": "Risk rules applied"
+      "RISK_RULE_APPLIED": "Risk rules applied",
+      "STRATEGY_CREATE": "Create strategy",
+      "STRATEGY_DELETE": "Delete strategy",
+      "STRATEGY_PAUSE": "Pause strategy",
+      "STRATEGY_START": "Start strategy",
+      "STRATEGY_UPDATE": "Change strategy"
     },
     "filter": {
       "actor": "Actor ID",
