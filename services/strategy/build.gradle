@@ -86,3 +86,23 @@ dependencies {
     contractTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     contractTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server-test'
 }
+
+// Migration test (P7-T11, failover/StrategyFailoverIntegrationTest): two strategy instances run as separate processes
+// (one is killed with kill -9), from the service's own runtime classpath, passed as system property
+// failover.service-classpath (not the test suite's, whose test configurations must not be scanned).
+tasks.named('integrationTest', Test).configure {
+    def serviceClasspath = sourceSets.main.runtimeClasspath
+    inputs.files(serviceClasspath).withPropertyName('serviceClasspath').withNormalizer(ClasspathNormalizer)
+    jvmArgumentProviders.add(new ServiceClasspathArgument(serviceClasspath: serviceClasspath))
+}
+
+class ServiceClasspathArgument implements CommandLineArgumentProvider {
+
+    @Internal
+    FileCollection serviceClasspath
+
+    @Override
+    Iterable<String> asArguments() {
+        ["-Dfailover.service-classpath=${serviceClasspath.asPath}".toString()]
+    }
+}

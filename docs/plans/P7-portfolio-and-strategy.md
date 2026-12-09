@@ -471,15 +471,72 @@
 - Grafana"交易"大盘增加：策略信号数（按类型、动作）、按来源统计的订单。
 
 **Checklist：**
-- [ ] 迁移测试通过
-- [ ] 大盘更新已提交
+- [x] 迁移测试通过
+- [x] 大盘更新已提交
+
+**完成说明（2026-12-09）：**
+- 迁移测试 `services/strategy/src/integrationTest/.../failover/StrategyFailoverIntegrationTest`：
+  - 环境：PostgreSQL + Redis 容器，两个 strategy 实例作为独立进程运行（`ChildProcess` 复制自 order；进程的 classpath 由 Gradle 以系统属性 `failover.service-classpath` 传入）。
+  - 场景：插入 10 个运行中的 1h 定投实例，`started_at` 设为 1 小时前再加 35 秒。启动时立刻买第一笔，第二笔在 35 秒后到期。
+  - 在第二笔到期前 8 秒，`kill -9` 运行实例较多的那个进程（租约留在 Redis，等 TTL 过期）。
+  - 检查：
+    - 另一个进程在 30 秒内运行全部 10 个（`strategy_runners_active`），所有快照的 `owner` 都是它；
+    - 接管晚于第二笔的到期时间，即这笔买入确实在宕机期间到期；
+    - 被迁移实例的第二笔由新持有者补做（信号 `created_at` 晚于到期时间）；
+    - 再等 5 秒后，每个实例恰好 2 条信号、2 个不同的到期时点，Outbox 中 `strategy.signals` 消息 20 条，信号 ID 与表中一一对应。
+  - 不连 Kafka（信号留在 Outbox，执行器关闭）。"一条信号只下一笔单"由执行器以信号 ID 作幂等键保证，已在 P7-T09 的 `StrategyIntegrationTest` 中测试，这里只验证迁移不会产生重复或遗漏的信号。
+  - 两次运行：被杀进程上的实例分别是 6 个和 9 个，接管耗时 14.9 秒和 15.3 秒（第二笔都在杀掉后 8 秒到期）。
+- 交易大盘 `deploy/grafana/dashboards/trading.json` 新增 Strategies 一行：
+  - `Strategy signals by type and action`：`strategy_signals_total`，按 `strategy_type`、`action`；
+  - `Orders by source`：`trade_orders_total`，按 `source`（MANUAL / STRATEGY / RESET）；
+  - `Running strategy instances`：每个服务实例的 `strategy_runners_active`，加上 `strategy_members`。
+- 验证：
+  - `./gradlew :services:strategy:integrationTest`（21 个，含新测试和 `ShardingIntegrationTest`）通过；`./gradlew build` 通过。
+  - 本机 Prometheus 中两条新查询都有今天的数据：信号 DCA / GRID / MA_CROSS 的 BUY，订单按来源 MANUAL / STRATEGY / RESET。
+  - 本机 Grafana 已重新加载交易大盘（22 个面板，API 中能看到新加的 4 个）。
 
 ---
 
 ## P7 阶段验收
 
-- [ ] 资产页净值曲线、分布、持仓盈亏正确
-- [ ] 风控 R06 / R07 生效
-- [ ] 三种策略可创建、运行、暂停，自动下单
-- [ ] 策略实例迁移不重复下单
-- [ ] 重置时策略自动暂停
+- [x] 资产页净值曲线、分布、持仓盈亏正确
+- [x] 风控 R06 / R07 生效
+- [x] 三种策略可创建、运行、暂停，自动下单
+- [x] 策略实例迁移不重复下单
+- [x] 重置时策略自动暂停
+
+**阶段验收说明（2026-12-10，alpaca-mock）：**
+- **测试**：
+  - `./gradlew build integrationTest --continue`：JVM 单元测试 997 个、集成测试 314 个、契约测试 52 个（按各模块 `build/test-results` 统计），没有跳过。
+  - 其中 2 个集成测试在全量并行运行时失败，单独运行通过。原因都已查明并修复（见下文"验收中修复"），修复后单独重跑通过。
+  - 前端 180 个测试通过。
+- **资产页**：
+  - 自动化测试：ledger `PortfolioProjectionIntegrationTest`、属性测试 `LedgerInvariantsPropertyTest`、`CostRulesTest`；前端 `PortfolioView` 等组件测试。
+  - 浏览器检查：P7-T03 时页面上的汇总、持仓、分布与 `GET /api/portfolio` 一致。
+  - 开发库核对（只读 SQL）：
+    - 162 条用户余额与读模型 `position` 的数量逐条相同，没有落后的 `balance_version`；
+    - 平均成本都等于 成本 ÷ 数量；
+    - 27 个用户的 `initial_funds` 都等于上次重置以来分配的 USD 之和；
+    - `equity_snapshot` 在 ledger 运行期间每小时都写入了，每小时 16 个用户。
+- **R06 / R07**：
+  - 本机 Nacos `risk.yaml` 中两条规则都已打开（R06 50%、R07 80%）。
+  - 自动化测试：risk `PortfolioRulesIntegrationTest`（7 个）。
+  - 本次用 grpcurl 直接调 risk，对 trading E2E 的用户（约 45 USD 的 BTC + 955 USD）：100 USD 买单通过，900 USD 买单被 R07 拒绝（BTC 会占 94.52%）。
+  - R06 的本机实测沿用 P7-T02 的记录（临时把比例调到 0.001，买单被拒、卖单通过）；开发库里已有 R06、R07 各一笔真实的本地拒单。
+- **三种策略**：
+  - E2E `strategies.spec.ts` 两个场景通过：定投首笔订单成交；均线交叉、网格从表单创建并启动，网格挂单，暂停后挂单被撤销。
+  - 策略逻辑和执行器的测试：`MaCrossLogicTest`、`DcaLogicTest`、`GridLogicTest`、`StrategyIntegrationTest`（18 个）。
+- **迁移不重复下单**：`StrategyFailoverIntegrationTest`（`kill -9` 后约 15 秒接管，每个到期买入只有一条信号、一条消息）、`ShardingIntegrationTest`；下单以信号 ID 作幂等键（P7-T09）。
+- **重置时策略自动暂停**：
+  - 自动化测试：account `AccountResetIntegrationTest`（调用 `pause-all`）、`ResetCrashScenarioTest`；契约测试 strategy → account。
+  - 这次在 E2E `reset.spec.ts` 里加了一步：重置前建一个定投并启动（首笔买单成交），重置后策略页显示已暂停。开发库中该实例（21）的 `STRATEGY_PAUSE` 执行者是 `system:account-reset`。
+- **浏览器与大盘**：
+  - E2E 全部 6 个场景通过。
+  - 交易大盘的新查询在 E2E 后都有数据：定投 / 网格信号、`STRATEGY` 来源订单、1 个服务实例上运行的策略实例数。
+- **验收中修复**：
+  - `scripts/audit-archive.sh`：在 `set -o pipefail` 下，`pg_restore --list | grep -q` 会在 grep 提前退出时因 SIGPIPE 判为失败，把正常的转储当作"不含数据"而中止（不会误删，但会拒绝归档）。改为先读出整个列表再查找。`ArchiveScriptIntegrationTest` 在全量运行时因此失败过一次。
+  - account `AccountResetIntegrationTest`：上一个测试的重置 Saga 仍在重试时，下一个测试开头的 `TRUNCATE` 与它死锁。现在清表遇到死锁会重试（最多 3 次）。只改了测试。
+- **开发环境**：两个 E2E 一次性用户留下了 4 个运行中的策略实例（13、14、16、17）。它们来自 P7-T10 调试网格场景时失败的两次 E2E 运行，失败后没有执行清理。
+- **已知问题（之后处理）**：
+  - P5 验收记下的三项已知问题仍未复查；
+  - E2E 中途失败时不会清理它建的策略，残留的实例会继续运行。

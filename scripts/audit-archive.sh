@@ -99,7 +99,10 @@ mkdir -p "$OUT_DIR"
 for p in "${PARTITIONS[@]}"; do
   dump="$OUT_DIR/$p.dump"
   docker exec "$CONTAINER" pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc -t "audit.$p" >"$dump"
-  docker exec -i "$CONTAINER" pg_restore --list <"$dump" | grep -q "TABLE DATA audit $p" \
+  # Read the whole list first: with pipefail, `pg_restore | grep -q` fails when grep stops reading early (SIGPIPE).
+  contents="$(docker exec -i "$CONTAINER" pg_restore --list <"$dump")" \
+    || die "dump $dump cannot be read; nothing was removed"
+  grep -q "TABLE DATA audit $p" <<<"$contents" \
     || die "dump $dump does not contain the data of $p; nothing was removed"
 
   psql_exec <<SQL

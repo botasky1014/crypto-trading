@@ -24,6 +24,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.listener.PatternTopic;
@@ -109,9 +110,26 @@ class AccountResetIntegrationTest {
         EventClasses.trust();
     }
 
+    /**
+     * Clears the tables. A saga of the previous test may still be writing (its retries outlive the test); when it
+     * deadlocks with the TRUNCATE, PostgreSQL aborts one of them: try again (the saga then stops on its missing row).
+     */
+    void truncate() {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                jdbc.execute("TRUNCATE account_reset, user_preference, user_profile, audit_outbox CASCADE");
+                return;
+            } catch (PessimisticLockingFailureException e) {
+                if (attempt == 3) {
+                    throw e;
+                }
+            }
+        }
+    }
+
     @BeforeEach
     void setUp() {
-        jdbc.execute("TRUNCATE account_reset, user_preference, user_profile, audit_outbox CASCADE");
+        truncate();
         redis.getConnectionFactory().getConnection().serverCommands().flushAll();
         ResetWorld.reset();
         redis.opsForHash().putAll("md:assets", Map.of("BTC/USD", BTC_RULES, "ETH/USD", ETH_RULES));

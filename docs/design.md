@@ -642,6 +642,7 @@ message CheckResponse {
   - 补读：运行器先登记接收实时事件，再从快照的 `lastBarStart`（含）起经 market-data `GET /internal/market/{symbol}/bars` 读到现在（每页 1500 根，按时间窗口分页），按顺序交给逻辑，然后处理排队的实时 K 线；早于已处理的最后一根的 K 线丢弃。没有快照时读预热根数。读不到（重试 3 次）就只用实时 K 线继续。日 K 线不在 Kafka 上，每天结束后 1 分钟从历史接口读。
   - 事件：消费 `md.bars.1m`、`md.bars.agg`、`order.events`，每个服务实例一个随机消费组（`strategy-runtime-<随机>`），从末尾读，失败只记日志不进 DLT；分钟 K 线按 Leader epoch 过滤。K 线交给同一交易对、同一周期的运行器，订单事件交给同一用户、同一交易对的运行器。
   - 指标：`strategy_members`、`strategy_runners_active`、`strategy_catchup_bars_total`、`strategy_runner_failures_total`、`strategy_runner_fenced_total`。
+  - 迁移测试（P7-T11，`failover/StrategyFailoverIntegrationTest`）：两个服务实例作为独立进程运行 10 个定投实例，在下一次买入到期前 8 秒 `kill -9` 运行实例较多的那个；另一个在租约过期后（约 15 秒）接管全部，宕机期间到期的买入由新持有者补一次，每个到期时点只有一条信号和一条 `strategy.signals` 消息。
 - **均线交叉（P7-T06，用户决定 2026-12-09：T06 只产生信号，下单留给 P7-T09；策略按订单事件上的幂等键识别自己的成交；卖出数量由执行器按可用余额截断）：**
   - 逻辑在 `strategy/MaCrossLogic`（工厂 `MaCrossLogicFactory`）：快线、慢线是收盘价的简单移动平均。上一根收盘时快线 ≤ 慢线、这一根收盘时快线 > 慢线是上穿，产生市价买入信号（`notional` = 每次金额）；反过来是下穿，策略自己有持仓时产生市价卖出信号（`qty` = 策略自己的持仓），没有持仓不产生信号。
   - **只用已收盘的 K 线：** `md.bars.agg` 会发未收盘 K 线的更新，所以一根 K 线在开始时间更晚的 K 线到达时才算收盘；收不到下一根时，在它结束后 2 分钟由定时回调收盘。未收盘的 K 线只记最新值，不参与判断。
@@ -1128,7 +1129,7 @@ flowchart LR
 | 大盘 | 英文标题 | 主要面板 |
 | --- | --- | --- |
 | 总览 | Overview | 各服务请求量（QPS）、错误率、P50 / P99 延迟；今日下单数、成交笔数、成交额；注册用户数、在线用户数、WebSocket 连接数；当前告警 |
-| 交易 | Trading | 下单数 / 成交笔数 / 成交额（按交易对、类型、来源：手动 / 策略 / 重置）；订单状态分布；拒单原因 Top；下单延迟；UNKNOWN 订单数；Alpaca 调用耗时；全局与用户令牌桶命中 |
+| 交易 | Trading | 下单数 / 成交笔数 / 成交额（按交易对、类型、来源：手动 / 策略 / 重置）；订单状态分布；拒单原因 Top；下单延迟；UNKNOWN 订单数；Alpaca 调用耗时；全局与用户令牌桶命中；策略信号数（按类型、动作）、按来源的订单数、各服务实例运行的策略实例数（P7-T11） |
 | 平台资金 | Platform Funds | PLATFORM 资金池余额、已分配总额、可再开户数；开户结果；对账运行与差异；不变式巡检结果；手续费估算与实际差额（P5）；重置次数（P6）（v0 见 P4-T10） |
 | 行情 | Market Data | 各交易对消息速率；端到端延迟；Leader 所在实例与切换记录（含回填 K 线数）；行情连接重连；订单簿校验失败；浏览器推送连接数；推送合并比例（v0 未做，见 P3-T11） |
 | 服务实例 | Service Instances | 按服务和 Pod：CPU、内存、JVM 堆 / 非堆、GC、线程数（含虚拟线程）、连接池使用率、启动时间、重启次数 |
