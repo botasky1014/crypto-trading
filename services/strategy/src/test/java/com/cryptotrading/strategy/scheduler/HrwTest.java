@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.within;
 
 import com.cryptotrading.strategy.model.dto.RunningInstance;
 import com.cryptotrading.strategy.model.enums.StrategyType;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -91,7 +92,7 @@ class HrwTest {
     void ownedSplitsTheRunningInstancesWithoutOverlapOrGap() {
         List<String> members = members(3);
         List<RunningInstance> running = IntStream.rangeClosed(1, 300)
-                .mapToObj(id -> new RunningInstance(id, "u", StrategyType.DCA, "BTC/USD", "{}", 1))
+                .mapToObj(id -> new RunningInstance(id, "u", StrategyType.DCA, "BTC/USD", "{}", 1, Instant.EPOCH))
                 .toList();
         Map<Long, Integer> seen = new HashMap<>();
         for (String member : members) {

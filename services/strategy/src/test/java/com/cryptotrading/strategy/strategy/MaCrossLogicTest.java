@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cryptotrading.strategy.model.dto.BarData;
 import com.cryptotrading.strategy.model.dto.OrderUpdate;
+import com.cryptotrading.strategy.model.dto.PairRules;
 import com.cryptotrading.strategy.model.dto.RunningInstance;
 import com.cryptotrading.strategy.model.dto.SignalDraft;
 import com.cryptotrading.strategy.model.enums.BarTimeframe;
@@ -13,6 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -41,6 +43,11 @@ class MaCrossLogicTest {
             emitted.add(signal);
             return SignalIds.of(7, signal.triggeredAt(), signal.action());
         }
+
+        @Override
+        public Optional<PairRules> pairRules(String symbol) {
+            throw new UnsupportedOperationException();
+        }
     };
 
     MaCrossLogic logic(@Nullable String state) {
@@ -50,7 +57,7 @@ class MaCrossLogicTest {
     MaCrossLogic logic(String params, long version, @Nullable String state) {
         return (MaCrossLogic) new MaCrossLogicFactory()
                 .create(
-                        new RunningInstance(7, "alice", StrategyType.MA_CROSS, "BTC/USD", params, version),
+                        new RunningInstance(7, "alice", StrategyType.MA_CROSS, "BTC/USD", params, version, T0),
                         state,
                         context);
     }

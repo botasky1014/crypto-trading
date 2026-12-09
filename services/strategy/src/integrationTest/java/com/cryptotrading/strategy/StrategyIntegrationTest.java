@@ -438,7 +438,7 @@ class StrategyIntegrationTest {
     @Test
     void aSignalIsRecordedOncePerId() {
         long id = createdId(ALICE, "DCA", DCA);
-        RunningInstance instance = new RunningInstance(id, ALICE, StrategyType.DCA, "BTC/USD", "{}", 0);
+        RunningInstance instance = new RunningInstance(id, ALICE, StrategyType.DCA, "BTC/USD", "{}", 0, Instant.EPOCH);
         Instant at = Instant.parse("2026-12-09T10:05:00Z");
         SignalDraft draft = new SignalDraft(
                 "BUY", "BUY", "MARKET", null, new BigDecimal("25"), null, "fast average crossed above slow", at);
@@ -458,5 +458,30 @@ class StrategyIntegrationTest {
                 .satisfies(row -> assertThat((BigDecimal) row.get("notional")).isEqualByComparingTo("25"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM signal", Integer.class))
                 .isEqualTo(1);
+    }
+
+    /** P7-T07: starting checks the parameters again, against the pair's current minimum order value. */
+    @Test
+    @SuppressWarnings("unchecked") // JSON body
+    void startRejectsAnAmountBelowARaisedMinimum() {
+        long id = createdId(ALICE, "DCA", DCA);
+        redis.opsForHash()
+                .put(
+                        "md:assets",
+                        "BTC/USD",
+                        "{\"symbol\":\"BTC/USD\",\"status\":\"ACTIVE\",\"minOrderSize\":\"0.0001\","
+                                + "\"qtyIncrement\":\"0.000001\",\"priceIncrement\":\"0.01\","
+                                + "\"minOrderNotional\":\"20\"}");
+
+        ResponseEntity<Map<String, Object>> refused = call(HttpMethod.POST, ALICE, "/api/strategies/" + id + "/start");
+
+        assertThat(refused.getStatusCode().value()).isEqualTo(400);
+        assertThat(refused.getBody()).containsEntry("code", "INVALID_STRATEGY_PARAMS");
+        assertThat((List<Map<String, Object>>) refused.getBody().get("errors"))
+                .singleElement()
+                .satisfies(error ->
+                        assertThat(error).containsEntry("field", "amount").containsEntry("rule", "minNotional"));
+        assertThat(jdbc.queryForObject("SELECT status FROM strategy_instance WHERE id = ?", String.class, id))
+                .isEqualTo("PAUSED");
     }
 }

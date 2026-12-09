@@ -1,10 +1,12 @@
 package com.cryptotrading.strategy.scheduler;
 
 import com.cryptotrading.strategy.client.MarketDataBarsClient;
+import com.cryptotrading.strategy.client.PairRulesClient;
 import com.cryptotrading.strategy.client.RuntimeStateStore;
 import com.cryptotrading.strategy.config.StrategyProperties;
 import com.cryptotrading.strategy.model.dto.BarData;
 import com.cryptotrading.strategy.model.dto.OrderUpdate;
+import com.cryptotrading.strategy.model.dto.PairRules;
 import com.cryptotrading.strategy.model.dto.RunningInstance;
 import com.cryptotrading.strategy.model.dto.RuntimeSnapshot;
 import com.cryptotrading.strategy.model.dto.SignalDraft;
@@ -19,6 +21,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -49,6 +52,7 @@ final class StrategyRunner {
     private final RuntimeStateStore store;
     private final MarketDataBarsClient history;
     private final SignalService signals;
+    private final PairRulesClient pairRules;
     private final StrategyProperties.RuntimeSettings settings;
     private final Clock clock;
     private final RuntimeMetrics metrics;
@@ -73,6 +77,7 @@ final class StrategyRunner {
             RuntimeStateStore store,
             MarketDataBarsClient history,
             SignalService signals,
+            PairRulesClient pairRules,
             StrategyProperties.RuntimeSettings settings,
             Clock clock,
             RuntimeMetrics metrics) {
@@ -82,6 +87,7 @@ final class StrategyRunner {
         this.store = store;
         this.history = history;
         this.signals = signals;
+        this.pairRules = pairRules;
         this.settings = settings;
         this.clock = clock;
         this.metrics = metrics;
@@ -318,6 +324,11 @@ final class StrategyRunner {
             String id = SignalIds.of(instance.id(), signal.triggeredAt(), signal.action());
             signals.record(instance, id, signal);
             return id;
+        }
+
+        @Override
+        public Optional<PairRules> pairRules(String symbol) {
+            return pairRules.find(symbol);
         }
     }
 }

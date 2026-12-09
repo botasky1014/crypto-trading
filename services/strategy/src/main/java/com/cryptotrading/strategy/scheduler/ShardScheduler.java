@@ -2,6 +2,7 @@ package com.cryptotrading.strategy.scheduler;
 
 import com.cryptotrading.strategy.client.MarketDataBarsClient;
 import com.cryptotrading.strategy.client.MemberLeases;
+import com.cryptotrading.strategy.client.PairRulesClient;
 import com.cryptotrading.strategy.client.RuntimeStateStore;
 import com.cryptotrading.strategy.config.StrategyProperties;
 import com.cryptotrading.strategy.model.dto.RunningInstance;
@@ -45,6 +46,7 @@ public class ShardScheduler {
     private final RuntimeStateStore store;
     private final MarketDataBarsClient history;
     private final SignalService signals;
+    private final PairRulesClient pairRules;
     private final StrategyProperties properties;
     private final Clock clock;
     private final RuntimeMetrics metrics;
@@ -57,6 +59,7 @@ public class ShardScheduler {
             RuntimeStateStore store,
             MarketDataBarsClient history,
             SignalService signals,
+            PairRulesClient pairRules,
             StrategyProperties properties,
             Clock clock,
             RuntimeMetrics metrics) {
@@ -67,6 +70,7 @@ public class ShardScheduler {
         this.store = store;
         this.history = history;
         this.signals = signals;
+        this.pairRules = pairRules;
         this.properties = properties;
         this.clock = clock;
         this.metrics = metrics;
@@ -118,6 +122,7 @@ public class ShardScheduler {
                         store,
                         history,
                         signals,
+                        pairRules,
                         properties.getRuntime(),
                         clock,
                         metrics);

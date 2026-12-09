@@ -20,6 +20,7 @@ import com.cryptotrading.strategy.model.dto.UpdateStrategyRequest;
 import com.cryptotrading.strategy.model.entity.Signal;
 import com.cryptotrading.strategy.model.entity.StrategyDef;
 import com.cryptotrading.strategy.model.entity.StrategyInstance;
+import com.cryptotrading.strategy.model.enums.StrategyStatus;
 import com.cryptotrading.strategy.model.enums.StrategyType;
 import com.cryptotrading.strategy.service.StrategyService;
 import com.cryptotrading.strategy.strategy.ParamsSchemas;
@@ -115,7 +116,14 @@ public class StrategyServiceImpl implements StrategyService {
 
     @Override
     public StrategyView start(String userId, long id) {
-        owned(userId, id);
+        StrategyInstance current = owned(userId, id);
+        if (current.getStatus() != StrategyStatus.RUNNING) {
+            // P7-T07: the pair rules (e.g. its minimum order value) may have changed since the last update.
+            checked(
+                    Objects.requireNonNull(current.getType()),
+                    Objects.requireNonNull(current.getSymbol()),
+                    StrategyJson.object(Objects.requireNonNull(current.getParams())));
+        }
         return view(records.start(userId, id));
     }
 

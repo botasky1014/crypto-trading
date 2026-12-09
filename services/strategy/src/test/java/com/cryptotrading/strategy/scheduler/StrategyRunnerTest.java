@@ -11,6 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import com.cryptotrading.strategy.client.MarketDataBarsClient;
+import com.cryptotrading.strategy.client.PairRulesClient;
 import com.cryptotrading.strategy.client.RuntimeStateStore;
 import com.cryptotrading.strategy.config.StrategyProperties;
 import com.cryptotrading.strategy.model.dto.BarData;
@@ -44,7 +45,8 @@ class StrategyRunnerTest {
     static final Instant T3 = T2.plus(Duration.ofMinutes(5));
     static final Instant T4 = T3.plus(Duration.ofMinutes(5));
     static final String USER = "u-1";
-    static final RunningInstance INSTANCE = new RunningInstance(7, USER, StrategyType.MA_CROSS, "BTC/USD", "{}", 3);
+    static final RunningInstance INSTANCE =
+            new RunningInstance(7, USER, StrategyType.MA_CROSS, "BTC/USD", "{}", 3, Instant.EPOCH);
 
     final RuntimeStateStore store = mock(RuntimeStateStore.class);
     final MarketDataBarsClient history = mock(MarketDataBarsClient.class);
@@ -124,6 +126,7 @@ class StrategyRunnerTest {
                 store,
                 history,
                 mock(SignalService.class),
+                mock(PairRulesClient.class),
                 settings,
                 Clock.systemUTC(),
                 metrics);

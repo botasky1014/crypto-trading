@@ -329,8 +329,27 @@
 **验证：** 单元测试（可控时钟）覆盖正常执行、错过多次只补一次；连 mock 设为 1 小时间隔，用可调时钟或测试配置验证。
 
 **Checklist：**
-- [ ] 补执行只一次
-- [ ] 金额下限校验
+- [x] 补执行只一次
+- [x] 金额下限校验
+
+**完成说明（2026-12-09）：**
+- 用户决定：
+  - 从启动时刻起按间隔执行，启动时立即买第一次（不按 UTC 整点 / 零点对齐）；
+  - 暂停期间错过的不补，再启动时按新的启动时刻重新开始；只有运行中错过的（迁移、中断）补一次；
+  - 金额下限在启动时重新校验（400 `INVALID_STRATEGY_PARAMS`），每次买入前也按当前最小下单额检查，低于下限跳过并记警告。
+- 实现见 design.md 5.7.2"定投（P7-T07）"：
+  - `strategy/DcaLogic`、`DcaLogicFactory`、`DcaParams`、`DcaState`；
+  - `StrategyContext.pairRules`（运行器经 `PairRulesClient` 读 `md:assets`）；
+  - `RunningInstance.startedAt`；
+  - `StrategyServiceImpl.start` 先重新校验参数。
+- 验证：
+  - 单元测试 `DcaLogicTest`（8 个，调用时直接传入时间）：启动时买第一次、之后每个间隔一次，提前触发不买；中断 5 个时点只补一次（最近的时点），之后按原计划；从快照接管继续原计划、只补一次，旧持有者同时决定得到同一个信号 ID；暂停后再启动按新时刻开始、不补暂停期间；`1w` 是 7 天；当前最小下单额高于金额时跳过（无最小额时按 10 USD），不可交易时跳过；读不到交易对规则时 1 分钟后重试同一次买入、重试状态在重启后保留，重试跨过下一个时点也只买一次。
+  - 集成测试 `StrategyIntegrationTest.startRejectsAnAmountBelowARaisedMinimum`：建实例后把 `md:assets` 的最小下单额提高到 20 USD，启动返回 400（`amount` / `minNotional`），实例仍是暂停。
+  - `./gradlew build` 通过。
+  - 本机连 mock（直接在库里建运行中的 1h 定投实例，BTC/USD，15 USD）：
+    - 启动后立即产生一个买入信号，触发时间 = `started_at`（11:14:03），快照的 `nextRunAt` 是 12:14:03；
+    - 停止 strategy，把 `started_at` 和快照一起往前移 3.5 小时（相当于 07:44 买过之后服务中断，08:44、09:44、10:44 三次没执行），再启动：只产生一个买入信号（10:44:03，原因 `once for 3 due buys missed`），`nextRunAt` 变为 11:44:03；
+    - 验证后把实例改为暂停。下单在 P7-T09 验证。
 
 ---
 

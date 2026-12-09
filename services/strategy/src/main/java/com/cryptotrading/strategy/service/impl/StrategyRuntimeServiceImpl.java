@@ -31,6 +31,7 @@ public class StrategyRuntimeServiceImpl implements StrategyRuntimeService {
                 Objects.requireNonNull(row.getType()),
                 Objects.requireNonNull(row.getSymbol()),
                 Objects.requireNonNull(row.getParams()),
-                Objects.requireNonNullElse(row.getVersion(), 0L));
+                Objects.requireNonNullElse(row.getVersion(), 0L),
+                Objects.requireNonNull(row.getStartedAt(), "started_at of a running instance"));
     }
 }
