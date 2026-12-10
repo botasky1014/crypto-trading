@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P7 读模型与策略已完成，下一阶段 P8 可观测性完整） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P8 可观测性完整已完成，下一阶段 P9 云原生与自动扩缩容） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
@@ -21,16 +21,17 @@
 | 服务 | 端口 | 职责 | 依赖的中间件（`scripts/dev.sh up …`） |
 | --- | --- | --- | --- |
 | `gateway` | 8080 | 所有浏览器请求的入口：JWT 校验、路由、限流，聚合各服务文档提供 Swagger UI | `core` |
-| `account` | 8081 | 用户档案与偏好（`/api/me`），首次登录开户（调用 ledger 内部接口划拨初始资金），管理员用户接口，业务配置管理接口（`/api/admin/configs`，写 Nacos 并审计） | `core` `mq` |
-| `market-data` | 8082（第二个实例 8092） | 订阅 Alpaca 行情流（只有 Leader 持有连接）、维护订单簿、K 线聚合（Kafka Streams）与回补、行情写入 Redis 供风控使用、浏览器 WebSocket 推送（`/ws`，一次性票据认证） | `core` `mq` `mock` |
-| `risk` | 9095（gRPC）/ 8084（Actuator） | 下单前风控规则（参数在 Nacos `risk.yaml`，不重启刷新），读取 market-data 写入 Redis 的交易规则和价格；阈值变化时发审计 `RISK_RULE_APPLIED` | `core` `mq` |
-| `order` | 8083 | 下单（Saga：风控 → 冻结 → 提交 Alpaca）、撤单、订单查询；成交回报处理（只有 Leader 持有回报连接）；UNKNOWN 恢复与未完结订单轮询 | `core` `mq` `mock`，并需要 risk、ledger |
-| `ledger` | 8085 | 账本：PLATFORM 资金池、开户划拨、冻结 / 解冻、成交入账、分录、与 Alpaca 对账；余额与分录查询，资金池管理接口 | `core` `mq` `mock` |
+| `account` | 8081 | 用户档案与偏好（`/api/me`），首次登录开户（调用 ledger 内部接口划拨初始资金），业务配置管理接口（`/api/admin/configs`，写 Nacos 并审计），自助重置账户（`/api/me/reset`，Saga：暂停策略 → 撤单 → 卖出 → 账本重置） | `core` `mq` |
+| `market-data` | 8082（第二个实例 8092） | 订阅 Alpaca 行情流（只有 Leader 持有连接）、维护订单簿、K 线聚合（Kafka Streams）与回补、行情写入 Redis 供风控使用、浏览器 WebSocket 推送（`/ws`，一次性票据认证，含余额、订单等用户私有频道）；给 strategy 的历史 K 线内部接口 | `core` `mq` `mock` |
+| `risk` | 9095（gRPC）/ 8084（Actuator） | 下单前风控规则（参数在 Nacos `risk.yaml`，不重启刷新），读取 market-data 写入 Redis 的交易规则和价格；R06 / R07 读 ledger 的持仓汇总；阈值变化时发审计 `RISK_RULE_APPLIED` | `core` `mq` |
+| `order` | 8083 | 下单（Saga：风控 → 冻结 → 提交 Alpaca）、撤单、订单查询；成交回报处理（只有 Leader 持有回报连接）；UNKNOWN 恢复与未完结订单轮询；给 account（重置）和 strategy 的内部下单 / 撤单接口 | `core` `mq` `mock`，并需要 risk、ledger |
+| `ledger` | 8085 | 账本：PLATFORM 资金池、开户划拨、冻结 / 解冻、成交入账、分录、与 Alpaca 对账、每日手续费调整；余额与分录查询，资金池管理接口；持仓与盈亏读模型（`/api/portfolio`、净值曲线） | `core` `mq` `mock` |
+| `strategy` | 8086 | 策略实例管理（`/api/strategies`，均线交叉 `MA_CROSS`、网格 `GRID`、定投 `DCA`），多实例按 HRW 分片运行，信号经 Outbox 写入后由执行器调用 order 内部接口下单 | `core` `mq`，并需要 market-data、order、ledger |
 | `audit-service` | 8087 | 汇总各服务的审计事件（`audit.events`），只追加存储，每个 Kafka 分区一条 SHA-256 哈希链，每日校验；管理员审计查询 `/api/admin/audit-logs`、立即校验 `/api/admin/audit-chain/check`，用户的操作记录 `/api/me/activity` | `core` `mq` |
 
 - Profile：`core` = PostgreSQL、Redis、Nacos、Vault、Keycloak；`mq` = Kafka、Apicurio Registry、Kafka UI（需要 `core`）；`obs` = Prometheus、Grafana、Loki、Tempo、Alloy、OTel Collector；`obs-extra` = PostgreSQL、Redis、Kafka 的 exporter（需要 `core`、`mq`、`obs`，内存紧张时可不启动）；`mock` = alpaca-mock。
 - 每个服务的配置来自 Nacos（命名空间 `dev`，`common.yaml` + `<服务名>.yaml`，初始内容在 `deploy/nacos/dev/`），密钥来自 Vault（AppRole，role-id / secret-id 在 `.env.local`）和 `.env.local`；数据库是同一个 PostgreSQL 中各自的 schema 和登录角色。
-- 服务之间：order → risk 走 gRPC（`libs/risk-proto`）；account、order → ledger 走内部 HTTP 接口 `/internal/**`（`libs/ledger-api`，Keycloak client_credentials 令牌）；事件经 Outbox 写入 Kafka（Avro，`libs/events-schema`）。
+- 服务之间：order → risk 走 gRPC（`libs/risk-proto`）；同步调用走内部 HTTP 接口 `/internal/**`（Keycloak client_credentials 令牌，契约在 `libs/<被调用方>-api`）：account、order、risk、strategy → ledger（`ledger-api`），account、strategy → order（`order-api`），account → strategy（`strategy-api`），strategy → market-data（`market-data-api`）；事件经 Outbox 写入 Kafka（Avro，`libs/events-schema`）。
 - 连接 Alpaca 的服务（market-data、order、ledger）默认连 alpaca-mock（Spring profile `mock`）。只有任务明确要求连真实模拟盘时，才用 `ALPACA_TARGET=paper` 启动，且同一时间只能有一个环境连接真实模拟盘。
 
 ## 快速开始
@@ -91,12 +92,14 @@
    ./gradlew :services:market-data:bootRun
    ./gradlew :services:risk:bootRun
    ./gradlew :services:order:bootRun
+   ./gradlew :services:strategy:bootRun
    ```
 
    - **ledger**（8085）：新用户首次登录时由 account 调用它开户（PLATFORM 资金池划拨 1,000 USD），所以要在用户登录前启动。`http/ledger.http` 查询余额、分录、资金池和对账差异。
    - **market-data**（8082）：启动后从 alpaca-mock 接收行情。`http/market-data.http` 查询交易对、快照和 K 线。故障切换演练时再用运行配置 `market-data-2` 启动第二个实例（8092），两个实例选举 Leader，杀掉 Leader 后另一个接管。
    - **risk**（gRPC 9095）：没有 HTTP 接口，8084 只有 Actuator；依赖 market-data 写入 Redis 的交易规则和价格。
    - **order**（8083）：下单需要 risk、ledger 已在运行。`http/order.http` 下单、撤单、查询。
+   - **strategy**（8086）：需要 market-data、order、ledger。`http/strategy.http` 创建、启动、暂停策略和查询信号。
    - **audit-service**（8087）：`./gradlew :services:audit-service:bootRun`，汇总各服务的审计记录。数据库运行账号是 `audit_app`（`up core` 创建），Flyway 用 schema 属主 `audit`；Grafana 用只读账号 `grafana_audit`（同样由 `up core` 创建，只能读审计记录的元数据）。
 
    连真实模拟盘（仅在任务要求时）：`ALPACA_TARGET=paper ./gradlew :services:<name>:bootRun`。
@@ -115,7 +118,7 @@
    | `/` | 行情列表（实时推送） | market-data |
    | `/trade/BTC-USD` | K 线、订单簿、下市价 / 限价单、当前委托与撤单 | market-data、order、risk、ledger |
    | `/orders` | 订单历史和成交明细 | order |
-   | `/portfolio` | 资产页 v0：各币种余额 | ledger |
+   | `/portfolio` | 资产：总资产与盈亏（按实时价格估值）、持仓、资产分布、净值曲线（1 天 / 7 天 / 30 天）、各币种余额 | ledger、market-data |
    | `/admin/platform` | 资金池管理：PLATFORM 余额、可开户人数、对账结果与差异确认（需要 `admin` 角色，开发账号 `admin`） | ledger |
    | `/admin/audit` | 审计日志查询与修改前后对比（admin） | audit-service |
    | `/admin/configs` | 业务配置修改：编辑 YAML、差异预览、必填原因（admin） | account |
@@ -134,7 +137,7 @@
 
    Prometheus：http://localhost:9090/targets；Grafana：http://localhost:3000，点 "Sign in with Keycloak"，用 Keycloak 中有 `admin` 角色的账号登录（开发账号 `admin`），首页就是 `Service Instances` 大盘；另有 `Overview`、`Trading`、`Platform Funds`、`Market Data`、`Middleware`、`Audit`、`Autoscaling`、`Nodes & Cluster`（后两个在 P9 的 k3d 中才有数据），每个大盘顶部的 "Dashboards" 下拉可以切换，变量 `Service` 过滤服务（`Audit` 直接查审计库，需要 audit-service 至少启动过一次以完成授权）。没有 `admin` 角色的用户会被拒绝。Grafana 内置管理员 `grafana-admin`（密码是 `.env.local` 的 `GRAFANA_ADMIN_PASSWORD`）只在应急时用，用法见 [P1 计划](docs/plans/P1-auth-gateway-frontend.md) 中 P1-T08 的说明。新服务要在 `deploy/compose/prometheus/targets/*.json` 中加抓取目标。中间件的指标：Nacos、Keycloak 自带（`core` 就有），PostgreSQL、Redis、Kafka 要再启动 `scripts/dev.sh up core mq obs obs-extra`，都在 Prometheus 的 `middleware` 任务里（`application` 标签为 `nacos`、`keycloak`、`postgres`、`redis`、`kafka`）。
 
-   链路与日志（P8 起）：服务把 Trace 用 OTLP 发到 OTel Collector（`localhost:4317` / `4318`），Collector 转给 Tempo（http://localhost:3200）；Alloy 把仓库根目录 `logs/*.json`（服务在 `dev` profile 下写的 JSON 日志，已忽略）送进 Loki（http://localhost:3100），Alloy 调试界面 http://localhost:12345。在 Grafana Explore 中，日志行的 "View trace" 跳到 Tempo，Trace 的 "Logs for this trace" 跳回 Loki，指标面板的 Exemplar 跳到 Trace。Collector 做尾部采样：错误和慢请求（> 1 秒）全部保留，其余保留 10%；本地排查时可以用 `OTEL_SAMPLING_PERCENTAGE=100 scripts/dev.sh up obs` 临时全部保留（否则大部分 Exemplar 指向的 Trace 已被丢弃）。服务的导出地址在 Nacos `common.yaml`。用 `./gradlew :services:<name>:bootRun`（或 IntelliJ 运行配置）启动的服务带 profile `dev`，日志同时写到 `logs/<服务名>.json`；Keycloak 的日志（含登录等用户事件、管理事件）写到 `logs/keycloak.json`。在 Grafana Explore 中用 Loki 按 `{service_name="order"}`、`| trace_id="..."` 查询。`scripts/check-log-secrets.sh` 检查这些日志中有没有令牌、密钥。内存紧张时可以停掉不用的组件，见 [docs/verification/memory.md](docs/verification/memory.md) P8-T01。
+   链路与日志（P8 起）：服务把 Trace 用 OTLP 发到 OTel Collector（`localhost:4317` / `4318`），Collector 转给 Tempo（http://localhost:3200）；Alloy 把仓库根目录 `logs/*.json`（服务在 `dev` profile 下写的 JSON 日志，已忽略）送进 Loki（http://localhost:3100），Alloy 调试界面 http://localhost:12345。在 Grafana Explore 中，日志行的 "View trace" 跳到 Tempo，Trace 的 "Logs for this trace" 跳回 Loki，指标面板的 Exemplar 跳到 Trace。Collector 做尾部采样：错误和慢请求（> 1 秒）全部保留，其余保留 10%；本地排查时可以用 `OTEL_SAMPLING_PERCENTAGE=100 scripts/dev.sh up obs` 临时全部保留（否则大部分 Exemplar 指向的 Trace 已被丢弃）。服务的导出地址在 Nacos `common.yaml`。用 `./gradlew :services:<name>:bootRun`（或 IntelliJ 运行配置）启动的服务带 profile `dev`，日志同时写到 `logs/<服务名>.json`；Keycloak 的日志（含登录等用户事件、管理事件）写到 `logs/keycloak.json`。在 Grafana Explore 中用 Loki 按 `{service_name="order"}`、`| trace_id="..."` 查询。`scripts/check-log-secrets.sh` 检查这些日志中有没有令牌、密钥。服务运行时 `./gradlew :libs:common-observability:metricsCheck` 对照 design.md 9.3 检查业务指标和标签。告警规则在 `deploy/grafana/provisioning/alerting/alerts.yml`，只在 Grafana 的 Alerting 页面查看。排查运行中的服务（Arthas、JFR）见 [docs/operations/diagnostics.md](docs/operations/diagnostics.md)。内存紧张时可以停掉不用的组件，见 [docs/verification/memory.md](docs/verification/memory.md) P8-T01。
 
 9. 停止中间件：`scripts/dev.sh down`（保留数据卷）；`scripts/dev.sh stats` 查看容器内存；`scripts/dev.sh reset` 删除全部数据卷（会先确认）。其他命令见 [docs/plan.md](docs/plan.md) 第 5 节。
 
@@ -157,16 +160,17 @@
 | `docs/` | 设计、计划、环境准备、alpaca-mock 文档、验证记录 |
 | `scripts/` | 开发脚本，见下表 |
 | `build-logic/`、`platform/` | Gradle 约定插件、版本平台 |
-| `libs/` | 公共库：`common-core`、`common-web`、`common-mybatis`、`common-observability`、`common-kafka`（Kafka / Avro / Outbox）、`common-leader`（Leader 选举）、`common-audit`（`@Audited` 审计，与业务同事务写入 `audit_outbox`）、`architecture-rules`（ArchUnit 规则）、`alpaca-spring-boot-starter`（Alpaca 客户端、两级令牌桶限流、WebSocket 客户端、live 环境保护）；服务间契约 `events-schema`（Avro 事件：行情、余额、订单、审计）、`risk-proto`（gRPC）、`ledger-api`（内部 HTTP 接口） |
-| `services/` | 微服务：`gateway`、`account`、`market-data`、`order`、`risk`、`ledger`，见"服务一览" |
+| `libs/` | 公共库：`common-core`、`common-web`、`common-mybatis`、`common-observability`、`common-kafka`（Kafka / Avro / Outbox）、`common-leader`（Leader 选举）、`common-audit`（`@Audited` 审计，与业务同事务写入 `audit_outbox`）、`architecture-rules`（ArchUnit 规则）、`alpaca-spring-boot-starter`（Alpaca 客户端、两级令牌桶限流、WebSocket 客户端、live 环境保护）；服务间契约 `events-schema`（Avro 事件：行情、余额、订单、审计、策略信号）、`risk-proto`（gRPC）、`ledger-api` / `order-api` / `strategy-api` / `market-data-api`（内部 HTTP 接口） |
+| `services/` | 微服务：`gateway`、`account`、`market-data`、`order`、`risk`、`ledger`、`strategy`、`audit-service`，见"服务一览" |
 | `tools/` | `alpaca-mock`（Alpaca 模拟服务）、`alpaca-probe`（Alpaca 命令行）、`observability-probe`（只依赖 common-observability 的空服务，验证新服务自动接入） |
 | `web/` | Vue 前端（Vite、pnpm）；`src/modules/` 按页面分模块，`e2e/` 是 Playwright 测试 |
 | `deploy/compose/` | 本地 Docker Compose 中间件（`docker-compose.yml`，PostgreSQL 初始化脚本、Prometheus 抓取目标、Apicurio 配置，Loki / Tempo / Alloy / OTel Collector 配置） |
 | `deploy/keycloak/` | Keycloak realm 配置（启动时自动导入） |
 | `deploy/nacos/` | Nacos 初始配置（`<命名空间>/<Data ID>`，各服务一个 `<服务名>.yaml`，公共的 `common.yaml`） |
-| `deploy/grafana/` | Grafana 数据源、大盘与告警规则（`provisioning/alerting/alerts.yml`，design.md 9.4，只在 Grafana 中查看；启动时自动导入） |
-| `http/` | IntelliJ HTTP Client 请求文件：`account`、`gateway`、`ledger`、`market-data`、`order`（环境在 `http-client.env.json`） |
+| `deploy/grafana/` | Grafana 数据源（Prometheus、Tempo、Loki、审计库）、9 个大盘与告警规则（`provisioning/alerting/alerts.yml`，design.md 9.4，只在 Grafana 中查看；启动时自动导入） |
+| `http/` | IntelliJ HTTP Client 请求文件：`account`、`gateway`、`ledger`、`market-data`、`order`、`strategy`（环境在 `http-client.env.json`） |
 | `.run/` | 共享的 IntelliJ 运行配置：每个服务一个，另有 `market-data-2`（第二个实例，8092） |
+| `.github/workflows/` | `ci.yml`（构建、集成测试、覆盖率、Avro 兼容性检查）、`e2e.yml`（每日 E2E） |
 
 ### 脚本
 
@@ -184,6 +188,8 @@
 | `scripts/alpaca-probe.sh` | 运行 alpaca-probe |
 | `scripts/e2e-stack.sh` | 一次启动 / 查看 / 停止 8 个服务（jar 进程，E2E 和每日工作流用） |
 | `scripts/arthas.sh` | 用 Arthas 连接本机运行的服务（`scripts/arthas.sh order -c 'thread -n 3;stop'`；首次运行从 Maven Central 下载 Arthas，见 [docs/operations/diagnostics.md](docs/operations/diagnostics.md)） |
+| `scripts/check-dashboards.sh` | 检查 Grafana 大盘的 `application` 变量与查询写法（`./gradlew build` 会执行） |
+| `scripts/check-log-secrets.sh` | 扫描 `logs/` 中的凭据（模式在 `scripts/log-secret-patterns.txt`，另加 `.env.local` 中的密钥原值，只输出键名） |
 | `scripts/check-no-chinese.sh` | 检查代码中没有中文（Markdown 和前端中文语言包除外；`./gradlew build` 会执行） |
 | `scripts/check-no-audit-markers.sh` | 检查代码中没有遗留的 `// AUDIT:` 标注（P6-T04 起一律用 `@Audited`；`./gradlew build` 会执行） |
 

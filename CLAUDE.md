@@ -162,8 +162,8 @@
 
 ## 代码约定
 
-- 目录结构：`build-logic/`（约定插件）、`platform/`（BOM）、`libs/`、`services/<name>/`、`tools/`（`alpaca-mock`、`alpaca-probe`、`observability-probe`）、`web/`、`deploy/`、`scripts/`、`http/`（IntelliJ HTTP Client）、`.run/`（IntelliJ 运行配置）。
-- 根包 `com.cryptotrading.<服务名>`。所有服务用同一套目录：`controller/`、`service/`（只放接口）+ `service/impl/`、`model/{entity,dto,enums,event}`、`mapper/`、`converter/`、`client/`、`listener/`、`job/`、`config/`。用不到的目录不建。
+- 目录结构：`build-logic/`（约定插件）、`platform/`（BOM）、`libs/`、`services/<name>/`（`gateway`、`account`、`market-data`、`order`、`risk`、`ledger`、`strategy`、`audit-service`）、`tools/`（`alpaca-mock`、`alpaca-probe`、`observability-probe`）、`web/`、`deploy/`、`scripts/`、`http/`（IntelliJ HTTP Client）、`.run/`（IntelliJ 运行配置）。本地生成、已忽略的目录：`logs/`（服务和 Keycloak 的 JSON 日志）、`recordings/`（行情录制与 alpaca-mock 回放文件，Compose 只读挂载到 mock 的 `/recordings`）、`backups/`（审计归档）、`build/e2e-stack/`（`e2e-stack.sh` 的 jar 副本）。
+- 根包 `com.cryptotrading.<服务名>`（去掉连字符并缩短：market-data 是 `marketdata`，audit-service 是 `audit`）。所有服务用同一套目录：`controller/`、`service/`（只放接口）+ `service/impl/`、`model/{entity,dto,enums,event}`、`mapper/`、`converter/`、`client/`、`listener/`、`job/`、`config/`、`exception/`（只放 `XxxErrorCode`）。用不到的目录不建。服务特有的目录：market-data 的 `stream/`、`orderbook/`、`aggregation/`、`push/`，order 的 `statemachine/`，ledger 的 `projection/`，account 的 `reset/`，strategy 的 `strategy/`、`scheduler/`，gateway（WebFlux，没有业务分层）的 `filter/`、`problem/`。
 - 以下规则由 ArchUnit 强制检查：
   - 调用方向只能是 `controller → service → mapper/client`，不能反向，controller 也不能跳过 service 直接调 mapper 或 client；
   - `@Transactional` 和 `@Audited` 只能写在 `service.impl` 中；

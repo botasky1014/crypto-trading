@@ -112,23 +112,25 @@ class AccountResetIntegrationTest {
 
     /**
      * Clears the tables. A saga of the previous test may still be writing (its retries outlive the test); when it
-     * deadlocks with the TRUNCATE, PostgreSQL aborts one of them: try again (the saga then stops on its missing row).
+     * deadlocks with the TRUNCATE, PostgreSQL aborts one of them: try again after a pause, so the saga's step can
+     * finish (the saga then stops on its missing row).
      */
-    void truncate() {
+    void truncate() throws InterruptedException {
         for (int attempt = 1; ; attempt++) {
             try {
                 jdbc.execute("TRUNCATE account_reset, user_preference, user_profile, audit_outbox CASCADE");
                 return;
             } catch (PessimisticLockingFailureException e) {
-                if (attempt == 3) {
+                if (attempt == 10) {
                     throw e;
                 }
+                Thread.sleep(200L * attempt);
             }
         }
     }
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws InterruptedException {
         truncate();
         redis.getConnectionFactory().getConnection().serverCommands().flushAll();
         ResetWorld.reset();
@@ -162,6 +164,10 @@ class AccountResetIntegrationTest {
 
     @AfterEach
     void tearDown() throws Exception {
+        if (pushes == null) {
+            // setUp failed before creating it.
+            return;
+        }
         pushes.stop();
         pushes.destroy();
     }

@@ -32,6 +32,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.reactive.server.EntityExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -51,7 +52,7 @@ import reactor.core.publisher.Mono;
 @TestPropertySource(
         locations = "classpath:no-nacos.properties",
         properties = {
-            // Small bucket, so a few requests exhaust it; nothing refills during a test.
+            // Small bucket, so a few requests exhaust it (one token refills per second).
             "gateway.rate-limit.replenish-rate=1",
             "gateway.rate-limit.burst-capacity=3",
             "gateway.cors.allowed-origins=http://localhost:5173",
@@ -205,22 +206,29 @@ class GatewayIntegrationTest {
 
     @Test
     void rateLimitIsPerUser() {
-        for (int i = 0; i < 3; i++) {
-            get("/api/me", ALICE).expectStatus().isOk();
+        // The burst of 3 passes. A token refills every second, so on a slow machine a few more may pass before
+        // the bucket runs dry; the limiter must still refuse soon after.
+        int allowed = 0;
+        EntityExchangeResult<String> refused;
+        while (true) {
+            EntityExchangeResult<String> result =
+                    get("/api/me", ALICE).expectBody(String.class).returnResult();
+            if (!result.getStatus().is2xxSuccessful()) {
+                refused = result;
+                break;
+            }
+            allowed++;
+            assertThat(allowed).as("requests allowed before the limit").isLessThan(10);
         }
+        assertThat(allowed).isGreaterThanOrEqualTo(3);
 
-        get("/api/me", ALICE)
-                .expectStatus()
-                .isEqualTo(HttpStatus.TOO_MANY_REQUESTS)
-                .expectHeader()
-                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .expectHeader()
-                .valueEquals("X-RateLimit-Remaining", "0")
-                .expectBody()
-                .jsonPath("$.code")
-                .isEqualTo("TOO_MANY_REQUESTS")
-                .jsonPath("$.instance")
-                .isEqualTo("/api/me");
+        assertThat(refused.getStatus()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(refused.getResponseHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+        assertThat(refused.getResponseHeaders().getFirst("X-RateLimit-Remaining"))
+                .isEqualTo("0");
+        assertThat(refused.getResponseBody())
+                .contains("\"code\":\"TOO_MANY_REQUESTS\"")
+                .contains("\"instance\":\"/api/me\"");
 
         // Another user still has a full bucket.
         get("/api/me", BOB).expectStatus().isOk();

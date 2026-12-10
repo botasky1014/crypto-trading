@@ -77,7 +77,8 @@ jacoco {
 
 tasks.named('jacocoTestReport', JacocoReport).configure {
     dependsOn(tasks.named('test'))
-    mustRunAfter(tasks.named('integrationTest'))
+    // Every other suite (integrationTest, contractTest, ...) writes its .exec file into the same directory.
+    mustRunAfter(tasks.withType(Test).matching { it.name != 'test' })
     executionData.setFrom(fileTree(layout.buildDirectory.dir('jacoco')).include('*.exec'))
     reports {
         xml.required = true
