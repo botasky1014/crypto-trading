@@ -15,8 +15,8 @@ export function newUser() {
   }
 }
 
-export const KEYCLOAK_AUTH =
-  /localhost:8180\/realms\/crypto-trading\/protocol\/openid-connect\/auth/
+/** The Keycloak login page: localhost:8180 (Compose) or https://localhost:8443/auth (k3d, E2E_BASE_URL). */
+export const KEYCLOAK_AUTH = /\/realms\/crypto-trading\/protocol\/openid-connect\/auth/
 
 export async function registerInKeycloak(page: Page, user: ReturnType<typeof newUser>) {
   await page.locator('a[href*="login-actions/registration"]').click()

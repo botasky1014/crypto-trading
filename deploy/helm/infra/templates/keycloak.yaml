@@ -65,9 +65,13 @@ spec:
                   name: {{ .Values.infra.secretName }}
                   key: DB_PASSWORD_KEYCLOAK
             - {name: KC_HTTP_PORT, value: "8180"}
-            # Tokens carry the issuer of KC_HOSTNAME; Pods may still call http://keycloak.ct-infra:8180.
+            # Tokens carry the issuer of KC_HOSTNAME; Pods may still call http://keycloak.ct-infra:8180. Without
+            # dynamic backchannel URLs the discovery document always lists the public endpoints: Envoy drops the port
+            # from Host, so Keycloak would take browser requests for backchannel ones (token endpoint
+            # https://localhost/realms/...). Pods use fixed in-cluster URLs (library.platformEnv), not discovery.
             - {name: KC_HOSTNAME, value: {{ $k.hostname | quote }}}
-            - {name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true"}
+            # Behind Envoy Gateway (P9-T06), which terminates TLS and sets X-Forwarded-*.
+            - {name: KC_PROXY_HEADERS, value: xforwarded}
             - {name: KC_HEALTH_ENABLED, value: "true"}
             - {name: KC_METRICS_ENABLED, value: "true"}
             - {name: KC_LOG, value: console}

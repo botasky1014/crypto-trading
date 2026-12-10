@@ -24,7 +24,7 @@
 
 **实现记录（2026-12-10）：**
 - 8 个服务各自应用 `crypto-trading.container-image`（和 alpaca-mock 一样，而不是放进 `crypto-trading.spring-service`：alpaca-probe、observability-probe 也用 `spring-service`，它们不需要镜像）。约定插件：`jibDockerBuild` 只构建本机架构（Docker 守护进程一个标签只能放一个平台），`jib` 推送 `linux/arm64` + `linux/amd64`；JVM 参数 `-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -Xss512k`；`-Pimage.registry` / `-Pimage.tag` / `-Pimage.source` 决定镜像名、标签、`org.opencontainers.image.source`，不传时是 `crypto-trading/<模块>:dev`。镜像名里总带标签（不带时 Jib 还会打 `latest`）。
-- 前端：`web/Dockerfile`（Node 构建阶段在构建机平台上运行一次，最终阶段 `nginxinc/nginx-unprivileged`，非 root、监听 8080，`/healthz` 给探针用，SPA 回退到 `index.html`）。`VITE_*` 在构建时读取，不传 `--build-arg` 时用 `web/.env`（本地开发地址）；k3d 的地址在 P9-T06（入口）决定。
+- 前端：`web/Dockerfile`（Node 构建阶段在构建机平台上运行一次，最终阶段 `nginxinc/nginx-unprivileged`，非 root、监听 8080，`/healthz` 给探针用，SPA 回退到 `index.html`）。`VITE_*` 在构建时读取，不传 `--build-arg` 时用 `web/.env`（本地开发地址）；k3d 的地址在 P9-T06（入口）决定（`VITE_MODE=k8s`，同源）。
 - CI：`ci.yml` 新增 `images` 作业，只在推送到 main 且 `build`、`schema-compatibility` 都通过后运行，Jib 推送 8 个服务和 alpaca-mock，buildx 推送 `web`，都是 `ghcr.io/<owner>/crypto-trading/<模块>:<提交 SHA>`。
 - AOT 缓存（JEP 514/515）结论见 `docs/verification/compatibility.md` P9-T01：需要训练运行，Jib 做不到。**用户决定放弃**（2026-12-10），镜像保持 Jib 默认的分层布局，design.md 10.4 已同步修改。
 
@@ -78,7 +78,7 @@
   - Nacos：Job `nacos-init` 运行 `deploy/nacos/init.sh`（从 `scripts/dev.sh` 移出：管理员密码、命名空间、初始配置、`svc-dev` / `config-admin` / `ops`），`common.yaml` 换成 k3d 地址版本 `files/nacos-common.yaml`；
   - Vault：Pod 内的 `init` 容器运行 `scripts/vault-init.sh`（现在也能从环境变量读值），Vault 重启后自动重新初始化。
 - Job 名带整个 Job spec 和密钥值的哈希（Job 不可变，内容变了才重跑），原因和其他实测细节见 `docs/verification/compatibility.md` P9-T03。
-- 留给后续任务：服务的 Nacos 地址以外的差异（`order.yaml` 的 risk 地址由 P9-T04 的环境变量覆盖，gateway CORS 来源和 Keycloak `KC_HOSTNAME` 由 P9-T06 改）；Alloy 采集 Pod 输出时排除 Vault 的根令牌（P9-T07）；GitOps 改用 GHCR 的 PostgreSQL 镜像（P9-T05）。
+- 留给后续任务：服务的 Nacos 地址以外的差异（`order.yaml` 的 risk 地址由 P9-T04 的环境变量覆盖，gateway CORS 来源和 Keycloak `KC_HOSTNAME` 由 P9-T06 改，已完成）；Alloy 采集 Pod 输出时排除 Vault 的根令牌（P9-T07）；GitOps 改用 GHCR 的 PostgreSQL 镜像（P9-T05）。
 
 **Checklist：**
 - [x] 初始化全部自动化：一条命令（`install-infra.sh`）从空集群到全部就绪约 4 分钟（含拉取镜像）；验证了角色 / schema / `search_path` / 只读默认值与 Compose 一致、TimescaleDB 许可为 `timescale` 且能建连续聚合、18 个 Topic 及保留时间、9 个 Schema 注册（BACKWARD）、Nacos 9 个 Data ID 与 4 个账号（`svc-dev` 能登录并读到 k3d 的 `common.yaml`）、Vault AppRole `order` 登录后能读自己的密钥、读别人的 403、Keycloak `svc-order` 拿到 `internal.ledger` 令牌（issuer 与 Compose 相同）、Redis 认证；Vault 进程被结束后自动重新初始化
@@ -139,9 +139,22 @@
 
 **验证：** 浏览器 `https://localhost:8443` 完成登录、行情、下单。
 
+**用户决定（2026-12-10）：** 全部走同一个来源 `https://localhost:8443`，Keycloak、Argo CD、Grafana（P9-T07）用路径（`/auth`、`/argocd`、`/grafana`），不用 `*.localhost` 子域（Safari 等不解析，EC2 只需一个 SSH 转发）；前端镜像由 CI 按同源地址构建（`VITE_MODE=k8s`），不做运行时配置。
+
+**实现记录（2026-12-10）：**
+- 组件（GitOps 仓库 `apps/values.yaml` 的 `operators`，改成列表）：cert-manager v1.21.3（`charts.jetstack.io`，wave -2）、Envoy Gateway 1.10.1（`oci://docker.io/envoyproxy/gateway-helm`，wave -2，`crds.enabled: false`）及其自己的 CRD（`gateway-crds-helm`，wave -3，只开 `envoyGateway`）。Gateway API CRD 用 k3s 自带的（HelmChart `gateway-api-crd`，v1.7.0 standard；Envoy Gateway 1.10 打包的是 v1.6.1，两个来源装同一组 CRD 会互相覆盖），1.10 在 v1.7.0 上工作正常。
+- `deploy/helm/ingress`（Argo CD Application `ingress`，wave 1，在应用之后，因为路由要放进各自的命名空间）：自签名 `ClusterIssuer` → CA 证书 `crypto-trading-ca`（`cert-manager` 命名空间，10 年）→ `ClusterIssuer crypto-trading-ca` → 入口证书 `entry`（`localhost`、`127.0.0.1`，自动续期）；`EnvoyProxy entry`（Envoy 的资源限制）、`GatewayClass envoy`、`Gateway entry`（HTTPS 443，`envoy-gateway-system`，接受所有命名空间的路由）。k3s servicelb 把 Envoy 的 LoadBalancer Service 绑到节点 443，k3d 把宿主机 8443 映射过去。
+- 路由（HTTPRoute 放在后端所在的命名空间，不需要 ReferenceGrant）：`ct-app` 的 `/api`、`/ws`、`/swagger-ui`、`/v3/api-docs`、`/api-docs` → gateway，其余 → web；`ct-infra` 的 `/auth` → Keycloak（去掉前缀）；`argocd` 的 `/argocd` → argocd-server（`server.rootpath` / `server.basehref`，不改写）。
+- Keycloak：`KC_HOSTNAME=https://localhost:8443/auth`、`KC_PROXY_HEADERS=xforwarded`，去掉了 `KC_HOSTNAME_BACKCHANNEL_DYNAMIC`（见 compatibility.md）。服务的 issuer 由 `library.platformEnv` 设为同一地址（OpenAPI 文档的授权地址也随之变化）。client `web` 的回调、Web 来源、登出回调加 `https://localhost:8443`：realm 文件和 `deploy/keycloak/service-clients.sh`（已导入的 realm 由 `keycloak-clients` Job 更新）。
+- gateway：在 Envoy 后面看到的是 HTTP 和 `Host: localhost`，页面自己的来源 `https://localhost:8443` 对 WebSocket 来源检查和 CORS（POST 带 Origin）都是外来的，k3d 中用环境变量把两个列表换成这个来源（`deploy/helm/apps/gateway/values.yaml`）。
+- 前端：`web/.env.k8s`（API 同源、OIDC authority 为路径 `/auth/realms/crypto-trading`，`createUserManager` 按页面来源解析），`web/Dockerfile` 的 `VITE_MODE`，CI 推送的 web 镜像用 `VITE_MODE=k8s`。本地 `pnpm dev` 和 Compose 不变。
+- E2E 可以对着 k3d 跑：`E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e`（不启动 Vite，接受自签名证书，Keycloak 页面地址不再写死 8180）。
+- 浏览器信任：CA 可以导出后加入系统钥匙串（README），由用户自己决定；不信任时浏览器提示一次。
+
 **Checklist：**
-- [ ] 全部页面经 HTTPS 可用
-- [ ] WebSocket 经 Envoy 正常
+- [x] 全部页面经 HTTPS 可用：在集群上先暂停 Argo CD 的自动同步，按本次改动手动部署后验证（推送后由 Argo CD 接管，见下）。`E2E_BASE_URL=https://localhost:8443` 跑完整 E2E 6 个场景全部通过：注册 / 登录 / 个人信息 / 切换语言 / 登出、行情与 K 线、市价买入成交与余额、撤限价单、账户重置、定投 / 均线 / 网格策略、管理员改配置并在审计页查到（第一次运行审计页没等到记录，见 compatibility.md，重跑通过）。Swagger UI、Keycloak 发现文档（issuer 与各端点都是 `https://localhost:8443/auth/...`）、Argo CD 界面（Playwright 登录后看到全部 Application）经 HTTPS 可用
+- [x] WebSocket 经 Envoy 正常：同源握手 101，`http://localhost:5173` 和其他来源 403；E2E 中行情状态 `open`、成交推送、余额推送正常
+- 由 GitOps 接管后复验（2026-12-11）：用户推送 `a32c13f` 和 GitOps 仓库的改动后重新执行 `bootstrap-argocd.sh`，18 个 Application 全部 `Synced` / `Healthy`、全部自动同步，手动改动被 Git 中的版本替换（web 为 CI 按 `VITE_MODE=k8s` 构建的 GHCR 镜像），完整 E2E 6 个场景再次全部通过。过程中发现两个问题（见 compatibility.md P9-T06）：用户改写了已部署的 P9-T05 提交后 CI 的 `gitops` 作业没有更新 `revision`（`update-revision.sh` 的判断写反了，已修正，这一次由用户手动更新）；全部服务同时换镜像时节点的内存 requests 到 99%，部分新 Pod 一度 Pending、各服务和 CloudNativePG Operator 因 CPU 打满反复重启，约 15 分钟后自行恢复。之后按实测对齐 requests 并把 Docker 内存调到 12 GiB（用户决定，见 memory.md）。
 
 ---
 

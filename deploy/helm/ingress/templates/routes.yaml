@@ -1,0 +1,59 @@
+{{- $parent := dict "name" "entry" "namespace" .Values.gatewayNamespace "sectionName" "https" }}
+{{- $r := .Values.routes }}
+# Frontend and API (ct-app). WebSocket upgrades (/ws) pass through Envoy Gateway without extra settings.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: app
+  namespace: {{ $r.app.namespace }}
+spec:
+  parentRefs: [{{ toJson $parent }}]
+  hostnames: [{{ .Values.host | quote }}]
+  rules:
+    - matches:
+        {{- range $r.app.gatewayPaths }}
+        - path: {type: PathPrefix, value: {{ . | quote }}}
+        {{- end }}
+      backendRefs:
+        - {name: gateway, port: 8080}
+    - matches:
+        - path: {type: PathPrefix, value: /}
+      backendRefs:
+        - {name: web, port: 8080}
+---
+# Keycloak (ct-infra) under /auth, the prefix removed: Keycloak itself serves /realms/..., and its KC_HOSTNAME
+# (https://localhost:8443/auth) makes the pages and tokens use the public path.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: keycloak
+  namespace: {{ $r.keycloak.namespace }}
+spec:
+  parentRefs: [{{ toJson $parent }}]
+  hostnames: [{{ .Values.host | quote }}]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: {{ $r.keycloak.path | quote }}}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path: {type: ReplacePrefixMatch, replacePrefixMatch: /}
+      backendRefs:
+        - {name: keycloak, port: 8180}
+{{- if $r.argocd.enabled }}
+---
+# Argo CD (argocd) under /argocd: the server itself serves that root path (server.rootpath).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: argocd
+  namespace: {{ $r.argocd.namespace }}
+spec:
+  parentRefs: [{{ toJson $parent }}]
+  hostnames: [{{ .Values.host | quote }}]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: {{ $r.argocd.path | quote }}}
+      backendRefs:
+        - {name: argocd-server, port: 80}
+{{- end }}

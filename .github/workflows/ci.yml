@@ -192,6 +192,8 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: web
+          # Same-origin URLs behind Envoy Gateway (web/.env.k8s, P9-T06).
+          build-args: VITE_MODE=k8s
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.image.outputs.registry }}/web:${{ github.sha }}

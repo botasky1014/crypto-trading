@@ -17,11 +17,11 @@ brew install actionlint    # 检查 GitHub Actions 工作流（P0-T09），会�
 
 | 项 | 值 | 原因 |
 | --- | --- | --- |
-| Memory | **10 GB** | 中间件加服务估算约 7.8GB（design.md 10.1），留一些余量；剩下约 6GB 给 macOS、IDE 和浏览器 |
+| Memory | **12 GB** | Compose 阶段 10 GB 就够；k3d（P9）全部组件的内存 requests 约 8.3 GiB、实际用量约 7–8.6 GiB，加可观测性和滚动更新时多出的 Pod 需要 12 GB（P9-T06 实测，`docs/verification/memory.md`）。剩下约 4GB 给 macOS、IDE 和浏览器，运行 k3d 时少开别的程序 |
 | Swap | **2 GB** | 内存峰值时用来缓冲，避免容器被 OOM 杀掉 |
 | CPU limit | **6** | 给 IDE 和 Gradle 构建留出 CPU |
 
-改完点 **Apply & restart**。`doctor.sh` 会检查内存是否 ≥ 10 GiB，没达到算失败；CPU 与建议值不一致时只给出提示，不算失败。Swap 无法从脚本中可靠读取，请在设置界面中手动确认。
+改完点 **Apply & restart**。`doctor.sh` 会检查内存是否 ≥ 12 GiB，没达到算失败；CPU 与建议值不一致时只给出提示，不算失败。Swap 无法从脚本中可靠读取，请在设置界面中手动确认。
 
 本项目的所有镜像都必须支持 `linux/arm64`。
 

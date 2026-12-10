@@ -8,7 +8,7 @@
 
 | 账号 | Realm | 角色 | 密码（`.env.local`） | 用途 |
 | --- | --- | --- | --- | --- |
-| `kc-admin` | `master` | Keycloak 管理员 | `KEYCLOAK_ADMIN_PASSWORD` | 管理控制台 http://localhost:8180 |
+| `kc-admin` | `master` | Keycloak 管理员 | `KEYCLOAK_ADMIN_PASSWORD` | 管理控制台 http://localhost:8180（k3d：https://localhost:8443/auth/admin） |
 | `admin` | `crypto-trading` | `admin`、`user` | `KEYCLOAK_DEV_ADMIN_PASSWORD` | 仅本地开发：平台管理员 |
 | `alice` | `crypto-trading` | `user` | `KEYCLOAK_DEV_ALICE_PASSWORD` | 仅本地开发：普通用户 |
 
@@ -28,3 +28,9 @@
 | `svc-risk` | `basic`、`internal.ledger`（读取持仓汇总，R06 / R07） | `KEYCLOAK_CLIENT_SECRET_SVC_RISK` |
 
 - realm 已存在时（文件不会重新导入），`scripts/keycloak-service-clients.sh` 在运行中的 Keycloak 里幂等地创建 / 更新这些 scope 和 client，并把密钥设为 `.env.local` 中的值；`scripts/dev.sh up core` 每次都会执行它。真正的步骤在 `deploy/keycloak/service-clients.sh`（`kcadm.sh`，P9-T03 移出）：Compose 中送进 Keycloak 容器执行，k3d 中由 `deploy/helm/infra` 的 `keycloak-clients` Job 执行（密钥来自 Secret `infra-secrets`）。
+
+## k3d（P9-T06）
+
+- Keycloak 在 Envoy Gateway 的 `/auth` 下（路由去掉前缀，`KC_HOSTNAME=https://localhost:8443/auth`），令牌的 issuer 是 `https://localhost:8443/auth/realms/crypto-trading`（Compose 仍是 `http://localhost:8180/realms/crypto-trading`）。服务在集群内取密钥和令牌（`library.platformEnv`），只用这个地址检查 `iss`。
+- 没有打开 `KC_HOSTNAME_BACKCHANNEL_DYNAMIC`：Envoy 转发时去掉了 Host 里的端口，Keycloak 会把浏览器请求当成后端请求，发现文档里的令牌端点变成 `https://localhost/realms/...`。集群内不用发现文档。
+- client `web` 的回调、Web 来源、登出回调都加了 `https://localhost:8443`（realm 文件和 `service-clients.sh`；后者让已导入的 realm 也更新，三份列表要一致）。

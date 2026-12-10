@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T05 GitOps 已完成） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T06 入口已完成） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
@@ -187,7 +187,19 @@ deploy/k3d/install-apps.sh
 deploy/k3d/bootstrap-argocd.sh
 ```
 
-之后改副本数等写在 GitOps 仓库的 `envs/local.yaml`；改了 `.env.local` 就再执行一次这个脚本。Argo CD 界面：`kubectl -n argocd port-forward svc/argocd-server 8080:80`，用户 `admin`，密码 `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d`。
+之后改副本数等写在 GitOps 仓库的 `envs/local.yaml`；改了 `.env.local` 就再执行一次这个脚本。入口（P9-T06，Envoy Gateway）全部在 https://localhost:8443：前端 `/`，API、WebSocket、Swagger UI 经 gateway，Keycloak `/auth`（管理控制台 `/auth/admin`），Argo CD `/argocd`。证书由集群里的自签名 CA 签发；不想看到浏览器警告就把这个 CA 加入"钥匙串访问"并设为信任（会改系统的信任设置，自己决定）：
+
+```bash
+kubectl -n cert-manager get secret crypto-trading-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > crypto-trading-ca.crt
+```
+
+```bash
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain crypto-trading-ca.crt
+```
+
+E2E 测试也可以对着 k3d 跑：`E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e`。
+
+Argo CD 界面：https://localhost:8443/argocd，用户 `admin`，密码 `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d`。
 
 Chart 在 `deploy/helm/library`（共用模板）和 `deploy/helm/apps/<名称>`（每个应用只写差异），改了以后用 `deploy/helm/check-charts.sh` 校验（需要 `brew install kubeconform`）。
 
@@ -221,6 +233,7 @@ Chart 在 `deploy/helm/library`（共用模板）和 `deploy/helm/apps/<名称>`
 | `deploy/helm/infra/` | k3d 中间件 Chart（命名空间 `ct-infra`，P9-T03） |
 | `deploy/helm/library/`、`deploy/helm/apps/` | 应用的库 Chart 和每个应用的 Chart（命名空间 `ct-app`，P9-T04） |
 | `deploy/argocd/`、`deploy/gitops/` | Argo CD 的安装值；GitOps 仓库的初始内容和 CI 用的 `update-revision.sh`（P9-T05） |
+| `deploy/helm/ingress/` | 入口：自签名 CA 和证书（cert-manager）、Envoy Gateway 的 Gateway 和按路径的路由（P9-T06） |
 | `deploy/postgres/` | CloudNativePG 用的 PostgreSQL + TimescaleDB 镜像（P9-T03） |
 | `deploy/helm/` | Helm 环境配置 `values-local.yaml` / `values-ec2.yaml`（P9；Chart 在 P9-T04 加入） |
 | `deploy/keycloak/` | Keycloak realm 配置（启动时自动导入） |

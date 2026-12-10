@@ -6,8 +6,9 @@
 #   deploy/gitops/update-revision.sh <GitOps checkout> <commit SHA>
 #
 # Run from a full clone of the main repository (git history needed). Per envs/<env>.yaml:
-#   - revision: set to the commit, unless the file already has a newer one (CI runs may finish out of order;
-#     a revision that is not an ancestor of the commit is left alone);
+#   - revision: set to the commit, unless the file already has a newer one (CI runs may finish out of order: a
+#     commit that is an ancestor of the current revision is older and leaves it alone). A revision that is not in
+#     the history at all (main was rewritten, e.g. a force push over an amended commit) is replaced;
 #   - postgresTag: set to <deploy/postgres/VERSION>-<commit> only when VERSION changed, because a new image name
 #     makes CloudNativePG restart PostgreSQL.
 # Prints what changed; prints nothing when nothing changed.
@@ -32,8 +33,8 @@ for file in "$gitops"/envs/*.yaml; do
   if [ "$current" = "$sha" ]; then
     continue
   fi
-  if [ -n "$current" ] && ! git -C "$ROOT_DIR" merge-base --is-ancestor "$current" "$sha" 2>/dev/null; then
-    echo "$env_name: keeps revision $current (not an ancestor of $sha)"
+  if [ -n "$current" ] && git -C "$ROOT_DIR" merge-base --is-ancestor "$sha" "$current" 2>/dev/null; then
+    echo "$env_name: keeps revision $current ($sha is older)" >&2
     continue
   fi
   set_value revision "$sha" "$file"

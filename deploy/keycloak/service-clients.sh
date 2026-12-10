@@ -58,3 +58,13 @@ setup_client svc-account "$S_ACCOUNT" internal.ledger internal.order internal.st
 setup_client svc-order "$S_ORDER" internal.ledger
 setup_client svc-strategy "$S_STRATEGY" internal.order internal.market-data internal.ledger
 setup_client svc-risk "$S_RISK" internal.ledger
+
+# Redirect URIs, web origins and post-logout redirect URIs of the browser client `web`, as in the realm file: a realm imported before an
+# address was added gets it here (k3d entry point https://localhost:8443, P9-T06). Keep both lists in line with
+# deploy/keycloak/realm-crypto-trading.json.
+id=$(kc get clients -r $R -q clientId=web --fields id --format csv --noquotes)
+kc update clients/"$id" -r $R \
+  -s 'redirectUris=["http://localhost:8080/swagger-ui/*","http://localhost:12345/http-client/callback","http://localhost:5173/*","https://localhost:8443/*"]' \
+  -s 'webOrigins=["http://localhost:8080","http://localhost:5173","https://localhost:8443"]' \
+  -s 'attributes."post.logout.redirect.uris"=http://localhost:5173/*##http://localhost:8080/*##https://localhost:8443/*'
+echo "client web ready: redirect URIs, web origins, post-logout redirect URIs"

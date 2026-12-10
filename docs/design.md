@@ -1281,7 +1281,7 @@ Compose profile：
 - k3d 单节点，不需要节点自动扩容。
 - 所有服务：readiness / liveness 探针、`preStop` 等待 + 优雅停机；副本数 ≥ 2 时自动加 PodDisruptionBudget。
 - order 使用 Argo Rollouts 金丝雀发布（50% → 100%），以 `order_unknown_current` 和 5xx 比例作自动分析指标。
-- 入口：Envoy Gateway（Gateway API），cert-manager 签发证书。
+- 入口：Envoy Gateway（Gateway API），cert-manager 签发证书（自签名 CA）。全部走同一个来源 `https://localhost:8443`（用户决定，2026-12-10，P9-T06）：前端 `/`，API、WebSocket、Swagger UI 经 gateway，Keycloak `/auth`（令牌 issuer `https://localhost:8443/auth/realms/crypto-trading`），Argo CD `/argocd`，Grafana `/grafana`（P9-T07）。
 
 ### 10.4 自动扩缩容
 
@@ -1348,15 +1348,12 @@ Compose profile：
 SSH 端口转发示例（端口在 P9 阶段确定）：
 
 ```bash
-# 8443：Envoy Gateway（前端、API、Keycloak）
-# 3000：Grafana
-# 8849：Nacos 控制台（运维；Nacos 3 的控制台与 8848 API 分开）
-# 8080：Argo CD
+# 8443：Envoy Gateway（前端、API、Keycloak /auth、Argo CD /argocd、Grafana /grafana；P9-T06）
+#       EC2 上 k3d 同样把宿主机 8443 映射到入口，转发到本机 8443 后地址与本地完全相同
+# 8849：Nacos 控制台（运维；Nacos 3 的控制台与 8848 API 分开），在 EC2 上用 kubectl port-forward 打开
 ssh -N \
-  -L 8443:localhost:443 \
-  -L 3000:localhost:3000 \
+  -L 8443:localhost:8443 \
   -L 8849:localhost:8849 \
-  -L 8080:localhost:8080 \
   ec2-user@<EC2 地址>
 ```
 

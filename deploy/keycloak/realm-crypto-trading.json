@@ -1120,11 +1120,13 @@
       "redirectUris": [
         "http://localhost:8080/swagger-ui/*",
         "http://localhost:12345/http-client/callback",
-        "http://localhost:5173/*"
+        "http://localhost:5173/*",
+        "https://localhost:8443/*"
       ],
       "webOrigins": [
         "http://localhost:8080",
-        "http://localhost:5173"
+        "http://localhost:5173",
+        "https://localhost:8443"
       ],
       "notBefore": 0,
       "bearerOnly": false,
@@ -1138,7 +1140,7 @@
       "protocol": "openid-connect",
       "attributes": {
         "realm_client": "false",
-        "post.logout.redirect.uris": "http://localhost:5173/*##http://localhost:8080/*",
+        "post.logout.redirect.uris": "http://localhost:5173/*##http://localhost:8080/*##https://localhost:8443/*",
         "pkce.code.challenge.method": "S256"
       },
       "authenticationFlowBindingOverrides": {},

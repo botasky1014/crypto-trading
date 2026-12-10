@@ -639,3 +639,17 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **卡住的同步不会换新提交：** App of Apps 的同步操作在等某个 wave 健康时一直是 `Running`，期间 GitOps 仓库的新提交不会被采用（操作锁定在开始时的 revision）。修正 Strimzi 后要终止这次操作（`argocd app terminate-op root`；没有 CLI 时 `kubectl -n argocd patch application root --type merge -p '{"status":{"operationState":{"phase":"Terminating"}}}'`），下一次自动同步才用新提交。
 - **接管时的一次性重启：** 接管让几处同时变化：PostgreSQL 镜像从本地导入的 `crypto-trading/postgres:<VERSION>` 换成 GHCR 的 `<VERSION>-<SHA>`（CloudNativePG 重启 PostgreSQL），Vault Pod 的注解变了（重启，dev 模式数据丢失后由 `init` 容器重新初始化），应用换成 GHCR 镜像。服务启动时连不上数据库或 Vault 就退出（`fail-fast`），各自重启约 5 次后在 3 分钟内全部就绪，之后稳定。`infra` 的 wave 先于应用，但 Argo CD 判断 `infra` 健康时 CloudNativePG 还没开始换镜像，所以 wave 挡不住这一次。日常（只换应用镜像）不会出现。
 - **生效时间：** 手动改动（`kubectl scale`）2 秒内被还原（`selfHeal` 由资源变化事件触发）；GitOps 仓库的提交在 `timeout.reconciliation: 60s`（+ 最多 15 秒抖动）内被发现，实测推送后约 26 秒生效。
+
+## P9-T06：Envoy Gateway 1.10.1、cert-manager v1.21.3（2026-12-10）
+
+- **Gateway API CRD 只能有一个来源：** k3s 1.37 自带 Gateway API CRD（HelmChart `gateway-api-crd`，v1.7.0 standard），Envoy Gateway 的 `gateway-helm` 默认还会装它打包的 v1.6.1。两边都装会互相覆盖，所以 `gateway-helm` 设 `crds.enabled: false`，Envoy Gateway 自己的 CRD（`gateway.envoyproxy.io`）用单独的 `gateway-crds-helm`（`crds.gatewayAPI.enabled: false`、`crds.envoyGateway.enabled: true`）。Envoy Gateway 1.10.1 在 v1.7.0 的 CRD 上运行正常（Gateway `Programmed`，路由 `Accepted` / `ResolvedRefs`）。
+- **Envoy 去掉 Host 的端口：** 后端看到的是 `Host: localhost`（不是 `localhost:8443`）、`X-Forwarded-Proto: https`。两处受影响：
+  - Keycloak 打开 `KC_HOSTNAME_BACKCHANNEL_DYNAMIC` 时，把浏览器请求当成后端请求（主机和端口与 `KC_HOSTNAME` 不同），发现文档里的令牌端点变成 `https://localhost/realms/...`（没有端口和 `/auth`），浏览器换令牌失败。关掉后发现文档总是公开地址；集群内的服务和 Job 都用固定的集群内地址，不读发现文档。
+  - gateway（`forward-headers-strategy: none`）把页面自己的来源当成外来来源：WebSocket 握手 403，带 Origin 的 POST 被 CORS 拒绝。k3d 中用环境变量 `SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_WEBSOCKET_ALLOWEDORIGINS_0` / `GATEWAY_CORS_ALLOWEDORIGINS_0` 设为 `https://localhost:8443`（环境变量的列表整体替换 Nacos 的列表）。
+- **Keycloak 在路径下：** `KC_HOSTNAME` 可以带路径（`https://localhost:8443/auth`），Keycloak 自己仍在 `/`（`http-relative-path` 不变），由路由的 `URLRewrite ReplacePrefixMatch: /` 去掉前缀。登录页、发现文档、令牌 `iss` 都用公开路径，集群内照常 `http://keycloak.ct-infra:8180/realms/...`。
+- **client `web` 的登出回调是单独的列表：** realm 文件里 `post.logout.redirect.uris` 不是 `+`，而是明确的列表，新地址要同时加到 `redirectUris`、`webOrigins` 和这个属性，否则登出时 `Invalid redirect uri`（事件 `LOGOUT_ERROR`）。
+- **Argo CD 在 `/argocd`：** `server.rootpath` 和 `server.basehref` 都设为 `/argocd`；`configs.cm.url` 写完整地址。curl 看到的 `index.html` 仍是 `<base href="/">`，但浏览器里 `document.baseURI` 是 `/argocd/`、资源全部加载成功。改 `argocd-cmd-params-cm` 后要重启 argocd-server（Chart 不会自动滚动）。
+- **一次重启全部服务会互相拖垮：** 手动给 8 个服务同时加环境变量时，节点 CPU 一度到 3.4 核（Docker 6 核），连没改动的 alpaca-mock 也因为存活探针超时被重启，各服务重启 1–4 次后恢复。Argo CD 同步新提交时所有服务同时换镜像，也会这样（P9-T05 接管时的重启可能也有这个原因）。P9-T09（零停机）时再看存活探针的超时和同步的节奏。
+- **E2E 审计场景的等待：** `admin.spec.ts` 在审计页重复点"搜索"等记录出现，但条件不变时再点搜索不会重新请求（TanStack Query 用缓存），只有第一次搜索时记录已经到了才能通过。k3d 中 audit-service 刚重启、消费稍慢时第一次失败，重跑通过。
+- **GitOps 的顺序判断与改写历史（P9-T05 的脚本）：** `update-revision.sh` 原来只在"当前 revision 是新提交的祖先"时更新。用户 amend 并强制推送了已部署的提交后，旧 revision 不在历史里，脚本误以为它更新而跳过，CI 显示 "Nothing to update"。改为只在"新提交是当前 revision 的祖先"（即新提交更旧）时保留，其余情况都更新；乱序完成的旧 CI 仍然不会覆盖新提交。
+- **整体换镜像时的容量：** 接入入口后节点内存 requests 合计约 10.1 GiB（99%）。Argo CD 同步新提交时 10 个应用同时滚动（`maxSurge: 1`、`maxUnavailable: 0`），新 Pod 要等旧 Pod 释放 requests 才能调度（一度 Pending）；同时 Java 服务启动让 6 核 CPU 打满，存活探针超时，旧 Pod、CloudNativePG Operator（webhook 无端点时 `infra` 显示 `Unknown`）、Envoy Gateway 控制器都重启了几次，Gateway 一度没有地址。约 15 分钟后全部恢复，没有人工干预。P9-T07 加入可观测性前要先腾出 requests（如服务的 requests 从 384 MiB 降到实测工作集附近），P9-T09 处理同步节奏和探针。

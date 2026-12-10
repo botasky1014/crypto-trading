@@ -25,7 +25,8 @@ infra:
     image: redis:8.8.4-alpine
     storage: 1Gi
     resources:
-      requests: {memory: 64Mi, cpu: 50m}
+      # Measured 9 MiB (anon, P9-T06); the limit leaves room for maxmemory.
+      requests: {memory: 32Mi, cpu: 50m}
       limits: {memory: 256Mi}
 
   kafka:
@@ -38,7 +39,8 @@ infra:
       limits: {memory: 1Gi}
     topicOperator:
       resources:
-        requests: {memory: 192Mi, cpu: 50m}
+        # Measured 144 MiB (anon, P9-T06).
+        requests: {memory: 160Mi, cpu: 50m}
         limits: {memory: 256Mi}
 
   nacos:
@@ -50,11 +52,13 @@ infra:
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
-    # Issuer of the tokens (KC_HOSTNAME). Until the entry point exists (P9-T06), Keycloak is reached through
-    # `kubectl port-forward svc/keycloak 8180` with the same issuer as Compose.
-    hostname: http://localhost:8180
+    # Public URL and issuer of the tokens (KC_HOSTNAME): Envoy Gateway's path /auth (P9-T06, prefix removed by the
+    # route). The same on EC2 through the SSH forward. Pods keep calling http://keycloak.ct-infra:8180 (backchannel).
+    # The services check this issuer: library.platformEnv (deploy/helm/library) has the same URL.
+    hostname: https://localhost:8443/auth
     resources:
-      requests: {memory: 640Mi, cpu: 200m}
+      # Measured 737 MiB (anon, P9-T06).
+      requests: {memory: 768Mi, cpu: 200m}
       limits: {memory: 1Gi}
 
   vault:
@@ -66,5 +70,6 @@ infra:
   apicurio:
     image: apicurio/apicurio-registry:3.3.6
     resources:
-      requests: {memory: 384Mi, cpu: 100m}
+      # Measured 281 MiB (anon, P9-T06).
+      requests: {memory: 320Mi, cpu: 100m}
       limits: {memory: 640Mi}

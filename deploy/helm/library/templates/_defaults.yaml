@@ -22,8 +22,10 @@ platform: []
 secretEnv: []
 # Further environment variables (name: value).
 env: {}
+# Requests = measured use (anon 320-494 MiB per Spring service, measured 2026-12-11, docs/verification/memory.md P9-T06): heap ~130 MiB committed, the rest is
+# Metaspace (~150 MiB), code cache and native memory, so a smaller heap would not shrink it much.
 resources:
-  requests: {cpu: 100m, memory: 384Mi}
+  requests: {cpu: 100m, memory: 480Mi}
   limits: {cpu: "1", memory: 640Mi}
 # Spring Boot shuts down gracefully (up to 30 s, spring.lifecycle.timeout-per-shutdown-phase); the preStop pause
 # lets endpoints and the gateway's load balancer drop the Pod first (design.md 10.3 / 10.5).

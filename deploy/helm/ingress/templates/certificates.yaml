@@ -1,0 +1,52 @@
+# Self-signed certificate authority -> certificate of the entry point (cert-manager, P9-T06). The CA lives in
+# cert-manager's namespace, where a ClusterIssuer reads its key; it is created once and kept (90 days are renewed
+# automatically, the browser trusts the CA, not the leaf).
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: crypto-trading-selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: crypto-trading-ca
+  namespace: {{ .Values.certManagerNamespace }}
+spec:
+  isCA: true
+  commonName: crypto-trading local CA
+  secretName: crypto-trading-ca
+  duration: 87600h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: crypto-trading-selfsigned
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: crypto-trading-ca
+spec:
+  ca:
+    secretName: crypto-trading-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: entry
+  namespace: {{ .Values.gatewayNamespace }}
+spec:
+  secretName: entry-tls
+  dnsNames: [{{ .Values.host | quote }}]
+  ipAddresses: ["127.0.0.1"]
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: crypto-trading-ca

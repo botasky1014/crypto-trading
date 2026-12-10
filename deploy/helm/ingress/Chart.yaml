@@ -1,0 +1,7 @@
+apiVersion: v2
+name: ingress
+description: >-
+  Entry point of the k3d cluster (P9-T06, design.md 10.3): the self-signed certificate (cert-manager), the Envoy
+  Gateway and the Gateway API routes of https://localhost:8443.
+type: application
+version: 0.1.0

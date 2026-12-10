@@ -3,14 +3,18 @@
 # installed by the script, not by Argo CD; everything else comes from the GitOps repository.
 
 global:
-  # Entry from P9-T06 (Envoy Gateway); until then: kubectl -n argocd port-forward svc/argocd-server 8080:80.
-  domain: argocd.localhost
+  # Entry point https://localhost:8443/argocd (Envoy Gateway, P9-T06); configs.cm.url gives the full URL.
+  domain: localhost
 
 configs:
   params:
-    # TLS ends at the gateway (P9-T06); inside the cluster the server speaks plain HTTP.
+    # TLS ends at Envoy Gateway (P9-T06); inside the cluster the server speaks plain HTTP.
     server.insecure: true
+    # Served at https://localhost:8443/argocd (route of deploy/helm/ingress, no rewrite).
+    server.rootpath: /argocd
+    server.basehref: /argocd
   cm:
+    url: https://localhost:8443/argocd
     # Default since Argo CD 3.0, stated here because the charts rely on it: tracking by annotation leaves the
     # label app.kubernetes.io/instance (part of every Deployment selector, deploy/helm/library) to Helm.
     application.resourceTrackingMethod: annotation
@@ -41,7 +45,9 @@ applicationSet:
 
 controller:
   resources:
-    requests: {cpu: 100m, memory: 256Mi}
+    # Measured 280 MiB (anon, P9-T06) with 18 Applications. The repo server stays at 128 Mi: it measured 49 MiB at
+    # rest but renders Helm charts in bursts.
+    requests: {cpu: 100m, memory: 320Mi}
     limits: {memory: 768Mi}
 repoServer:
   resources:

@@ -370,3 +370,26 @@ Argo CD 接管后、全部 Application 健康约 10 分钟时读数（读法同 
 
 - 比 P9-T04 多约 0.7 GiB：Argo CD 0.26 GiB，其余是 Pod 重启后服务、PostgreSQL 的工作集重新增长和 k3s 管理更多对象。
 - Docker 剩约 1.8 GiB。P9-T06（Envoy Gateway、cert-manager）和 P9-T07（可观测性，Compose 实测约 0.73 GiB）之后可能接近上限，届时先关 Tempo、把服务容器上限从 640 MiB 调到 512 MiB（堆实际只用约 90 MiB）。
+
+## P9-T06：入口（2026-12-10）
+
+| 组件 | anon |
+| --- | --- |
+| cert-manager（controller / cainjector / webhook） | 28 / 44 / 10 MiB |
+| envoy-gateway（控制器） | 41 MiB |
+| Envoy 代理 | 45 MiB |
+| **合计** | **168 MiB** |
+| **节点合计** | **8,591 MiB**（`docker stats` 8.87 GiB / 10.16 GiB；`ct-app` 3,556、`ct-infra` 3,083、`argocd` 285 MiB） |
+
+Docker 剩约 1.3 GiB 给 P9-T07（可观测性在 Compose 实测约 0.73 GiB）。
+
+### requests 与实测对齐（2026-12-11，用户决定：加大 Docker 内存）
+
+全部服务同时换镜像时新 Pod 一度 Pending（节点内存 requests 99%）。实测后发现 requests 偏离实际用量两个方向都有：
+
+- **偏低：** Spring 服务每个 320–494 MiB，requests 只有 384 MiB；Keycloak 737 / 640；Argo CD 控制器 280 / 256。以 order 为例，堆只提交了 128 MiB（用 108），非堆 206 MiB（Metaspace 149），其余约 110 MiB 是线程、Netty、Kafka 等本地内存，缩小堆省不了多少。
+- **偏高：** Strimzi Operator 234 / 384，Apicurio 281 / 384，alpaca-mock 173 / 256，Redis 9 / 64，实体 Operator 144 / 192。
+
+只调低 requests 会让调度器放进装不下的 Pod，内存紧张时由内核杀进程，所以按实测对齐（服务 480 Mi、alpaca-mock 192、Keycloak 768、Apicurio 320、Redis 32、实体 Operator 160、Strimzi Operator 256、Argo CD 控制器 320 Mi）。Docker 内存调到 12 GiB（原 10.16 GiB，用户在 Docker Desktop 中调整）。
+
+复测（2026-12-11，Docker 12.11 GiB，`b6f94a7` 由 Argo CD 部署）：节点内存 requests 8,460 Mi（68%，之前的 99% 含滚动中新旧两份 Pod），Pod 合计 anon 7,122 MiB，`docker stats` 9.88 GiB / 12.11 GiB；18 个 Application 健康，完整 E2E 6 个场景通过。剩约 3.8 GiB requests 给 P9-T07 的可观测性（约 0.9 GiB）和滚动更新时多出的 Pod。这比 design.md 10.1 假设留给系统、IDE、浏览器的 5–6 GB 少，k3d 运行时少开别的程序。

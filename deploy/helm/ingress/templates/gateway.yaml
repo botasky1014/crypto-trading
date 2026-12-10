@@ -1,0 +1,49 @@
+# Envoy Gateway (Gateway API, P9-T06): one Gateway with an HTTPS listener on 443. The controller creates the Envoy
+# Deployment and a LoadBalancer Service from it (k3s servicelb binds the node's 443, k3d maps host 8443 to it).
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: entry
+  namespace: {{ .Values.gatewayNamespace }}
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDeployment:
+        replicas: 1
+        container:
+          resources:
+            {{- toYaml .Values.envoy.resources | nindent 12 }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: entry
+    namespace: {{ .Values.gatewayNamespace }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: entry
+  namespace: {{ .Values.gatewayNamespace }}
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: {{ .Values.host | quote }}
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - {kind: Secret, name: entry-tls}
+      # Routes live next to their backends (ct-app, ct-infra, argocd, ct-obs).
+      allowedRoutes:
+        namespaces:
+          from: All

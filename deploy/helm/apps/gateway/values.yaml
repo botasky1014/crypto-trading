@@ -6,3 +6,10 @@ platform: [nacos, keycloak]
 secretEnv:
   - NACOS_SERVICE_PASSWORD
   - REDIS_PASSWORD
+# Behind Envoy Gateway (P9-T06) the gateway sees plain HTTP and Host `localhost` (Envoy drops the port), so the
+# page's own origin https://localhost:8443 looks foreign to the WebSocket origin check and to CORS (POST requests
+# carry Origin). These replace the Compose lists of Nacos gateway.yaml (http://localhost:5173), which do not apply
+# in the cluster.
+env:
+  SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_WEBSOCKET_ALLOWEDORIGINS_0: https://localhost:8443
+  GATEWAY_CORS_ALLOWEDORIGINS_0: https://localhost:8443

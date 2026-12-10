@@ -9,5 +9,6 @@ metrics:
   enabled: false
 # Heap fixed at 128 MiB by the image (design.md 10.1: 0.25 GB).
 resources:
-  requests: {cpu: 50m, memory: 256Mi}
+  # Measured 173 MiB (anon, P9-T06).
+  requests: {cpu: 50m, memory: 192Mi}
   limits: {cpu: "1", memory: 320Mi}

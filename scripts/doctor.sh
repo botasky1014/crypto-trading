@@ -3,7 +3,7 @@
 # The JDK is not checked: Gradle Toolchain downloads Temurin 25 automatically.
 set -u
 
-REQUIRED_DOCKER_MEM_MIB=10240   # 10 GiB
+REQUIRED_DOCKER_MEM_MIB=12288   # 12 GiB (k3d with everything, P9-T06; docs/verification/memory.md)
 REQUIRED_NODE="22.12.0"
 REQUIRED_DISK_GB=30
 RECOMMENDED_CPUS=6
@@ -99,8 +99,8 @@ else
   if [ "$mem_mib" -ge "$REQUIRED_DOCKER_MEM_MIB" ]; then
     ok "Docker Desktop memory ${mem_gib} GiB (${mem_src})"
   else
-    fail "Docker Desktop memory ${mem_gib} GiB (${mem_src}), >= 10 GiB required" \
-      "Docker Desktop -> Settings -> Resources -> Memory: set to 10 GB, then Apply & restart"
+    fail "Docker Desktop memory ${mem_gib} GiB (${mem_src}), >= 12 GiB required" \
+      "Docker Desktop -> Settings -> Resources -> Memory: set to 12 GB, then Apply & restart"
   fi
 
   # CPU: recommendation only, never a failure

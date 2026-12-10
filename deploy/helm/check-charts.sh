@@ -58,6 +58,9 @@ done
 rendered="$work/rendered.yaml"
 helm template infra "$HELM_DIR/infra" --namespace ct-infra --values "$VALUES_FILE" 2>/dev/null >>"$rendered" \
   || die "helm template failed: infra"
+# Entry point (P9-T06): cert-manager, Envoy Gateway and Gateway API resources (schemas from the CRDs catalog).
+helm template ingress "$HELM_DIR/ingress" --namespace envoy-gateway-system >>"$rendered" \
+  || die "helm template failed: ingress"
 for chart in "$HELM_DIR"/apps/*/; do
   app="$(basename "$chart")"
   helm dependency build "$chart" >/dev/null

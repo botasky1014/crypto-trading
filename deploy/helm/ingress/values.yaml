@@ -1,0 +1,35 @@
+# Entry point (P9-T06). Envoy Gateway and cert-manager themselves are installed from their official charts
+# (Argo CD Applications of the GitOps repository, wave -2); this chart needs their CRDs.
+#
+# One origin for everything (user decision, 2026-12-10): https://localhost:8443 (k3d maps host 8443 to the load
+# balancer's 443; on EC2 the SSH forward does the same), with Keycloak, Argo CD and (P9-T07) Grafana under paths.
+host: localhost
+
+# Namespace of the Gateway, its certificate and the Envoy proxy (that of the Envoy Gateway controller).
+gatewayNamespace: envoy-gateway-system
+
+# The certificate authority (namespace of cert-manager, where a ClusterIssuer reads its secret). Trusting its
+# certificate removes the browser warning (README: kubectl -n cert-manager get secret crypto-trading-ca ...).
+certManagerNamespace: cert-manager
+
+# Envoy proxy Pod (one replica; the controller creates it from the EnvoyProxy resource).
+envoy:
+  resources:
+    requests: {memory: 64Mi, cpu: 50m}
+    limits: {memory: 256Mi}
+
+# Routes by path; each is an HTTPRoute in the namespace of its backend.
+routes:
+  # Frontend and API (ct-app): the gateway's paths, everything else to web (single-page application).
+  app:
+    namespace: ct-app
+    gatewayPaths: [/api, /ws, /swagger-ui, /v3/api-docs, /api-docs]
+  # Keycloak (ct-infra) under /auth, prefix removed: KC_HOSTNAME is https://localhost:8443/auth.
+  keycloak:
+    namespace: ct-infra
+    path: /auth
+  # Argo CD under /argocd (server.rootpath / server.basehref in deploy/argocd/values.yaml, no rewrite).
+  argocd:
+    enabled: true
+    namespace: argocd
+    path: /argocd

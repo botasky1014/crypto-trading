@@ -1,0 +1,21 @@
+{{- if .Values.revision }}
+# Entry point (P9-T06): certificate, Envoy Gateway's Gateway and the routes. The Gateway and the certificate are in
+# envoy-gateway-system; each route sits next to its backend (ct-app, ct-infra, argocd).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  {{- include "apps.metadata" (dict "name" "ingress" "wave" .Values.ingress.wave) | nindent 2 }}
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.mainRepo }}
+    targetRevision: {{ .Values.revision | quote }}
+    path: deploy/helm/ingress
+    helm:
+      releaseName: ingress
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: envoy-gateway-system
+  syncPolicy:
+    {{- include "apps.syncPolicy" . | nindent 4 }}
+{{- end }}

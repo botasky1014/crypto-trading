@@ -61,6 +61,7 @@
 | k3d 应用（P9-T04） | `deploy/k3d/install-apps.sh [--env local\|ec2] [--tag <SHA>] [应用...]`（默认 8 个服务 + alpaca-mock + web，本地镜像先 `./gradlew jibDockerBuild`；先装中间件） |
 | 校验 Helm Chart（P9-T04） | `deploy/helm/check-charts.sh [--env local\|ec2]`（helm template + kubeconform，需要 `brew install kubeconform` 和网络） |
 | 交给 Argo CD（P9-T05） | `deploy/k3d/bootstrap-argocd.sh [--env local\|ec2]`（装 Argo CD、写 Secret、应用 GitOps 仓库的根 Application；改了 `.env.local` 后重新执行；之后 `install-infra.sh` / `install-apps.sh` 拒绝执行） |
+| k3d 入口（P9-T06） | https://localhost:8443（Keycloak `/auth`、Argo CD `/argocd`）；E2E `E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e` |
 | 构建镜像（P9-T01） | `./gradlew jibDockerBuild`（全部服务和 alpaca-mock）；前端 `docker build -t crypto-trading/web:dev web`（`web/Dockerfile`，Nginx 非 root 8080，`/healthz`；`VITE_*` 在构建时确定，用 `--build-arg` 覆盖 `web/.env`） |
 | E2E 冒烟测试 | `pnpm -C web e2e`（需要 `core mq mock` 与 account、ledger、gateway、market-data、order、risk、audit-service、strategy 在运行；失败时截图、录像在 `web/test-results/`） |
 | 一次启动全部服务（P8-T11） | `scripts/e2e-stack.sh up\|status\|down`（先 `up core mq mock` + Topic + Schema；8 个服务以 bootJar 进程运行（从 `build/e2e-stack/` 的副本启动，重新构建不影响运行中的进程），环境同 `bootRun`，控制台在 `logs/<服务>.log`；已在运行的服务不动）。每日 E2E 工作流 `.github/workflows/e2e.yml` 用它，每天 18:00 UTC 和手动触发 |
@@ -188,7 +189,15 @@
   - 新增应用：主仓库加 Chart 后，在 GitOps 仓库 `apps/values.yaml` 的 `apps` 里加一行（`deploy/gitops/apps/values.yaml` 同步）。
   - CI 的 `gitops` 作业在镜像推送后改 `revision`（部署密钥 `GITOPS_DEPLOY_KEY`），所以 main 上的每个提交都会自动部署到 k3d；`postgresTag` 只在 `deploy/postgres/VERSION` 变化时换（换镜像会重启 PostgreSQL），改了 `deploy/postgres/Dockerfile` 要同时改 `VERSION`。
   - 全部自动同步、`selfHeal`：在集群里手动改的东西会被还原。要临时手动改（调试）就先在 Argo CD 里关掉该 Application 的自动同步。密钥不进 Git，`bootstrap-argocd.sh` 写成 Secret。
-  - Argo CD 的配置在 `deploy/argocd/values.yaml`（由脚本安装，不自管理）；资源跟踪用注解。**Vault 的日志和 `ps` 里有根令牌**：不要输出 Vault 容器的原始日志，P9-T07 采集 Pod 日志时排除它。
+  - Argo CD 的配置在 `deploy/argocd/values.yaml`（由脚本安装，不自管理）；资源跟踪用注解。界面 https://localhost:8443/argocd（`server.rootpath`，改了 `argocd-cmd-params-cm` 要重启 argocd-server）。**Vault 的日志和 `ps` 里有根令牌**：不要输出 Vault 容器的原始日志，P9-T07 采集 Pod 日志时排除它。
+- k3d 内存（P9-T06 实测，用户决定）：Docker Desktop 至少 12 GiB。requests 按实测 `anon` 设置（Spring 服务 480 Mi，库 Chart 默认值），不要为了能调度而调低到实测以下；新组件先实测再定 requests。
+- k3d 入口（P9-T06，`deploy/helm/ingress`，Argo CD Application `ingress`）：
+  - 全部在 https://localhost:8443（用户决定，路径而不是子域）：`/api`、`/ws`、`/swagger-ui`、`/v3/api-docs`、`/api-docs` → gateway，其余 → web，`/auth` → Keycloak（去掉前缀），`/argocd` → Argo CD。新的对外组件加一条 HTTPRoute（放在后端的命名空间，`parentRefs` 指向 `envoy-gateway-system/entry`）。
+  - Envoy Gateway 1.10.1 和 cert-manager v1.21.3 是 GitOps 仓库 `apps/values.yaml` 的 `operators`；Gateway API CRD 用 k3s 自带的，Envoy Gateway 只装它自己的 CRD（`gateway-crds-helm`），不要打开 `gateway-helm` 的 `crds.enabled`。
+  - 证书：自签名 CA `crypto-trading-ca`（`cert-manager` 命名空间）签发 `localhost` 的证书；浏览器信任方法见 README。
+  - Keycloak 的公开地址和 issuer 是 `https://localhost:8443/auth/realms/crypto-trading`（`infra.keycloak.hostname` 和 `library.platformEnv` 两处，改时一起改）。client `web` 新增地址时改三处：`redirectUris`、`webOrigins`、属性 `post.logout.redirect.uris`，realm 文件和 `deploy/keycloak/service-clients.sh` 一致。
+  - Envoy 转发时 Host 不带端口：后端不要依赖 Host 判断来源（gateway 的 WebSocket / CORS 来源在 k3d 中由环境变量设为 `https://localhost:8443`；Keycloak 不开 `KC_HOSTNAME_BACKCHANNEL_DYNAMIC`）。
+  - 前端镜像（CI）用 `VITE_MODE=k8s`（`web/.env.k8s`：API 同源，OIDC authority 是路径）；E2E 对着 k3d：`E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e`。
 - `http/*.http` 调用需要登录的接口时用 `Authorization: Bearer {{$auth.token("keycloak")}}`（`http/http-client.env.json` 环境 `dev`，client `web` + PKCE）。
 
 ## 代码约定

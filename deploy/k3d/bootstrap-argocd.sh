@@ -95,5 +95,5 @@ done
 echo
 kc -n argocd get applications.argoproj.io
 echo
-echo "Argo CD UI: kubectl -n argocd port-forward svc/argocd-server 8080:80, user admin, password:"
+echo "Argo CD UI: https://localhost:8443/argocd (Envoy Gateway, P9-T06), user admin, password:"
 echo "  kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"

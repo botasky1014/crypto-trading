@@ -9,7 +9,12 @@ import { defineConfig, devices } from '@playwright/test'
  *
  * Not part of `./gradlew build` or ci.yml; the daily workflow .github/workflows/e2e.yml (P8-T11) starts the
  * whole backend with scripts/e2e-stack.sh and runs every test.
+ *
+ * Against k3d (P9-T06): `E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e` uses the deployed frontend behind
+ * Envoy Gateway instead of the Vite dev server (self-signed certificate accepted).
  */
+const target = process.env.E2E_BASE_URL
+
 export default defineConfig({
   testDir: './e2e',
   globalSetup: './e2e/global-setup.ts',
@@ -22,7 +27,8 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
   outputDir: 'test-results',
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: target ?? 'http://localhost:5173',
+    ignoreHTTPSErrors: target !== undefined,
     // English browser, so the run does not depend on the machine's language.
     locale: 'en-US',
     colorScheme: 'light',
@@ -33,10 +39,12 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  webServer: {
-    command: 'pnpm dev',
-    url: 'http://localhost:5173',
-    reuseExistingServer: true,
-    timeout: 60_000,
-  },
+  webServer: target
+    ? undefined
+    : {
+        command: 'pnpm dev',
+        url: 'http://localhost:5173',
+        reuseExistingServer: true,
+        timeout: 60_000,
+      },
 })

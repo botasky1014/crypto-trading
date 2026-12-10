@@ -52,8 +52,10 @@ application*.yml files fix for Compose (localhost).
 {{- else if eq . "database" }}
 - {name: DB_HOST, value: postgres-rw.ct-infra}
 {{- else if eq . "keycloak" }}
-# Tokens carry the public issuer (KC_HOSTNAME, still http://localhost:8180 until P9-T06); the keys and the token
-# endpoint are fetched inside the cluster. With both set, Spring Boot checks `iss` and reads the keys from here.
+# Tokens carry the public issuer (KC_HOSTNAME of deploy/helm/infra: Envoy Gateway's /auth, P9-T06); the keys and
+# the token endpoint are fetched inside the cluster. With both set, Spring Boot checks `iss` and reads the keys from
+# here. The OpenAPI documents take the browser's authorization URL from the issuer as well.
+- {name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI, value: "https://localhost:8443/auth/realms/crypto-trading"}
 - {name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI, value: "{{ $keycloak }}/certs"}
 - {name: CRYPTOTRADING_INTERNALCLIENT_TOKENURI, value: "{{ $keycloak }}/token"}
 {{- else if eq . "alpaca-mock" }}
