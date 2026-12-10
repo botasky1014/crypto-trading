@@ -1252,7 +1252,7 @@ flowchart LR
 | 模式 | 用途 | 运行内容 |
 | --- | --- | --- |
 | A：IDE 开发 | P0–P8 日常开发 | Compose 按需启动中间件（profile 见下）；Java 服务在 IDE 中只启动正在开发和直接依赖的 2–4 个 |
-| B：Compose 全量 | 联调、E2E | 全部中间件 + 全部服务各 1 副本；关闭 IDE 后运行 |
+| B：Compose 全量 | 联调、E2E | 全部中间件 + 全部服务各 1 副本；关闭 IDE 后运行。**P9-T01 之前服务还没有镜像：中间件和 alpaca-mock 在 Compose 中，服务用 `scripts/e2e-stack.sh` 以 jar 进程运行（用户决定，2026-12-10，P8-T11）** |
 | C：k3d | P9 云原生与扩缩容 | **停止 Compose 后**运行；k3d 内放全部组件；可观测性只保留 Prometheus + Grafana + Loki（Tempo 按需开启） |
 
 Compose profile：

@@ -124,7 +124,7 @@
 
    页面支持中英文切换。
 
-   E2E 测试（需要 `core mq mock` 和 gateway、account、ledger、market-data、order、risk、audit-service、strategy 全部在运行，启动前会逐个检查；`smoke.spec.ts` 覆盖注册登录、开户、行情、语言切换，`trading.spec.ts` 覆盖下单、撤单、订单历史，`reset.spec.ts` 覆盖自助重置（含重置时策略自动暂停），`strategies.spec.ts` 覆盖三种策略的创建、运行与定投首笔订单，`admin.spec.ts` 用开发账号 `admin`（密码从 `.env.local` 读取）修改配置后在审计页查到记录）：首次先 `pnpm -C web exec playwright install chromium`，之后 `pnpm -C web e2e`。失败时截图、录像在 `web/test-results/`，报告用 `pnpm -C web e2e:report` 打开。
+   E2E 测试（需要 `core mq mock` 和 gateway、account、ledger、market-data、order、risk、audit-service、strategy 全部在运行，启动前会逐个检查；`smoke.spec.ts` 覆盖注册登录、开户、行情、语言切换，`trading.spec.ts` 覆盖下单、撤单、订单历史，`reset.spec.ts` 覆盖自助重置（含重置时策略自动暂停），`strategies.spec.ts` 覆盖三种策略的创建、运行与定投首笔订单，`admin.spec.ts` 用开发账号 `admin`（密码从 `.env.local` 读取）修改配置后在审计页查到记录）：首次先 `pnpm -C web exec playwright install chromium`，之后 `pnpm -C web e2e`。8 个服务可以用 `scripts/e2e-stack.sh up` 一次启动（以 jar 进程运行，环境与 `bootRun` 相同，已经在运行的不动；`status` 查看、`down` 停止它启动的进程）。GitHub Actions 的 `E2E` 工作流（`.github/workflows/e2e.yml`）每天 18:00 UTC 用同样的方式在运行器上跑全部用例，也可以在 Actions 页面手动触发。失败时截图、录像在 `web/test-results/`，报告用 `pnpm -C web e2e:report` 打开。
 
 8. 查看指标：
 
@@ -182,6 +182,7 @@
 | `scripts/kafka-topics.sh` | 创建 / 校正 Kafka Topic 及死信 Topic（`--check` 只比较） |
 | `scripts/schema-register.sh` | 向 Apicurio 注册 Avro Schema 并设置 `BACKWARD` 兼容规则（`--dry-run` 只检查） |
 | `scripts/alpaca-probe.sh` | 运行 alpaca-probe |
+| `scripts/e2e-stack.sh` | 一次启动 / 查看 / 停止 8 个服务（jar 进程，E2E 和每日工作流用） |
 | `scripts/arthas.sh` | 用 Arthas 连接本机运行的服务（`scripts/arthas.sh order -c 'thread -n 3;stop'`；首次运行从 Maven Central 下载 Arthas，见 [docs/operations/diagnostics.md](docs/operations/diagnostics.md)） |
 | `scripts/check-no-chinese.sh` | 检查代码中没有中文（Markdown 和前端中文语言包除外；`./gradlew build` 会执行） |
 | `scripts/check-no-audit-markers.sh` | 检查代码中没有遗留的 `// AUDIT:` 标注（P6-T04 起一律用 `@Audited`；`./gradlew build` 会执行） |

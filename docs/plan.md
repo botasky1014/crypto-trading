@@ -108,7 +108,7 @@ Prometheus 的抓取目标写在 `deploy/compose/prometheus/targets/*.json`（`f
 | 启动某个服务 | `./gradlew :services:<name>:bootRun`，或 IntelliJ 中对应的运行配置（`.run/*.run.xml`，随代码提交） |
 | 前端开发 | `pnpm -C web dev` |
 | 生成前端 API 类型 | `pnpm -C web gen:api`（gateway 和服务运行时） |
-| E2E 冒烟测试 | `pnpm -C web e2e`（`core`、account、gateway 运行时；首次先 `pnpm -C web exec playwright install chromium`） |
+| E2E 冒烟测试 | `pnpm -C web e2e`（`core mq mock` 和 8 个服务运行时，可用 `scripts/e2e-stack.sh up` 一次启动；首次先 `pnpm -C web exec playwright install chromium`）；每日工作流 `.github/workflows/e2e.yml`（P8-T11） |
 
 ---
 
@@ -154,6 +154,6 @@ design.md 第 13 节的 12 个关键场景在以下任务中实现自动化测�
 - [x] P5 交易主链路（2026-12-08 完成）
 - [x] P6 审计、配置管理与重置（2026-12-09 完成）
 - [x] P7 读模型与策略（2026-12-10 完成）
-- [ ] P8 可观测性完整
+- [x] P8 可观测性完整（2026-12-10 完成）
 - [ ] P9 云原生与自动扩缩容
 - [ ] P10 升级演练

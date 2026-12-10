@@ -76,6 +76,31 @@ class OrderMetricsTest {
     }
 
     @Test
+    void registeredLabelsStartAtZeroAndKeepCounting() {
+        metrics.register(order("BTC/USD"));
+
+        assertThat(fills()).isZero();
+        assertThat(meters.get("trade.orders")
+                        .tags("symbol", "BTC/USD", "side", "BUY", "type", "LIMIT", "source", "MANUAL")
+                        .counter()
+                        .count())
+                .isZero();
+        assertThat(meters.get("trade.volume.usd").counter().count()).isZero();
+
+        metrics.fill(order("BTC/USD"), new BigDecimal("0.002"), new BigDecimal("45000"));
+        assertThat(fills()).isEqualTo(1.0);
+    }
+
+    @Test
+    void registeringAPairNotQuotedInUsdAddsNoVolume() {
+        metrics.register(order("ETH/BTC"));
+
+        assertThat(meters.find("trade.orders").tag("symbol", "ETH/BTC").counter())
+                .isNotNull();
+        assertThat(meters.find("trade.volume.usd").counter()).isNull();
+    }
+
+    @Test
     void pairsNotQuotedInUsdHaveNoVolume() {
         metrics.fill(order("ETH/BTC"), new BigDecimal("1"), new BigDecimal("0.05"));
 

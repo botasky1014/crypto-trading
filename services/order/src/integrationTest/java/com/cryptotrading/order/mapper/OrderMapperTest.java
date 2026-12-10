@@ -132,6 +132,23 @@ class OrderMapperTest {
     }
 
     @Test
+    void theMetricLabelsAreEveryDistinctSymbolSideTypeAndSource() {
+        insert(OrderStatus.ACCEPTED);
+        insert(OrderStatus.FILLED);
+        Order sell = insert(OrderStatus.NEW);
+        jdbc.update(
+                "UPDATE orders SET symbol = 'ETH/USD', side = 'SELL', type = 'MARKET', source = 'STRATEGY',"
+                        + " limit_price = NULL WHERE id = ?",
+                sell.getId());
+
+        List<String> labels = mapper.selectMetricLabels().stream()
+                .map(o -> o.getSymbol() + " " + o.getSide() + " " + o.getType() + " " + o.getSource())
+                .toList();
+
+        assertThat(labels).doesNotHaveDuplicates().contains("BTC/USD BUY LIMIT MANUAL", "ETH/USD SELL MARKET STRATEGY");
+    }
+
+    @Test
     void theGeneratedRankEqualsTheEnumRankForEveryStatus() {
         for (OrderStatus status : OrderStatus.values()) {
             Order order = insert(status);

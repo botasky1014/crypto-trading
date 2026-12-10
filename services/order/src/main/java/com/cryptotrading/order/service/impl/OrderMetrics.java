@@ -70,6 +70,14 @@ class OrderMetrics {
         metrics.recovery(job, result);
     }
 
+    /**
+     * Registers the per-order series ({@code trade_orders_total}, {@code trade_fills_total},
+     * {@code trade_volume_usd_total}) of the order's labels at 0 ({@link OrderSeriesRegistration}).
+     */
+    void register(Order order) {
+        metrics.register(labels(order));
+    }
+
     /** {@code trade_orders_total}: an order was received (created), whatever happens to it next. */
     void orderPlaced(Order order) {
         metrics.orderPlaced(labels(order));

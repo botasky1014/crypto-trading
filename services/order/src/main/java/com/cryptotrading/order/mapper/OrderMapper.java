@@ -141,6 +141,14 @@ public interface OrderMapper extends BaseMapper<Order> {
     @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
     long countByStatus(@Param("status") OrderStatus status);
 
+    /**
+     * Every label set of the per-order metrics seen so far: one {@link Order} per distinct symbol, side, type and
+     * source (only those four fields are set).
+     */
+    @Select("SELECT DISTINCT symbol, side, type, source FROM orders")
+    @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)
+    List<Order> selectMetricLabels();
+
     /** Orders per status, statuses without orders left out ({@code order_status_current}, P5-T11). */
     @Select("SELECT status, count(*) AS orders FROM orders GROUP BY status")
     @Options(flushCache = Options.FlushCachePolicy.TRUE, useCache = false)

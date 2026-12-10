@@ -7,7 +7,8 @@ import { defineConfig, devices } from '@playwright/test'
  *
  *   pnpm -C web e2e
  *
- * Not part of `./gradlew build` or CI yet (a daily CI job follows in P8).
+ * Not part of `./gradlew build` or ci.yml; the daily workflow .github/workflows/e2e.yml (P8-T11) starts the
+ * whole backend with scripts/e2e-stack.sh and runs every test.
  */
 export default defineConfig({
   testDir: './e2e',

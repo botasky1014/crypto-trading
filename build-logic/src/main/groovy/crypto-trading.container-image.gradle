@@ -6,14 +6,19 @@ plugins {
     id 'com.google.cloud.tools.jib'
 }
 
+// Docker's name for the architecture of the JVM running Gradle.
+def hostArchitecture = System.getProperty('os.arch') in ['aarch64', 'arm64'] ? 'arm64' : 'amd64'
+
 jib {
     from {
-        // Source: https://hub.docker.com/_/eclipse-temurin (checked 2026-12-06; the tag has linux/arm64).
+        // Source: https://hub.docker.com/_/eclipse-temurin (checked 2026-12-06; the tag has linux/arm64 and
+        // linux/amd64).
         image = 'eclipse-temurin:25.0.5.1_2-jre-noble'
         platforms {
-            // Apple silicon (the development machine) only for now.
+            // The machine's own architecture: jibDockerBuild loads the image into the local Docker, which runs
+            // it natively (arm64 on Apple silicon, amd64 on GitHub's runners for the daily E2E run, P8-T11).
             platform {
-                architecture = 'arm64'
+                architecture = hostArchitecture
                 os = 'linux'
             }
         }

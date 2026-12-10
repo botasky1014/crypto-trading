@@ -16,7 +16,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * Trading metrics of design.md 9.3, reported by order. Labels never carry a user or order id.
  *
  * <p>Series with a known, small set of label values (cancel and recovery results) are registered at 0 when the
- * facade is created, so they exist before the first event.
+ * facade is created, so they exist before the first event. The per-order series ({@link OrderLabels}) are
+ * registered at 0 with {@link #register(OrderLabels)} for the label sets order has seen before: a counter that
+ * first appears with value 1 loses that increment in {@code increase()}.
  */
 public final class TradeMetrics {
 
@@ -85,13 +87,21 @@ public final class TradeMetrics {
         unknownOrders.set(counts.getOrDefault(unknownStatus, 0L));
     }
 
+    /**
+     * Registers {@code trade_orders_total}, {@code trade_fills_total} and (pairs quoted in USD)
+     * {@code trade_volume_usd_total} of the labels at 0, so their first increment shows in {@code increase()}.
+     */
+    public void register(OrderLabels order) {
+        ordersCounter(order);
+        fillsCounter(order);
+        if (quotedInUsd(order)) {
+            volumeCounter(order);
+        }
+    }
+
     /** {@code trade_orders_total}: an order was received (created), whatever happens to it next. */
     public void orderPlaced(OrderLabels order) {
-        Counter.builder(ORDERS)
-                .description("Orders received")
-                .tags(tags(order))
-                .register(registry)
-                .increment();
+        ordersCounter(order).increment();
     }
 
     /**
@@ -100,17 +110,9 @@ public final class TradeMetrics {
      * committed.
      */
     public void fill(OrderLabels order, BigDecimal qty, BigDecimal price) {
-        Counter.builder(FILLS)
-                .description("Executions (fills) recorded")
-                .tags(tags(order))
-                .register(registry)
-                .increment();
-        if (order.symbol().endsWith("/USD")) {
-            Counter.builder(VOLUME_USD)
-                    .description("Traded value in USD (qty x price of every execution)")
-                    .tags(tags(order))
-                    .register(registry)
-                    .increment(qty.multiply(price).doubleValue());
+        fillsCounter(order).increment();
+        if (quotedInUsd(order)) {
+            volumeCounter(order).increment(qty.multiply(price).doubleValue());
         }
     }
 
@@ -151,6 +153,31 @@ public final class TradeMetrics {
                 .tag("outcome", outcome)
                 .register(registry)
                 .increment();
+    }
+
+    private Counter ordersCounter(OrderLabels order) {
+        return Counter.builder(ORDERS)
+                .description("Orders received")
+                .tags(tags(order))
+                .register(registry);
+    }
+
+    private Counter fillsCounter(OrderLabels order) {
+        return Counter.builder(FILLS)
+                .description("Executions (fills) recorded")
+                .tags(tags(order))
+                .register(registry);
+    }
+
+    private Counter volumeCounter(OrderLabels order) {
+        return Counter.builder(VOLUME_USD)
+                .description("Traded value in USD (qty x price of every execution)")
+                .tags(tags(order))
+                .register(registry);
+    }
+
+    private static boolean quotedInUsd(OrderLabels order) {
+        return order.symbol().endsWith("/USD");
     }
 
     private Counter cancelCounter(String result) {

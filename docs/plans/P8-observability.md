@@ -370,17 +370,32 @@
 
 **实现要点：** `.github/workflows/e2e.yml`：每日定时 + 手动触发；在 GitHub 运行器上用 Compose 启动全部中间件、mock 与服务，运行 Playwright 全部用例；失败时上传截图、录像和服务日志。
 
+**实现记录（2026-12-10）：**
+- 用户决定：服务不进 Compose（镜像在 P9-T01 才有），中间件和 alpaca-mock 用 `scripts/dev.sh up core mq mock`，8 个服务用新脚本 `scripts/e2e-stack.sh` 以 bootJar 进程运行（环境同 `bootRun`：`.env.local`、profile `dev`、`-Xmx256m`、SerialGC；按 ledger → account → market-data → risk → order → audit-service → strategy → gateway 逐个等就绪）。仓库公开，标准运行器 4 CPU / 16 GB。design.md 10.2 的模式 B 已加注。
+- `.github/workflows/e2e.yml`：每天 18:00 UTC + 手动触发；`.env.local` 只写假的 Alpaca Key，其余由 `dev.sh` 生成随机值；失败时上传 `web/test-results/`、Playwright 报告、`logs/`（服务 JSON 日志、控制台、容器日志），上传前跑 `scripts/check-log-secrets.sh`。Action 的 SHA 与 ci.yml 相同。
+- alpaca-mock 镜像原来固定为 arm64，GitHub 运行器是 amd64：`crypto-trading.container-image` 改为按本机架构构建（`jibDockerBuild` 只进本地 Docker）；推送多架构镜像仍在 P9-T01。
+- 本机演练：停掉 bootRun 的 8 个服务后 `scripts/e2e-stack.sh up` 67 秒全部就绪，`pnpm -C web e2e` 6 个用例全部通过（57.5 秒），`check-log-secrets.sh logs` 无发现。用户推送后在 GitHub Actions 手动触发一次，通过（2026-12-10，用户确认）。
+
 **Checklist：**
-- [ ] 工作流文件通过 `actionlint`
-- [ ] 用户推送后手动触发一次并通过（由用户确认）
+- [x] 工作流文件通过 `actionlint`
+- [x] 用户推送后手动触发一次并通过（由用户确认）
 
 ---
 
 ## P8 阶段验收
 
-- [ ] 一次下单能从指标追到 Trace 再追到日志
-- [ ] 9 个大盘齐全
-- [ ] 场景 11 通过
-- [ ] 告警全部演练过
+- [x] 一次下单能从指标追到 Trace 再追到日志
+- [x] 9 个大盘齐全
+- [x] 场景 11 通过
+- [x] 告警全部演练过（"Scaled to maximum" 依赖 kube-state-metrics，在 P9-T09 演练）
 - [x] 每日手续费调整上线（P8-T09）
-- [ ] 每日 E2E 工作流已提交
+- [x] 每日 E2E 工作流已提交（用户推送后手动触发一次并通过）
+
+**验收记录（2026-12-10，UTC）：** 环境 `OTEL_SAMPLING_PERCENTAGE=100 scripts/dev.sh up core mq obs obs-extra mock` + `scripts/e2e-stack.sh up`。
+- 指标 → Trace → 日志：`trading.spec.ts` 下了一笔市价单（订单 665）。Prometheus `order_submit_latency_seconds_bucket` 的 Exemplar 带 `trace_id=c751e467c9fedef670559aef6c65553f`；Tempo 中这个 Trace 有 8 个服务、183 个 span（gateway `HTTP POST` 427 ms，risk `Check` 203 ms）；Loki 中 `| trace_id="..."` 查到 ledger 的"665 冻结 / 结算 / 解冻"、risk 的风控通过等日志。
+- 大盘：Grafana 中 9 个 uid 都已加载。按"全部服务"求值，有数据的面板：overview 11/12、trading 13/17、market-data 17/17、service-instances 24/24、middleware 20/22、platform-funds 14/16、audit 的 Loki 面板有数据（SQL 面板没有统计）。空面板的原因：5xx、DLT、消费积压、手续费调整和重置在这段时间里没有发生；trading 的 Orders / Fills / Volume 是 10 分钟窗口内的新序列（见下）；autoscaling、nodes-cluster 在 P9 才有数据。
+- 场景 11：`scripts/check-observability.sh` 4 项全部 PASS（Prometheus、Grafana 变量、Tempo、Loki）。
+- 告警：13 条规则中 12 条已在 P8-T08 演练（见上文的表），健康状态都是 ok；验收时只有 "Reconciliation difference" 在触发，原因是 alpaca-mock 随环境重启后回到了初始账户（已知，CLAUDE.md）。
+- 验收中修复：kafka-exporter 在 Kafka 还不接受连接时启动，直接退出（exit 255）。Compose 改为 `depends_on: kafka (service_healthy)` + `restart: on-failure`。
+- 验收中修复（用户同意）：订单、成交计数器按 symbol / side / type / source 在第一次发生时才创建，序列出现时值已经是 1，Prometheus 的 `increase()` 看不到第一次增加，服务每次重启后每个标签组合少算一笔（交易大盘 Orders / Fills / Volume）。order 新增 `OrderSeriesRegistration`：就绪时用 `OrderMapper.selectMetricLabels()` 查出库中出现过的组合，经 `TradeMetrics.register` 注册为 0。没有按 `md:assets` 的 36 个交易对全部注册（三个计数器约 1300 条序列）；只有全新组合的第一笔仍会少算，一个组合只发生一次。实测：重启 order 后 8 个组合以 0 出现，下单后 `increase(trade_orders_total[3m])` 市价、限价各约 1（修复前是 0）。
+- 验收中修复：`scripts/e2e-stack.sh up` 会重新构建 boot jar，直接覆盖正在运行的服务的 jar，这些进程之后加载新类失败（account 的 `NoClassDefFoundError`，没加载过的接口一直不返回，health 却正常），Playwright 的启动检查因此挂住。现在每个服务从 `build/e2e-stack/<服务>.jar` 的副本启动；实测运行中 `--rerun` 重建 account 的 jar 后接口照常响应。

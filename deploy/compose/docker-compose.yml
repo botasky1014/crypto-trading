@@ -609,9 +609,14 @@ services:
     environment:
       GOMEMLIMIT: 48MiB
     mem_limit: 64m
+    # The exporter exits if the broker refuses the first connection; obs-extra always runs with mq (dev.sh).
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: on-failure
 
   alpaca-mock:
-    # Built from tools/alpaca-mock with Jib by `scripts/dev.sh up mock` (linux/arm64), never pulled.
+    # Built from tools/alpaca-mock with Jib by `scripts/dev.sh up mock` (the machine's architecture), never pulled.
     # REST on 8099, the two WebSocket streams on 8098, management API under /admin (design.md 5.8).
     image: crypto-trading/alpaca-mock:dev
     pull_policy: never
