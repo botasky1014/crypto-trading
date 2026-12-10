@@ -162,7 +162,7 @@ grpcurl -plaintext -d '{"user_id":"1","symbol":"BTC/USD","side":"BUY","type":"LI
 **完成说明（2026-12-08）：**
 - ledger `listener/OrderEventsListener`（`@KafkaListener(topics = order.events)`，消费组 `ledger`）把 `OrderEvent` 转成 `model/dto/OrderUpdate`，只把 `OrderFilled` 和终态（`FILLED` / `CANCELED` / `EXPIRED` / `REJECTED`）交给 `OrderSettlementService`；`OrderAccepted` 不进数据库。
 - `service/impl/OrderSettlementServiceImpl.apply`（`@Transactional`）：`ConsumedEvents.markConsumed("ledger-order-events", eventId)` 去重 → `OrderFilled` 时按交易对拆出基础 / 报价货币调用 `settleTrade`，再按估算费率 `chargeFee`（买：成交量 × 费率，记基础货币；卖：`roundDown(成交量 × 成交价, 18)` × 费率，记报价货币；截断到 18 位，为 0 不记）→ 终态时 `unfreeze` 剩余部分。没有冻结单的订单只记警告（先查冻结单再解冻：被代理的 `unfreeze` 抛业务异常会把外层事务标成只能回滚）。失败按 common-kafka 规则重试后进 `order.events.DLT`。
-- 估算费率 `ledger.fee.estimated-rate`（`LedgerProperties.Fee`，Nacos `ledger.yaml` 0.0025，已发布），0 表示不收。手续费每日调整（`CFEE` → `FEE_ADJUST`）计划中还没有对应任务，见 design.md 5.4.5。
+- 估算费率 `ledger.fee.estimated-rate`（`LedgerProperties.Fee`，Nacos `ledger.yaml` 0.0025，已发布），0 表示不收。手续费每日调整（`CFEE` → `FEE_ADJUST`）由 P8-T09 实现，见 design.md 5.4.5。
 - 余额变化沿用 `PostingService` 的 `BalanceChanged`（Outbox → `ledger.events` → market-data `user:balances`），没有新增推送代码。
 - 测试：`OrderSettlementServiceImplTest`（8 个：部分买入的基础货币手续费、卖出全部成交的报价货币手续费与解冻顺序、手续费小于最小单位不记、费率 0、三种无成交终态、无冻结单、重复事件、缺少成交量）、`OrderEventsListenerTest`（3 个）；集成测试 `listener/OrderEventsIntegrationTest`（5 个：部分 + 全部买入后释放 1.25 USD 缓冲、部分成交后撤单释放 301.25、卖出手续费记 USD、重复成交只入账一次、`OrderAccepted` 不改任何数据，每个都检查不变式 1、3 和 `BalanceChanged`）、`scenario/OrderRejectedScenarioTest`（场景 4，2 个：冻结 501.25 后 `OrderRejected` → 可用恢复 1000、冻结 0、冻结单 `CLOSED`、最后一条 `BalanceChanged` 是 `UNFREEZE`，重投不再记账；没有冻结单的拒单不改数据）。`LedgerTestInfrastructure` 关闭 Kafka 监听器自动启动、清表加 `consumed_event`，`assertConsistent` 移到这里共用。
 - 联调（alpaca-mock）：P5-T04 时 mock `reject_rate` 拒掉的订单 7 一直冻结着 44.11 USD。启动 ledger 后消费组 `ledger` 从头读 `order.events`（4 条：3 条 `OrderAccepted` 跳过、1 条 `OrderRejected`），订单 7 的冻结单变为 `CLOSED`（`released` 44.11），写了一对 `UNFREEZE` 分录（`system:ledger`），用户 USD 可用 843.91 → 888.02、冻结 156.09 → 111.98（剩下的是 3 笔 `ACCEPTED` 订单），`consumed_event` 1 行，`ledger.events` Outbox 全部 `SENT`，消费组无积压。这就是场景 4 的完整链路（order 提交 → mock 拒单 → `OrderRejected` → ledger 解冻）。成交要等 P5-T06 的成交回报，联调里还没有 `OrderFilled`，成交入账由集成测试覆盖。
@@ -472,4 +472,4 @@ grpcurl -plaintext -d '{"user_id":"1","symbol":"BTC/USD","side":"BUY","type":"LI
 - **已知问题（之后处理）**：
   - 管理页的对账差异只显示 8 位小数；
   - 后台页面关闭订单详情对话框后遮罩不消失（见 P5-T12）；
-  - 每日手续费调整（design.md 5.4.5 第 2 步）在计划里还没有对应任务。（2026-12-10：已补为 P8-T09。）
+  - 每日手续费调整（design.md 5.4.5 第 2 步）在计划里还没有对应任务。（2026-12-10：已补为 P8-T09，已实现。）

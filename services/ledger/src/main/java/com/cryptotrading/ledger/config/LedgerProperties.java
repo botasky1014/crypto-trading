@@ -1,12 +1,14 @@
 package com.cryptotrading.ledger.config;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.Getter;
 import lombok.Setter;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** Business settings of the ledger ({@code ledger.*}, Nacos {@code ledger.yaml}, design.md 5.10). */
@@ -24,6 +26,8 @@ public class LedgerProperties {
     private InvariantCheck invariantCheck = new InvariantCheck();
 
     private Fee fee = new Fee();
+
+    private FeeAdjust feeAdjust = new FeeAdjust();
 
     /** Estimated trading fee (design.md 5.4.5, P5-T05). Refreshed from Nacos without a restart. */
     @Getter
@@ -51,6 +55,32 @@ public class LedgerProperties {
             BigDecimal own = unit.get(asset);
             return own != null ? own : unit.getOrDefault(DEFAULT_KEY, new BigDecimal("0.000000001"));
         }
+    }
+
+    /**
+     * Daily fee adjustment (design.md 5.4.5 step 2, P8-T09): per UTC day and asset, the estimated fees are corrected
+     * to Alpaca's {@code CFEE} activities; the difference goes to PLATFORM. The schedule
+     * ({@code ledger.fee-adjust.cron}) is read at startup, the rest on every run.
+     */
+    @Getter
+    @Setter
+    public static class FeeAdjust {
+
+        /**
+         * The newest day adjusted is today minus this many days (UTC). Alpaca posts {@code CFEE} at the end of the
+         * day; alpaca-mock posts it at the fill, so its profile uses 0 (today, partly).
+         */
+        private int lagDays = 1;
+
+        /** Days adjusted on every run, newest first; earlier days are adjusted again to pick up late activities. */
+        private int lookbackDays = 3;
+
+        /**
+         * The oldest UTC day ever adjusted (unset: no limit). Whole days only: Alpaca's {@code CFEE} activities carry
+         * a date and no time, so part of a day cannot be compared. Set it to the first whole day after PLATFORM was
+         * initialized, or after the Alpaca account lost its activities (alpaca-mock restarted).
+         */
+        private @Nullable LocalDate startDate;
     }
 
     /** Platform reconciliation (design.md 5.4.6, P4-T08). Tolerances are refreshed from Nacos without a restart. */

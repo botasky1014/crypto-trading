@@ -335,10 +335,18 @@
 
 **停止条件：** Alpaca（或 mock）的 `CFEE` 活动无法可靠地对应到订单；需要改 order 的事件或接口；实测发现手续费规则与 design.md 5.4.5 不符。
 
+**实现记录（2026-12-10）：**
+- 停止条件触发过一次：Alpaca 文档的 `CFEE` 示例和 alpaca-mock 都没有订单 ID，无法按订单匹配。用户选方案 A：**按 UTC 日 + 资产比较，差额全部记 PLATFORM**（design.md 5.4.5 "无法匹配的差额记入 PLATFORM"），用户余额不动。备选的按比例分摊给用户（B）、用 `FILL` 活动自算手续费（C）未采用。
+- 代码：`job/FeeAdjustJob`（`system:ledger-fee-adjust`）→ `service/impl/FeeAdjustServiceImpl`（ShedLock `fee-adjust`）；`client/AlpacaAccountClient.cryptoFees`（`BACKGROUND` 令牌、分页，查询范围前后各多一天，再按活动的 `date` 过滤）；纯计算 `model/FeeAdjustments`；`LedgerEntryMapper.platformFees`。没有新表：幂等靠"ledger 当天净手续费 = `FEE` + 已记的 `FEE_DAY:<日期>` 调整"，重跑只记剩余差额。审计复用 `LedgerServiceImpl.adjustFee` 上已有的 `@Audited`（`FEE_ADJUST`，资源 `BALANCE:0`）。没有新增指标。
+- 参数 `ledger.fee-adjust.*`：`cron`（默认 `0 30 0 * * *`，启动时读取）、`lag-days`（默认 1；`application-mock.yml` 为 0）、`lookback-days`（3）、`start-date`。Nacos 初始文件 `deploy/nacos/dev/ledger.yaml` 已加（只影响新环境；已有环境用代码默认值）。
+- 测试：`FeeAdjustmentsTest`（7 个）、`AlpacaCryptoFeesTest`（4 个：买 / 卖的资产、带斜杠与不带斜杠、日期过滤、分页）、`FeeAdjustIntegrationTest`（5 个：多收退回 PLATFORM 一次且审计、迟到活动只补剩余、Alpaca 未入账时等待、`start-date`、回看窗口）。
+- 对着 alpaca-mock 实测（04:36–04:40 UTC）发现一个设计错误：第一版的 `start` 是时刻（03:48:06，上次确认对账差异的时间），只过滤了 ledger 一侧；`CFEE` 只有日期，mock 在 03:41:38（重启）到 03:48:06 之间的手续费（BTC 0.000001660195、USD 0.0746303）也被计入，于是 04:38:00 那次运行给 PLATFORM 多扣了这两笔（记了 BTC −0.0000016489、USD −0.0201689 的 `FEE_ADJUST`；正确值应是 USD 约 +0.0545、BTC 约 +0.0000000113，即 ledger 的 USD 手续费按分向上取整多收的部分）。对账 #88 因此报 USD 0.0746、BTC 0.00000166 的差异，正好等于这两笔。修正：改为 `start-date`（整天），两边都只比较整天。错误的两笔分录无法撤销（`ledger_entry` 只追加），由管理员确认对账差异抵消：04:43 确认 #7（BTC 0.00000166）和 #6（USD 0.0746，其中也含 03:48 以来 USD 手续费按分取整多收、不再调整的部分），用户同意；04:44 的对账 #90 结果为一致。
+- 2026-12-10 这一天无法再实测：mock 重启时丢了当天 00:00–03:41 的活动，所以开发环境要 `start-date: 2026-12-11`（04:43 经"业务配置"页写进 Nacos `ledger.yaml`，用户同意）。"对账不再因手续费出现差异"原计划用 12-11 的数据实测，用户决定不做。
+
 **Checklist：**
-- [ ] 每日任务上线，重跑幂等
-- [ ] 能匹配的差额记 `FEE_ADJUST`，不能匹配的记 PLATFORM
-- [ ] 对账不再因手续费出现差异
+- [x] 每日任务上线，重跑幂等
+- [x] 能匹配的差额记 `FEE_ADJUST`，不能匹配的记 PLATFORM（`CFEE` 没有订单 ID，全部记 PLATFORM，用户决定）
+- [x] 对账不再因手续费出现差异（集成测试覆盖；用户决定不再用 2026-12-11 的数据实测，2026-12-10）
 
 ---
 
@@ -367,5 +375,5 @@
 - [ ] 9 个大盘齐全
 - [ ] 场景 11 通过
 - [ ] 告警全部演练过
-- [ ] 每日手续费调整上线（P8-T09）
+- [x] 每日手续费调整上线（P8-T09）
 - [ ] 每日 E2E 工作流已提交

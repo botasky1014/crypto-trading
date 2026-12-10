@@ -509,6 +509,7 @@ Alpaca 的手续费按平台账户整体交易量分档、日终入账，且模�
 3. 若确认模拟盘不收费，把估算费率配置为 0 即可。
 
 - **实现（P5-T05）：** 估算费率 `ledger.fee.estimated-rate`（Nacos `ledger.yaml`，默认 0.0025，即吃单费率，可动态修改）。买单手续费 = 本次成交量 × 费率，记基础货币；卖单 = `roundDown(成交量 × 成交价, 18)` × 费率，记报价货币；为 0 时不记 `FEE`。**每笔成交的手续费向上取整到收取资产的最小单位（`ledger.fee.unit`：默认 0.000000001，USD 0.01），并且不超过这笔成交收到的数量（用户决定，2026-12-08，P5-T12）。** 原来按 18 位小数截断。第 2 步的每日调整（拉取 `CFEE` 活动、记 `FEE_ADJUST`）由 P8-T09 实现（2026-12-10 补进计划）；`LedgerService.adjustFee` 已在 P4-T03 实现。**模拟盘实测（P5-T12）：** Alpaca 按每笔成交计算手续费，并向上取整到资产的最小单位（BTC 1e-9）。原来的估算不取整，每笔成交会少扣不到 1e-9，用户卖出账本上的全部余额时会超过 Alpaca 的持仓；现在估算按同样规则取整。USD 手续费（卖单）是否按分向上取整还没有观察到（Alpaca 的现金按分记账），差额仍由第 2 步修正。
+- **实现（P8-T09，方案由用户决定，2026-12-10）：** Alpaca 的 `CFEE` 活动没有订单 ID，只有日期、交易对和金额（买单在 `qty`，记基础资产；卖单在 `net_amount`，记报价货币），所以第 2 步不按订单匹配，**按 UTC 日 + 资产比较，差额全部记 PLATFORM**（`FEE_ADJUST`，用户余额不动，用户承担的始终是估算手续费）。ledger `job/FeeAdjustJob`（`ledger.fee-adjust.cron`，默认每天 00:30 UTC，ShedLock，`BACKGROUND` 令牌）比较最近 `lookback-days`（默认 3）天，最新一天是今天减 `lag-days`（默认 1；alpaca-mock 成交时就写 `CFEE`，mock profile 为 0）。ledger 一侧是 PLATFORM FEE 账户当天的 `FEE` 分录（按入账日）加上之前对这一天的调整（`ref_type = FEE_DAY`，`ref_id` 为日期），所以重跑只记剩下的差额，迟到的活动下次运行补上。某资产某天 ledger 有手续费、Alpaca 为 0 时视为 Alpaca 还没入账，跳过（只记日志）。`ledger.fee-adjust.start-date` 之前的日子不比较：只能取整天（`CFEE` 没有时间），设为 PLATFORM 初始化或 Alpaca 账户丢失活动（alpaca-mock 重启）之后的第一个整天。已知误差：午夜前成交、午夜后才入账的手续费，Alpaca 记在前一天、ledger 记在后一天；后一天如果 Alpaca 没有该资产的手续费就一直等待，会留下一点对账差异，由管理员确认。Alpaca 的 `CFEE` 日期按哪个时区记账尚未在模拟盘实测。
 
 #### 5.4.6 平台总额对账
 
@@ -726,7 +727,7 @@ message CheckResponse {
 | `FUNDS_FREEZE` / `FUNDS_RELEASE` | `FREEZE`（订单 ID） | 冻结（`onBehalfOf` 为用户）、解冻；order 调用时执行者 `system:svc-order`，订单终态由 `system:ledger-order-events` 解冻。快照含冻结行和该资产的余额 |
 | `BALANCE_INIT` | `BALANCE`（`0`） | PLATFORM 初始化，执行者 `system:ledger-platform-init` |
 | `BALANCE_ADJUST` | `RECONCILE_DIFF`（差异 ID） | 管理员确认对账差异，原因是管理员填写的理由；快照含差异和 PLATFORM 该资产的余额 |
-| `FEE_ADJUST` | `BALANCE`（用户 ID，归 PLATFORM 时为 `0`） | 手续费调整（目前只有测试调用） |
+| `FEE_ADJUST` | `BALANCE`（用户 ID，归 PLATFORM 时为 `0`） | 每日手续费调整（P8-T09，目前全部归 PLATFORM，资源 ID `0`，原因 `FEE_DAY:<日期>`，操作者 `system:ledger-fee-adjust`） |
 | `CONFIG_UPDATE` | `CONFIG`（Data ID） | account 的 `PUT /api/admin/configs/{dataId}`（P6-T05），原因必填；快照是配置全文和 md5。白名单外的 Data ID 记 `DENIED`（`CONFIG_NOT_MANAGED`，无快照）；YAML 错误、md5 不一致、Nacos 不可用记 `FAILURE`（错误码 `INVALID_YAML` / `CONFIG_CHANGED` / `CONFIG_SERVICE_UNAVAILABLE`） |
 | `STRATEGY_CREATE` / `STRATEGY_UPDATE` / `STRATEGY_START` / `STRATEGY_PAUSE` / `STRATEGY_DELETE` | `STRATEGY`（实例 ID） | strategy 的实例接口（P7-T04），执行者是用户本人；快照是实例（类型、交易对、参数、状态、下次执行时间）。先确认实例属于本人（别人的实例 404，不记审计），再在单独的事务里加锁修改；运行中修改 / 删除（`STRATEGY_RUNNING`）、超过运行上限（`STRATEGY_LIMIT_REACHED`）记 `FAILURE`；参数校验失败不记。重复启动、重复暂停照常返回并记 `SUCCESS` |
 | `RISK_RULE_APPLIED` | `RISK_CONFIG`（`risk.yaml`） | risk 收到 Nacos 刷新、阈值确有变化时（P6-T05），执行者 `system:risk`；每个应用了变更的实例各记一条，`reason` 为 `applied by <pid@主机>: <变化的参数>`，`before` / `after` 是全部阈值（参数名 → 值）。risk 没有数据库，不走 Outbox，由 KafkaTemplate 直接发到 `audit.events`（用户决定 2026-12-09），生产者重试到投递超时仍失败只记错误日志 |

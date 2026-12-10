@@ -5,3 +5,7 @@ alpaca:
   data-url: http://localhost:8099
   market-data-stream-url: ws://localhost:8098/v1beta3/crypto/us
   trade-updates-stream-url: ws://localhost:8098/stream
+ledger:
+  # alpaca-mock posts a CFEE activity at every fill, so today is adjusted too (P8-T09).
+  fee-adjust:
+    lag-days: 0

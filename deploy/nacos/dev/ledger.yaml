@@ -18,6 +18,15 @@ ledger:
     unit:
       default: 0.000000001
       USD: 0.01
+  # Daily fee adjustment (design.md 5.4.5 step 2, P8-T09): per UTC day and asset, the estimated fees are corrected
+  # to Alpaca's CFEE activities, the difference goes to PLATFORM (Spring cron, UTC; read at startup).
+  fee-adjust:
+    cron: "0 30 0 * * *"
+    lag-days: 1
+    lookback-days: 3
+    # Oldest UTC day compared (whole days only). Set it to the next day after alpaca-mock was restarted: the mock
+    # loses its activities, and comparing the earlier days would charge or refund the platform wrongly.
+    # start-date: 2026-12-11
   # Platform reconciliation (design.md 5.4.6, P4-T08): hourly (Spring cron, UTC; read at startup). A difference
   # is |Alpaca - ledger| above the asset's tolerance (`default` for assets without their own entry).
   reconcile:
