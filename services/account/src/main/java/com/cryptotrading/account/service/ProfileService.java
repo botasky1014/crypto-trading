@@ -19,4 +19,7 @@ public interface ProfileService {
      * request.
      */
     PreferencesResponse updatePreferences(CurrentUser user, UpdatePreferencesRequest request);
+
+    /** The number of user profiles (registered users, metric {@code account_users_registered}). */
+    long registeredUsers();
 }

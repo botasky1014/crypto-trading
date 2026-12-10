@@ -41,12 +41,16 @@ class MetricCatalogTest {
             "ledger_invariant_violations",
             "ledger_invariant_checks_total",
             "account_provision_total",
+            "account_users_registered",
             "md_e2e_latency_seconds",
             "md_messages_total",
             "md_backfill_bars_total",
             "md_orderbook_check_failed_total",
             "md_orderbook_rebuild_total",
             "push_ws_connections_current",
+            "push_ws_users_current",
+            "md_push_offered_total",
+            "md_push_sent_total",
             "strategy_signals_total",
             "audit_events_total",
             "audit_chain_broken");
@@ -74,6 +78,7 @@ class MetricCatalogTest {
         market.trackSymbol("BTC/USD");
         market.orderBookRebuilt("BTC/USD", "snapshot");
         market.pushConnections(new ConcurrentHashMap<>(), Map::size);
+        market.pushUsers(new ConcurrentHashMap<>(), Map::size);
         strategy.signal("MA_CROSS", "BUY");
         audit.recorded("order", "ORDER_CREATE", "SUCCESS");
 

@@ -6,6 +6,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.ToDoubleFunction;
 
 /**
@@ -20,12 +22,24 @@ public final class MarketMetrics {
     public static final String ORDERBOOK_CHECK_FAILED = "md.orderbook.check.failed";
     public static final String ORDERBOOK_REBUILD = "md.orderbook.rebuild";
     public static final String PUSH_CONNECTIONS = "push.ws.connections.current";
+    /** Distinct users with a browser connection on this instance; summed over instances = online users (P8-T06). */
+    public static final String PUSH_USERS = "push.ws.users.current";
+    /**
+     * Market messages offered to browser connections / sent to them, per kind: the coalescing ratio of the push
+     * (design.md 9.1 Market Data, P8-T06). Trades are sent in batches, ticker, bars and order books as the latest value.
+     */
+    public static final String PUSH_OFFERED = "md.push.offered";
+
+    public static final String PUSH_SENT = "md.push.sent";
+    /** Kinds of {@link #PUSH_OFFERED} / {@link #PUSH_SENT}. */
+    public static final List<String> PUSH_KINDS = List.of("ticker", "bars", "book", "trades");
     /** Not in design.md 9.3: events that could not be sent to Kafka or Redis, by topic. */
     public static final String PUBLISH_FAILED = "md.publish.failed";
     /** Not in design.md 9.3: order book updates older than the book, dropped. */
     public static final String ORDERBOOK_UPDATES_IGNORED = "md.orderbook.updates.ignored";
 
     private final MeterRegistry registry;
+    private final Map<String, Counter> pushCounters = new ConcurrentHashMap<>();
 
     public MarketMetrics(MeterRegistry registry) {
         this.registry = registry;
@@ -110,6 +124,41 @@ public final class MarketMetrics {
                 .minimumExpectedValue(Duration.ofMillis(5))
                 .maximumExpectedValue(Duration.ofSeconds(30))
                 .register(registry);
+    }
+
+    /** Registers the push series (at 0) and the users gauge; market-data's push hub calls it once. */
+    public <T> void pushUsers(T connections, ToDoubleFunction<T> users) {
+        Gauge.builder(PUSH_USERS, connections, users)
+                .description("Distinct users with a browser WebSocket connection on this instance")
+                .register(registry);
+        PUSH_KINDS.forEach(kind -> {
+            pushCounter(PUSH_OFFERED, kind);
+            pushCounter(PUSH_SENT, kind);
+        });
+    }
+
+    /** {@code count} connections were offered one market message of {@code kind} (one of {@link #PUSH_KINDS}). */
+    public void pushOffered(String kind, int count) {
+        if (count > 0) {
+            pushCounter(PUSH_OFFERED, kind).increment(count);
+        }
+    }
+
+    /** One market message of {@code kind} was sent to a connection. */
+    public void pushSent(String kind) {
+        pushCounter(PUSH_SENT, kind).increment();
+    }
+
+    private Counter pushCounter(String name, String kind) {
+        return pushCounters.computeIfAbsent(
+                name + "/" + kind,
+                key -> Counter.builder(name)
+                        .description(
+                                name.equals(PUSH_OFFERED)
+                                        ? "Market messages offered to browser connections"
+                                        : "Market messages sent to browser connections")
+                        .tag("kind", kind)
+                        .register(registry));
     }
 
     /** {@code push_ws_connections_current}: browser WebSocket connections of this instance. */

@@ -5,6 +5,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,11 +28,14 @@ public class PushHub implements SmartLifecycle {
     private final Map<String, Deque<Frame>> recentTrades = new ConcurrentHashMap<>();
 
     private final UserChannelRelay users;
+    private final MarketMetrics metrics;
     private volatile boolean running;
 
     public PushHub(UserChannelRelay users, MeterRegistry meters) {
         this.users = users;
-        new MarketMetrics(meters).pushConnections(sessions, Set::size);
+        this.metrics = new MarketMetrics(meters);
+        metrics.pushConnections(sessions, Set::size);
+        metrics.pushUsers(sessions, PushHub::distinctUsers);
     }
 
     void register(PushSession session) {
@@ -57,6 +61,7 @@ public class PushHub implements SmartLifecycle {
         if (current != null) {
             // May be old: what it shows is the current value, not how fast data arrives.
             session.offer(current.unmeasured());
+            metrics.pushOffered(kind(current), 1);
         }
         Deque<Frame> trades = recentTrades.get(channel);
         if (trades != null) {
@@ -65,6 +70,7 @@ public class PushHub implements SmartLifecycle {
                 copy = List.copyOf(trades);
             }
             copy.forEach(trade -> session.offer(trade.unmeasured()));
+            metrics.pushOffered(kind(Frame.Kind.TRADES), copy.size());
         }
         return true;
     }
@@ -95,7 +101,21 @@ public class PushHub implements SmartLifecycle {
             for (PushSession session : receivers) {
                 session.offer(frame);
             }
+            metrics.pushOffered(kind(frame), receivers.size());
         }
+    }
+
+    private static double distinctUsers(Set<PushSession> sessions) {
+        return sessions.stream().map(PushSession::userId).distinct().count();
+    }
+
+    /** The push metrics' kind of a market message ({@link MarketMetrics#PUSH_KINDS}). */
+    static String kind(Frame frame) {
+        return kind(frame.kind());
+    }
+
+    static String kind(Frame.Kind kind) {
+        return kind.name().toLowerCase(Locale.ROOT);
     }
 
     int connections() {

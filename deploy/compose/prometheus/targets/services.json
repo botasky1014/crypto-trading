@@ -1,11 +1,11 @@
 [
-  {"targets": ["host.docker.internal:8080"]},
-  {"targets": ["host.docker.internal:8081"]},
-  {"targets": ["host.docker.internal:8082"]},
-  {"targets": ["host.docker.internal:8092"]},
-  {"targets": ["host.docker.internal:8083"]},
-  {"targets": ["host.docker.internal:8084"]},
-  {"targets": ["host.docker.internal:8085"]},
-  {"targets": ["host.docker.internal:8086"]},
-  {"targets": ["host.docker.internal:8087"]}
+  {"targets": ["host.docker.internal:8080"], "labels": {"application": "gateway"}},
+  {"targets": ["host.docker.internal:8081"], "labels": {"application": "account"}},
+  {"targets": ["host.docker.internal:8082"], "labels": {"application": "market-data"}},
+  {"targets": ["host.docker.internal:8092"], "labels": {"application": "market-data"}},
+  {"targets": ["host.docker.internal:8083"], "labels": {"application": "order"}},
+  {"targets": ["host.docker.internal:8084"], "labels": {"application": "risk"}},
+  {"targets": ["host.docker.internal:8085"], "labels": {"application": "ledger"}},
+  {"targets": ["host.docker.internal:8086"], "labels": {"application": "strategy"}},
+  {"targets": ["host.docker.internal:8087"], "labels": {"application": "audit-service"}}
 ]

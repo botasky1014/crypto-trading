@@ -17,12 +17,47 @@
   "schemaVersion": 39,
   "version": 1,
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "application",
+        "label": "Service",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values({__name__=~\"platform_funds_available|account_provision_total|audit_events_total\"}, application)",
+          "refId": "application-query"
+        },
+        "definition": "label_values({__name__=~\"platform_funds_available|account_provision_total|audit_events_total\"}, application)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "allValue": ".*"
+      }
+    ]
   },
   "annotations": {
     "list": []
   },
-  "links": [],
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "crypto-trading"
+      ],
+      "asDropdown": true,
+      "title": "Dashboards",
+      "includeVars": false,
+      "keepTime": true
+    }
+  ],
   "panels": [
     {
       "type": "row",
@@ -67,7 +102,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max(platform_funds_available{application=\"ledger\", asset=\"USD\"})",
+          "expr": "max(platform_funds_available{application=~\"$application\", asset=\"USD\"})",
           "legendFormat": "USD",
           "instant": true,
           "range": false
@@ -118,7 +153,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max(platform_funds_allocated{application=\"ledger\", asset=\"USD\"})",
+          "expr": "max(platform_funds_allocated{application=~\"$application\", asset=\"USD\"})",
           "legendFormat": "USD",
           "instant": true,
           "range": false
@@ -189,7 +224,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max(platform_openings_left{application=\"ledger\"})",
+          "expr": "max(platform_openings_left{application=~\"$application\"})",
           "legendFormat": "openings",
           "instant": true,
           "range": false
@@ -256,7 +291,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max(ledger_reconcile_diff_current{application=\"ledger\"})",
+          "expr": "max(ledger_reconcile_diff_current{application=~\"$application\"})",
           "legendFormat": "open",
           "instant": true,
           "range": false
@@ -323,7 +358,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(max by (invariant) (ledger_invariant_violations{application=\"ledger\"}))",
+          "expr": "sum(max by (invariant) (ledger_invariant_violations{application=~\"$application\"}))",
           "legendFormat": "violations",
           "instant": true,
           "range": false
@@ -388,7 +423,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max by (asset) (platform_funds_available{application=\"ledger\"})",
+          "expr": "max by (asset) (platform_funds_available{application=~\"$application\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -400,7 +435,7 @@
             "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "max by (asset) (platform_funds_allocated{application=\"ledger\"})",
+          "expr": "max by (asset) (platform_funds_allocated{application=~\"$application\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -478,7 +513,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max(platform_funds_available{application=\"ledger\", asset=\"USD\"})",
+          "expr": "max(platform_funds_available{application=~\"$application\", asset=\"USD\"})",
           "legendFormat": "Pool available"
         },
         {
@@ -487,7 +522,7 @@
             "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "max(platform_funds_allocated{application=\"ledger\", asset=\"USD\"})",
+          "expr": "max(platform_funds_allocated{application=~\"$application\", asset=\"USD\"})",
           "legendFormat": "Held by users"
         }
       ],
@@ -546,7 +581,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (result) (increase(account_provision_total{application=\"account\"}[$__range]))",
+          "expr": "sum by (result) (increase(account_provision_total{application=~\"$application\"}[$__range]))",
           "legendFormat": "{{result}}",
           "instant": true,
           "range": false
@@ -607,7 +642,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (result) (increase(account_provision_total{application=\"account\"}[5m]))",
+          "expr": "sum by (result) (increase(account_provision_total{application=~\"$application\"}[5m]))",
           "legendFormat": "{{result}}"
         }
       ],
@@ -659,7 +694,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max(platform_openings_left{application=\"ledger\"})",
+          "expr": "max(platform_openings_left{application=~\"$application\"})",
           "legendFormat": "openings left"
         }
       ],
@@ -728,7 +763,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (result) (increase(ledger_reconcile_runs_total{application=\"ledger\"}[1h]))",
+          "expr": "sum by (result) (increase(ledger_reconcile_runs_total{application=~\"$application\"}[1h]))",
           "legendFormat": "{{result}}"
         }
       ],
@@ -780,7 +815,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max(ledger_reconcile_diff_current{application=\"ledger\"})",
+          "expr": "max(ledger_reconcile_diff_current{application=~\"$application\"})",
           "legendFormat": "open"
         }
       ],
@@ -826,7 +861,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (result) (increase(ledger_invariant_checks_total{application=\"ledger\"}[$__range]))",
+          "expr": "sum by (result) (increase(ledger_invariant_checks_total{application=~\"$application\"}[$__range]))",
           "legendFormat": "{{result}}",
           "instant": true,
           "range": false
@@ -893,7 +928,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max by (invariant) (ledger_invariant_violations{application=\"ledger\"})",
+          "expr": "max by (invariant) (ledger_invariant_violations{application=~\"$application\"})",
           "legendFormat": "invariant {{invariant}}",
           "instant": true,
           "range": false
@@ -912,6 +947,123 @@
         "textMode": "value_and_name",
         "justifyMode": "auto",
         "orientation": "auto"
+      }
+    },
+    {
+      "type": "row",
+      "title": "Fees and resets",
+      "id": 18,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 31
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "Fee adjustments",
+      "description": "Ledger fee adjustments (audit action FEE_ADJUST). Differences between the estimated fees and Alpaca's actual fees show up as reconciliation differences above.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (result) (increase(audit_events_total{application=~\"$application\", action=\"FEE_ADJUST\"}[$__interval]))",
+          "legendFormat": "{{result}}"
+        }
+      ],
+      "id": 19,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Account resets",
+      "description": "Audit records of self-service resets (action ACCOUNT_RESET): one when a reset starts and one when it finishes.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (result) (increase(audit_events_total{application=~\"$application\", action=\"ACCOUNT_RESET\"}[$__interval]))",
+          "legendFormat": "{{result}}"
+        }
+      ],
+      "id": 20,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 32
       }
     }
   ]

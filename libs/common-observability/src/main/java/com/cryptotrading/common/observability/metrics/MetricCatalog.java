@@ -140,6 +140,8 @@ public final class MetricCatalog {
                     Set.of("result"),
                     true,
                     Set.of("account")),
+            new Metric(
+                    name(AccountMetrics.USERS_REGISTERED, Type.GAUGE), Type.GAUGE, Set.of(), true, Set.of("account")),
             // common-kafka (OutboxMetrics).
             new Metric("outbox_sent_total", Type.COUNTER, Set.of("topic", "table"), true, OUTBOX),
             new Metric("outbox_send_failed_total", Type.COUNTER, Set.of("topic", "table"), true, OUTBOX),
@@ -176,6 +178,9 @@ public final class MetricCatalog {
             new Metric("leader_epoch", Type.GAUGE, Set.of("role"), true, LEADERS),
             // The table's label "instance" is the common tag.
             new Metric(name(MarketMetrics.PUSH_CONNECTIONS, Type.GAUGE), Type.GAUGE, Set.of(), true, MARKET_DATA),
+            new Metric(name(MarketMetrics.PUSH_USERS, Type.GAUGE), Type.GAUGE, Set.of(), true, MARKET_DATA),
+            new Metric(name(MarketMetrics.PUSH_OFFERED, Type.COUNTER), Type.COUNTER, Set.of("kind"), true, MARKET_DATA),
+            new Metric(name(MarketMetrics.PUSH_SENT, Type.COUNTER), Type.COUNTER, Set.of("kind"), true, MARKET_DATA),
             new Metric(
                     name(StrategyMetrics.SIGNALS, Type.COUNTER),
                     Type.COUNTER,

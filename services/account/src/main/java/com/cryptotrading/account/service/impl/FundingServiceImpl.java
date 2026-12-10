@@ -8,7 +8,6 @@ import com.cryptotrading.api.ledger.ProvisionResponse;
 import com.cryptotrading.common.kafka.idempotency.ConsumedEvents;
 import com.cryptotrading.common.mybatis.fill.ActorProvider;
 import com.cryptotrading.common.observability.metrics.AccountMetrics;
-import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -51,14 +50,14 @@ public class FundingServiceImpl implements FundingService {
             ConsumedEvents consumedEvents,
             ActorProvider actor,
             ObjectProvider<Clock> clock,
-            MeterRegistry meters) {
+            AccountMetrics metrics) {
         this.ledger = ledger;
         this.profiles = profiles;
         this.records = records;
         this.consumedEvents = consumedEvents;
         this.actor = actor;
         this.clock = clock.getIfAvailable(Clock::systemUTC);
-        this.metrics = new AccountMetrics(meters);
+        this.metrics = metrics;
     }
 
     /** Audited as ACCOUNT_PROVISION by {@link FundingRecords} (also when ledger fails). */

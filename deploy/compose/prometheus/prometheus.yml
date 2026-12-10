@@ -10,6 +10,8 @@ scrape_configs:
 
   # Spring Boot services running on the host (IDE / bootRun). One file entry per service:
   # add a target to targets/services.json when a service is added (picked up without restart).
+  # Each entry carries the label `application` (= spring.application.name): the scraped metrics have it
+  # anyway, the target label puts it on `up` too (instances up / down in the Overview dashboard, P8-T06).
   - job_name: services
     metrics_path: /actuator/prometheus
     # Keep the `instance` tag that every service sets itself (common-observability) instead of

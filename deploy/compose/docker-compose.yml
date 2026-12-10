@@ -49,6 +49,10 @@ services:
       # pg_stat_statements: query statistics for the exporter's slow query metrics (P8-T05); the extension is
       # created by scripts/dev.sh.
       - shared_preload_libraries=timescaledb,pg_stat_statements
+      # Only plain statements (normalized, literals are $1, $2, ...): utility statements keep their text as
+      # written, e.g. the passwords of ALTER ROLE from scripts/dev.sh.
+      - -c
+      - pg_stat_statements.track_utility=off
       - -c
       - timescaledb.max_background_workers=4
     ports:
@@ -565,6 +569,8 @@ services:
     command:
       # Top queries by time from pg_stat_statements (slow queries, design.md 9.1).
       - --collector.stat_statements
+      # No --collector.stat_statements.include_query: utility statements are not normalized, the query text of
+      # ALTER ROLE ... PASSWORD would become a label (P8-T06). Look a queryid up in pg_stat_statements instead.
       - --collector.long_running_transactions
     environment:
       # Role metrics_exporter (pg_monitor, read-only), created by scripts/dev.sh (DB_ROLES).

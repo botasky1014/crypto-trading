@@ -69,6 +69,11 @@ public class ProfileServiceImpl implements ProfileService {
     }
 
     @Override
+    public long registeredUsers() {
+        return profileMapper.selectCount(null);
+    }
+
+    @Override
     @Transactional
     @Audited(action = "PROFILE_UPDATE", resourceType = ProfileSnapshots.USER_PROFILE, resourceId = "#user.id()")
     public PreferencesResponse updatePreferences(CurrentUser user, UpdatePreferencesRequest request) {

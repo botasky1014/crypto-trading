@@ -290,6 +290,8 @@ cmd_up() {
   if [[ " $* " == *" mq "* && " $* " != *" core "* ]]; then
     die "profile mq needs core (Apicurio uses PostgreSQL): scripts/dev.sh up core mq"
   fi
+  ensure_env
+  # After ensure_env: `docker compose ps` refuses to run while a key the Compose file requires is missing.
   # The exporters scrape PostgreSQL / Redis (core) and Kafka (mq) and are scraped by Prometheus (obs).
   if [[ " $* " == *" obs-extra "* ]]; then
     local need svc
@@ -299,7 +301,6 @@ cmd_up() {
         || die "profile obs-extra needs $need (given or running): scripts/dev.sh up core mq obs obs-extra"
     done
   fi
-  ensure_env
   local args=()
   for p in "$@"; do
     args+=(--profile "$p")

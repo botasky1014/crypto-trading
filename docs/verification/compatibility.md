@@ -556,3 +556,12 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **kafka_exporter 与 Kafka 4.4（KRaft）**：Kafka 4 去掉了很旧的协议版本，exporter 用 `--kafka.version=3.9.0` 声明协议版本后可以正常读 Topic offset 和消费组积压（KRaft 下消费组由 broker 管理，exporter 不需要 ZooKeeper）。
 - **redis_exporter 与 Redis 8.8**：`REDIS_PASSWORD` 环境变量即可认证，`INFO` 各项正常导出。
 - **Nacos 3.3 与 Keycloak 26.8 自带的指标**：Nacos 的 `/nacos/actuator/prometheus` 在 8848 端口（开了鉴权也不需要令牌）；Keycloak 的 `/metrics` 在管理端口 9000（`KC_METRICS_ENABLED=true`）。
+
+## P8-T06：大盘相关（2026-12-10）
+
+- **postgres_exporter `--collector.stat_statements.include_query`**：查询文本不是每个序列的标签，而是单独的 `pg_stat_statements_query_id{queryid, query}`。`pg_stat_statements` 只规范化普通语句（常量换成 `$1`），工具语句（`ALTER ROLE ... PASSWORD '...'`、`SET` 等）按原文记录（`pg_stat_statements.track_utility` 默认 `on`），所以打开后密码会进 Prometheus。本项目不打开 `include_query`，并设 `pg_stat_statements.track_utility=off`。
+- **从 Prometheus 删除序列**：需要 `--web.enable-admin-api`（本项目平时不开）。`delete_series` + `clean_tombstones` 后样本立即查不到，但 head 块索引里的标签值（`/api/v1/label/<名字>/values`、`/api/v1/series`）要到下一次 head 压缩（约 2 小时）才消失，WAL 中的序列记录要到 checkpoint；要立刻彻底清除只能删数据卷。
+- **Prometheus `up` 的标签**：`honor_labels: true` 只影响抓到的样本；Prometheus 自己生成的 `up`、`scrape_*` 只带目标标签。要按 `application` 看 `up`，目标文件里要写这个标签。
+- **Micrometer 虚拟线程指标**（`io.micrometer:micrometer-java21`，版本由 Micrometer BOM 管理，JDK 25）：Spring Boot 在它在 classpath 上时自动注册 `VirtualThreadMetrics`，导出 `jvm_threads_virtual_live_threads{scheduling_status="mounted|queued"}`、`jvm_threads_virtual_parallelism`、`jvm_threads_virtual_pinned_seconds`（summary）、`jvm_threads_virtual_submit_failed_total`；pinned 和提交失败来自 JFR 事件流。
+- **Grafana 13 面板时间覆盖**：`timeFrom: "now/d"` 让面板只看"今天到现在"，`$__range` 随之变成今天的长度；面板标题右侧默认显示 "Today so far"，会挤掉窄面板的标题，用 `hideTimeOverride: true` 隐藏。
+- **kiosk 模式截图**：`?kiosk` 隐藏导航和变量以外的界面，长大盘要把视口调高或滚动后分段截图。

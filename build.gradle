@@ -21,6 +21,14 @@ def checkNoAuditMarkers = tasks.register('checkNoAuditMarkers', Exec) {
     workingDir = layout.projectDirectory.asFile
 }
 
+// P8-T06: every Grafana dashboard filters services by the `application` variable and names no service.
+def checkDashboards = tasks.register('checkDashboards', Exec) {
+    group = 'verification'
+    description = 'Checks the Grafana dashboards (scripts/check-dashboards.sh).'
+    commandLine layout.projectDirectory.file('scripts/check-dashboards.sh').asFile.absolutePath
+    workingDir = layout.projectDirectory.asFile
+}
+
 tasks.named('check') {
-    dependsOn checkNoChinese, checkNoAuditMarkers
+    dependsOn checkNoChinese, checkNoAuditMarkers, checkDashboards
 }

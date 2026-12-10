@@ -19,7 +19,7 @@
   "templating": {
     "list": [
       {
-        "name": "service",
+        "name": "application",
         "label": "Service",
         "type": "query",
         "datasource": {
@@ -77,7 +77,18 @@
   "annotations": {
     "list": []
   },
-  "links": [],
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "crypto-trading"
+      ],
+      "asDropdown": true,
+      "title": "Dashboards",
+      "includeVars": false,
+      "keepTime": true
+    }
+  ],
   "panels": [
     {
       "type": "row",
@@ -137,7 +148,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT count(*) AS \"Events\" FROM audit_log WHERE $__timeFilter(occurred_at) AND ('${service:csv}' = '__all' OR service = ANY(string_to_array('${service:csv}', ','))) AND ('${action:csv}' = '__all' OR action = ANY(string_to_array('${action:csv}', ',')))"
+          "rawSql": "SELECT count(*) AS \"Events\" FROM audit_log WHERE $__timeFilter(occurred_at) AND ('${application:csv}' = '__all' OR service = ANY(string_to_array('${application:csv}', ','))) AND ('${action:csv}' = '__all' OR action = ANY(string_to_array('${action:csv}', ',')))"
         }
       ],
       "options": {
@@ -204,7 +215,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT count(*) AS \"Failed / denied\" FROM audit_log WHERE $__timeFilter(occurred_at) AND ('${service:csv}' = '__all' OR service = ANY(string_to_array('${service:csv}', ','))) AND ('${action:csv}' = '__all' OR action = ANY(string_to_array('${action:csv}', ','))) AND result <> 'SUCCESS'"
+          "rawSql": "SELECT count(*) AS \"Failed / denied\" FROM audit_log WHERE $__timeFilter(occurred_at) AND ('${application:csv}' = '__all' OR service = ANY(string_to_array('${application:csv}', ','))) AND ('${action:csv}' = '__all' OR action = ANY(string_to_array('${action:csv}', ','))) AND result <> 'SUCCESS'"
         }
       ],
       "options": {
@@ -267,7 +278,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT count(*) AS \"Admin actions\" FROM audit_log WHERE $__timeFilter(occurred_at) AND ('${service:csv}' = '__all' OR service = ANY(string_to_array('${service:csv}', ','))) AND ('${action:csv}' = '__all' OR action = ANY(string_to_array('${action:csv}', ','))) AND actor_type = 'ADMIN'"
+          "rawSql": "SELECT count(*) AS \"Admin actions\" FROM audit_log WHERE $__timeFilter(occurred_at) AND ('${application:csv}' = '__all' OR service = ANY(string_to_array('${application:csv}', ','))) AND ('${action:csv}' = '__all' OR action = ANY(string_to_array('${action:csv}', ','))) AND actor_type = 'ADMIN'"
         }
       ],
       "options": {
@@ -515,7 +526,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(occurred_at, $__interval, 0), result AS metric, count(*) AS value FROM audit_log WHERE $__timeFilter(occurred_at) AND ('${service:csv}' = '__all' OR service = ANY(string_to_array('${service:csv}', ','))) AND ('${action:csv}' = '__all' OR action = ANY(string_to_array('${action:csv}', ','))) GROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT $__timeGroupAlias(occurred_at, $__interval, 0), result AS metric, count(*) AS value FROM audit_log WHERE $__timeFilter(occurred_at) AND ('${application:csv}' = '__all' OR service = ANY(string_to_array('${application:csv}', ','))) AND ('${action:csv}' = '__all' OR action = ANY(string_to_array('${action:csv}', ','))) GROUP BY 1, 2 ORDER BY 1"
         }
       ],
       "options": {
@@ -662,7 +673,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT action AS \"Action\", count(*) FILTER (WHERE result = 'SUCCESS') AS \"Success\", count(*) FILTER (WHERE result = 'FAILURE') AS \"Failure\", count(*) FILTER (WHERE result = 'DENIED') AS \"Denied\", count(*) AS \"Total\" FROM audit_log WHERE $__timeFilter(occurred_at) AND ('${service:csv}' = '__all' OR service = ANY(string_to_array('${service:csv}', ','))) AND ('${action:csv}' = '__all' OR action = ANY(string_to_array('${action:csv}', ','))) GROUP BY action ORDER BY \"Total\" DESC"
+          "rawSql": "SELECT action AS \"Action\", count(*) FILTER (WHERE result = 'SUCCESS') AS \"Success\", count(*) FILTER (WHERE result = 'FAILURE') AS \"Failure\", count(*) FILTER (WHERE result = 'DENIED') AS \"Denied\", count(*) AS \"Total\" FROM audit_log WHERE $__timeFilter(occurred_at) AND ('${application:csv}' = '__all' OR service = ANY(string_to_array('${application:csv}', ','))) AND ('${action:csv}' = '__all' OR action = ANY(string_to_array('${action:csv}', ','))) GROUP BY action ORDER BY \"Total\" DESC"
         }
       ],
       "options": {
@@ -788,7 +799,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT occurred_at AS \"Time\", service AS \"Service\", action AS \"Action\", actor_type AS \"Actor type\", actor_id AS \"Actor\", on_behalf_of AS \"On behalf of\", resource_type || ' ' || resource_id AS \"Resource\", result AS \"Result\", error_code AS \"Error code\", reason AS \"Reason\", trace_id AS \"Trace ID\" FROM audit_log WHERE $__timeFilter(occurred_at) AND ('${service:csv}' = '__all' OR service = ANY(string_to_array('${service:csv}', ','))) AND ('${action:csv}' = '__all' OR action = ANY(string_to_array('${action:csv}', ','))) AND result <> 'SUCCESS' ORDER BY occurred_at DESC LIMIT 100"
+          "rawSql": "SELECT occurred_at AS \"Time\", service AS \"Service\", action AS \"Action\", actor_type AS \"Actor type\", actor_id AS \"Actor\", on_behalf_of AS \"On behalf of\", resource_type || ' ' || resource_id AS \"Resource\", result AS \"Result\", error_code AS \"Error code\", reason AS \"Reason\", trace_id AS \"Trace ID\" FROM audit_log WHERE $__timeFilter(occurred_at) AND ('${application:csv}' = '__all' OR service = ANY(string_to_array('${application:csv}', ','))) AND ('${action:csv}' = '__all' OR action = ANY(string_to_array('${action:csv}', ','))) AND result <> 'SUCCESS' ORDER BY occurred_at DESC LIMIT 100"
         }
       ],
       "options": {
@@ -901,7 +912,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT occurred_at AS \"Time\", actor_id AS \"Admin\", action AS \"Action\", resource_type || ' ' || resource_id AS \"Resource\", result AS \"Result\", reason AS \"Reason\", service AS \"Service\", trace_id AS \"Trace ID\" FROM audit_log WHERE $__timeFilter(occurred_at) AND ('${service:csv}' = '__all' OR service = ANY(string_to_array('${service:csv}', ','))) AND ('${action:csv}' = '__all' OR action = ANY(string_to_array('${action:csv}', ','))) AND actor_type = 'ADMIN' ORDER BY occurred_at DESC LIMIT 100"
+          "rawSql": "SELECT occurred_at AS \"Time\", actor_id AS \"Admin\", action AS \"Action\", resource_type || ' ' || resource_id AS \"Resource\", result AS \"Result\", reason AS \"Reason\", service AS \"Service\", trace_id AS \"Trace ID\" FROM audit_log WHERE $__timeFilter(occurred_at) AND ('${application:csv}' = '__all' OR service = ANY(string_to_array('${application:csv}', ','))) AND ('${action:csv}' = '__all' OR action = ANY(string_to_array('${action:csv}', ','))) AND actor_type = 'ADMIN' ORDER BY occurred_at DESC LIMIT 100"
         }
       ],
       "options": {
@@ -1040,6 +1051,129 @@
           ],
           "fields": ""
         }
+      }
+    },
+    {
+      "type": "row",
+      "title": "Keycloak registrations and login failures",
+      "id": 15,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 42
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "Registrations",
+      "description": "Keycloak REGISTER events from logs/keycloak.json (Loki).",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "refId": "A",
+          "expr": "sum(count_over_time({service_name=\"keycloak\"} | json | log_logger=\"org.keycloak.events\" | message=~`type=\"REGISTER\".*` [$__interval]))",
+          "legendFormat": "registrations",
+          "queryType": "range"
+        }
+      ],
+      "id": 16,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 43
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Login failures by error",
+      "description": "Keycloak LOGIN_ERROR events by error (invalid_user_credentials, user_not_found, ...), from Loki.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "refId": "A",
+          "expr": "sum by (kc_error) (count_over_time({service_name=\"keycloak\"} | json | log_logger=\"org.keycloak.events\" | message=~`type=\"LOGIN_ERROR\".*` | regexp `error=\"(?P<kc_error>[^\"]+)\"` [$__interval]))",
+          "legendFormat": "{{kc_error}}",
+          "queryType": "range"
+        }
+      ],
+      "id": 17,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 43
       }
     }
   ]

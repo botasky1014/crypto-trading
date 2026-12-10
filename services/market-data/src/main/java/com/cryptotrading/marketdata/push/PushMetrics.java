@@ -26,6 +26,10 @@ public class PushMetrics {
     }
 
     void sent(Frame frame) {
+        switch (frame.kind()) {
+            case TICKER, BARS, BOOK, TRADES -> metrics.pushSent(PushHub.kind(frame));
+            case USER, CONTROL -> {}
+        }
         Instant source = frame.sourceTime();
         String symbol = frame.symbol();
         if (source == null || symbol == null) {

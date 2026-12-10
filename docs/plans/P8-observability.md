@@ -184,10 +184,42 @@
 
 **验证：** 逐个打开大盘截图存档到 `docs/verification/dashboards/`。
 
+**实现记录（2026-12-10）：**
+- 新增 4 个大盘：`overview.json`（Overview）、`middleware.json`（Middleware）、`autoscaling.json`（Autoscaling）、`nodes-cluster.json`（Nodes & Cluster）；已有 5 个补齐 design.md 9.1 的面板。所有大盘顶部有 "Dashboards" 下拉链接（按标签 `crypto-trading`）。
+- **服务过滤**：每个大盘都有变量 `application`（取值来自该大盘的指标，不列服务名）：
+  - Overview、Service Instances：`label_values(application_ready_time_seconds{job!="middleware"}, application)`（只有 Spring Boot 服务有这个指标；Nacos 也是 Spring Boot，所以排除 `middleware` 任务）。
+  - Trading、Platform Funds、Market Data：原来写死 `application="order"` 等 50 处，改为 `application=~"$application"`，变量取自该大盘的业务指标（如 `trade_orders_total`、`strategy_signals_total`）。
+  - Middleware：变量是组件（`nacos`、`keycloak`、`postgres`、`redis`、`kafka`），取自各组件特有的指标。
+  - Autoscaling、Nodes & Cluster：取自 kube-state-metrics 的 `deployment`（P9 的 Helm Chart 让 Deployment 名等于服务名，P9 时确认）。
+  - Audit：SQL 变量 `service` 改名为 `application`（值仍来自 `audit_log.service`）。
+  - `scripts/check-dashboards.sh`（`./gradlew build` 的 `checkDashboards`）检查：每个大盘有 `application` 变量、查询里的 `application` 标签只和变量比较（不能写字面值）、uid 不重复。
+- **Prometheus 目标文件**：`targets/services.json` 每条目标加了标签 `application`。服务自己导出的指标本来就有这个标签，但 Prometheus 生成的 `up` 只带目标标签，没有它 Overview 的 "Instances up" 查不到（P8-T07 的 `up{application="observability-probe"}` 同理）。
+- **Overview**：今日下单数 / 成交笔数 / 成交额（面板时间固定为 `now/d`，即浏览器时区的今天）、注册用户数、在线用户数、WebSocket 连接数；各服务实例数、QPS、5xx 错误率、P50 / P99、gRPC 请求；当前告警（alert list，规则在 P8-T08）。
+- **补的指标**（design.md 9.3 已加行）：9.1 的三个面板没有数据来源——
+  - `account_users_registered`（account `job/UserGaugesJob` 每分钟 `count(user_profile)`，`AccountMetrics` 改为一个 bean：`config/MetricsConfig`）；
+  - `push_ws_users_current`（market-data 本实例连接的不同用户数，各实例求和即在线用户数）；
+  - `md_push_offered_total` / `md_push_sent_total{kind}`（`PushHub` 交给连接时计数、`PushMetrics.sent` 发出时计数），Market Data 的"推送合并比例" = 1 − 发出 / 交给。
+- **Service Instances** 加：虚拟线程（`micrometer-java21`，common-observability 的 runtimeOnly 依赖，Spring Boot 自动注册 `VirtualThreadMetrics`：存活的虚拟线程按 mounted / queued、pinned 时间）、连接池使用率与等待数（HikariCP）、时间范围内的重启次数（`changes(process_start_time_seconds)`）、Spring 执行器线程。
+- **Platform Funds** 加：手续费调整、账户重置（取自 `audit_events_total` 的 `FEE_ADJUST`、`ACCOUNT_RESET`；重置每次有开始、结束两条审计记录）。手续费"估算与实际差额"没有单独指标：差额通过对账差异体现，面板说明里写明。
+- **Audit** 加：Keycloak 注册数、按错误分的登录失败数（Loki：`{service_name="keycloak"} | json | log_logger="org.keycloak.events"`，再按 `message` 中的 `type="REGISTER"` / `type="LOGIN_ERROR"` 过滤，错误用 `regexp` 取出）。
+- **Middleware**：Kafka 各 Topic 写入速率、消费组积压（去掉每个进程一个的随机消费组 `<名字>-<uuid>`：它们从末尾读，进程重启后留下，Kafka 保留 7 天）、DLT 中的消息数；PostgreSQL 连接（按状态、占 `max_connections` 的比例）、事务速率、慢查询（按 queryid 的平均耗时 Top 15、按角色的查询耗时——每个服务一个数据库角色）、缓存命中率、长事务 / 死锁、库大小；Redis 内存、命中率、命令速率、客户端与键数；Nacos 配置数 / 服务数 / 实例数 / 订阅数 / 长连接、推送；Keycloak 密码校验速率；Nacos、Keycloak 的 JVM 堆与 HTTP 请求。
+- **Autoscaling / Nodes & Cluster**：按 kube-state-metrics、KEDA、node-exporter、cAdvisor 的标准指标建好面板（副本数、HPA 上下限、当前 / 期望副本、驱动扩缩的指标值与阈值、KEDA scaler；节点 CPU / 内存 / 磁盘 / 网络、Pod 状态、未调度 Pod、重启、Pod CPU / 内存），Compose 下没有数据，P9 接入后验证。
+- **实现中发现并处理的安全问题**：为慢查询表打开 postgres_exporter 的 `--collector.stat_statements.include_query` 后，`pg_stat_statements` 中未规范化的工具语句——`scripts/dev.sh` 执行的 `ALTER ROLE ... PASSWORD '...'`——以标签值进入了 Prometheus（`audit_app`、`grafana_audit`、`metrics_exporter` 三个本地开发密码，没有在任何大盘上显示）。处理：去掉 `include_query`（慢查询表只显示 queryid，查文本用 `SELECT query FROM pg_stat_statements WHERE queryid = ...`）；PostgreSQL 加 `pg_stat_statements.track_utility=off`（工具语句不再记录，`pg_monitor` 也就读不到）；执行 `pg_stat_statements_reset()`；用临时打开 admin API 的 Prometheus 删除这些序列的样本（`delete_series` + `clean_tombstones`）。再执行 `scripts/dev.sh up core` 后确认 `pg_stat_statements` 中没有含 `PASSWORD` 的语句、exporter 不再输出查询文本。标签值在 head 索引和 WAL 中还会留到压缩，所以按用户决定（2026-12-10）轮换了这三个密码：从 `.env.local` 删掉 `DB_PASSWORD_AUDIT_APP`、`DB_PASSWORD_GRAFANA_AUDIT`、`DB_PASSWORD_PG_EXPORTER`，`scripts/dev.sh up core obs obs-extra` 生成新值、重设角色密码并重建 Grafana 和 exporter，再重启 audit-service。经 Compose 网络连接验证：新密码能登录，旧密码 `password authentication failed`（容器内 `localhost` 连接在镜像的 `pg_hba.conf` 中是 `trust`，不能用来验证密码）；audit-service 就绪、`pg_up` = 1、Audit 大盘有数据。
+- 轮换时发现 `dev.sh` 的问题：`obs-extra` 的前置检查（`docker compose ps`）在补齐 `.env.local` 之前执行，缺键时 Compose 拒绝运行，检查误报"mq 没有运行"。已改为先 `ensure_env` 再检查。
+
+**验证结果（2026-12-10）：**
+- 8 个服务在运行，逐个打开 9 个大盘截图，存在 `docs/verification/dashboards/`（Service Instances 两张）。Overview、Trading、Platform Funds、Market Data、Service Instances、Middleware、Audit 有数据；Autoscaling、Nodes & Cluster 在 Compose 下没有数据（P9）。
+- Overview：今日下单 179 / 成交 93 / 成交额 $1.49K，注册用户 32，8 个服务的实例数都是 1。Middleware：5 个组件都 up，Kafka、PostgreSQL、Redis、Nacos、Keycloak 各面板有数据。Service Instances（strategy）：虚拟线程、连接池、重启次数 1（09:26 重启过）。
+- Keycloak 查询用成功登录验证过：同一管道按 `type="LOGIN"` 统计 24 小时内 6 次。
+- `scripts/check-dashboards.sh`：9 个文件通过；对 HEAD 中旧的 `trading.json` 运行会报出缺少变量和写死的 `application="order"`。
+- `./gradlew :libs:common-observability:metricsCheck` 通过（含新的三个指标）。
+- 改了装配的服务的集成测试：account 全部 28 个、market-data 推送相关 6 个（`--tests '*Push*'`）通过。
+- `./gradlew build` 通过。
+
 **Checklist：**
-- [ ] 9 个大盘齐全
-- [ ] 没有写死服务名
-- [ ] 截图已存档
+- [x] 9 个大盘齐全
+- [x] 没有写死服务名（`checkDashboards`）
+- [x] 截图已存档
 
 ---
 

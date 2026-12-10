@@ -1131,7 +1131,7 @@ flowchart LR
 | 总览 | Overview | 各服务请求量（QPS）、错误率、P50 / P99 延迟；今日下单数、成交笔数、成交额；注册用户数、在线用户数、WebSocket 连接数；当前告警 |
 | 交易 | Trading | 下单数 / 成交笔数 / 成交额（按交易对、类型、来源：手动 / 策略 / 重置）；订单状态分布；拒单原因 Top；下单延迟；UNKNOWN 订单数；Alpaca 调用耗时；全局与用户令牌桶命中；策略信号数（按类型、动作）、按来源的订单数、各服务实例运行的策略实例数（P7-T11） |
 | 平台资金 | Platform Funds | PLATFORM 资金池余额、已分配总额、可再开户数；开户结果；对账运行与差异；不变式巡检结果；手续费估算与实际差额（P5）；重置次数（P6）（v0 见 P4-T10） |
-| 行情 | Market Data | 各交易对消息速率；端到端延迟；Leader 所在实例与切换记录（含回填 K 线数）；行情连接重连；订单簿校验失败；浏览器推送连接数；推送合并比例（v0 未做，见 P3-T11） |
+| 行情 | Market Data | 各交易对消息速率；端到端延迟；Leader 所在实例与切换记录（含回填 K 线数）；行情连接重连；订单簿校验失败；浏览器推送连接数；推送合并比例（P8-T06） |
 | 服务实例 | Service Instances | 按服务和 Pod：CPU、内存、JVM 堆 / 非堆、GC、线程数（含虚拟线程）、连接池使用率、启动时间、重启次数 |
 | 弹性伸缩 | Autoscaling | 每个服务当前副本数、目标副本数、触发扩容的指标值与阈值 |
 | 服务器 / 集群 | Nodes & Cluster | 节点 CPU、内存、磁盘、网络；Pod 状态；未调度 Pod |
@@ -1174,6 +1174,7 @@ flowchart LR
 | `ledger_reconcile_runs_total` | Counter | result | 对账运行次数：`ok` / `diff` / `failed`（P4-T08） |
 | `ledger_invariant_violations` | Gauge | invariant | 最近一次巡检中违反不变式 1 / 2 / 3 的行数（P4-T08） |
 | `ledger_invariant_checks_total` | Counter | result | 不变式巡检次数：`ok` / `violated` / `failed`（P4-T08） |
+| `account_users_registered` | Gauge | — | 注册用户数（account 的用户档案数，每个实例每分钟从数据库读取，取 `max`；"总览"大盘，P8-T06） |
 | `account_provision_total` | Counter | result | 开户结果：`funded`（本次划拨）、`insufficient_platform_funds`（首次确认资金不足）、`error`（ledger 调用失败，下次重试） |
 | `outbox_sent_total` / `outbox_send_failed_total` | Counter | topic, table | Outbox 送达条数 / 失败的投递次数（各实例分别计数；`table` 为 `outbox` 或 `audit_outbox`，P6-T02） |
 | `outbox_pending_current` / `outbox_stuck_current` | Gauge | table | 待发消息数 / 失败次数达到阈值的待发消息数（读自服务自己的 `outbox` / `audit_outbox` 表，各实例数值相同，取 max） |
@@ -1186,6 +1187,8 @@ flowchart LR
 | `leader_change_total` | Counter | role | 本实例当选 Leader 的次数，各实例求和即 Leader 切换次数（market-data / order） |
 | `leader_active` / `leader_epoch` | Gauge | role | 本实例是否为 Leader（1 / 0，配合公共标签 `instance` 看 Leader 在哪个实例）；当前任期的 epoch |
 | `push_ws_connections_current` | Gauge | instance | 浏览器 WebSocket 连接数 |
+| `push_ws_users_current` | Gauge | instance | 本实例有浏览器连接的不同用户数，各实例求和即在线用户数（同一用户连到两个实例会算两次；P8-T06） |
+| `md_push_offered_total` / `md_push_sent_total` | Counter | kind | 交给浏览器连接的行情消息数 / 实际发出的条数（`ticker` / `bars` / `book` / `trades`），推送合并比例 = 1 − 发出 / 交给（P8-T06） |
 | `strategy_signals_total` | Counter | strategy_type, action | 信号数 |
 | `audit_events_total` | Counter | service, action, result | 审计事件数 |
 | `audit_chain_broken` | Gauge | partition | 哈希链校验失败（0 / 1） |

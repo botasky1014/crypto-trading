@@ -19,6 +19,29 @@
   "templating": {
     "list": [
       {
+        "name": "application",
+        "label": "Service",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values({__name__=~\"md_messages_total|push_ws_connections_current\"}, application)",
+          "refId": "application-query"
+        },
+        "definition": "label_values({__name__=~\"md_messages_total|push_ws_connections_current\"}, application)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "allValue": ".*"
+      },
+      {
         "name": "symbol",
         "label": "Symbol",
         "type": "query",
@@ -53,14 +76,25 @@
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "expr": "sum(increase(leader_change_total{application=\"market-data\", role=\"market-data\"}[1m])) > 0",
+        "expr": "sum(increase(leader_change_total{application=~\"$application\", role=\"market-data\"}[1m])) > 0",
         "step": "15s",
         "titleFormat": "Leader change",
         "textFormat": "A new market-data leader was elected"
       }
     ]
   },
-  "links": [],
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "crypto-trading"
+      ],
+      "asDropdown": true,
+      "title": "Dashboards",
+      "includeVars": false,
+      "keepTime": true
+    }
+  ],
   "panels": [
     {
       "type": "row",
@@ -102,7 +136,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max by (instance) (leader_active{application=\"market-data\", role=\"market-data\"}) == 1",
+          "expr": "max by (instance) (leader_active{application=~\"$application\", role=\"market-data\"}) == 1",
           "legendFormat": "{{instance}}",
           "instant": true
         }
@@ -148,7 +182,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max(leader_epoch{application=\"market-data\", role=\"market-data\"})",
+          "expr": "max(leader_epoch{application=~\"$application\", role=\"market-data\"})",
           "legendFormat": "epoch",
           "instant": true
         }
@@ -195,7 +229,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(increase(leader_change_total{application=\"market-data\", role=\"market-data\"}[$__range]))",
+          "expr": "sum(increase(leader_change_total{application=~\"$application\", role=\"market-data\"}[$__range]))",
           "legendFormat": "changes",
           "instant": true
         }
@@ -241,7 +275,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "count(leader_active{application=\"market-data\", role=\"market-data\"})",
+          "expr": "count(leader_active{application=~\"$application\", role=\"market-data\"})",
           "legendFormat": "instances",
           "instant": true
         }
@@ -286,7 +320,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(push_ws_connections_current{application=\"market-data\"})",
+          "expr": "sum(push_ws_connections_current{application=~\"$application\"})",
           "legendFormat": "connections",
           "instant": true
         }
@@ -363,7 +397,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max by (instance) (leader_active{application=\"market-data\", role=\"market-data\"})",
+          "expr": "max by (instance) (leader_active{application=~\"$application\", role=\"market-data\"})",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -412,7 +446,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (symbol) (increase(md_backfill_bars_total{application=\"market-data\"}[$__rate_interval]))",
+          "expr": "sum by (symbol) (increase(md_backfill_bars_total{application=~\"$application\"}[$__rate_interval]))",
           "legendFormat": "{{symbol}}"
         }
       ],
@@ -469,7 +503,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (symbol) (rate(md_messages_total{application=\"market-data\", symbol=~\"$symbol\"}[$__rate_interval]))",
+          "expr": "sum by (symbol) (rate(md_messages_total{application=~\"$application\", symbol=~\"$symbol\"}[$__rate_interval]))",
           "legendFormat": "{{symbol}}"
         }
       ],
@@ -513,7 +547,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (type) (rate(md_messages_total{application=\"market-data\", symbol=~\"$symbol\"}[$__rate_interval]))",
+          "expr": "sum by (type) (rate(md_messages_total{application=~\"$application\", symbol=~\"$symbol\"}[$__rate_interval]))",
           "legendFormat": "{{type}}"
         }
       ],
@@ -556,7 +590,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by (le, channel) (rate(md_e2e_latency_seconds_bucket{application=\"market-data\", symbol=~\"$symbol\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le, channel) (rate(md_e2e_latency_seconds_bucket{application=~\"$application\", symbol=~\"$symbol\"}[$__rate_interval])))",
           "legendFormat": "P50 {{channel}}"
         },
         {
@@ -565,7 +599,7 @@
             "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "histogram_quantile(0.99, sum by (le, channel) (rate(md_e2e_latency_seconds_bucket{application=\"market-data\", symbol=~\"$symbol\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le, channel) (rate(md_e2e_latency_seconds_bucket{application=~\"$application\", symbol=~\"$symbol\"}[$__rate_interval])))",
           "legendFormat": "P99 {{channel}}"
         }
       ],
@@ -609,7 +643,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (type) (rate(md_ws_messages_total{application=\"market-data\", stream=\"market-data\"}[$__rate_interval]))",
+          "expr": "sum by (type) (rate(md_ws_messages_total{application=~\"$application\", stream=\"market-data\"}[$__rate_interval]))",
           "legendFormat": "{{type}}"
         }
       ],
@@ -671,7 +705,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (instance, reason) (increase(md_ws_reconnect_total{application=\"market-data\", stream=\"market-data\"}[$__rate_interval]))",
+          "expr": "sum by (instance, reason) (increase(md_ws_reconnect_total{application=~\"$application\", stream=\"market-data\"}[$__rate_interval]))",
           "legendFormat": "{{instance}} {{reason}}"
         }
       ],
@@ -716,7 +750,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (instance) (push_ws_connections_current{application=\"market-data\"})",
+          "expr": "sum by (instance) (push_ws_connections_current{application=~\"$application\"})",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -765,7 +799,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (symbol) (increase(md_orderbook_check_failed_total{application=\"market-data\", symbol=~\"$symbol\"}[$__rate_interval]))",
+          "expr": "sum by (symbol) (increase(md_orderbook_check_failed_total{application=~\"$application\", symbol=~\"$symbol\"}[$__rate_interval]))",
           "legendFormat": "check failed {{symbol}}"
         },
         {
@@ -774,7 +808,7 @@
             "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "sum by (reason) (increase(md_orderbook_rebuild_total{application=\"market-data\", symbol=~\"$symbol\"}[$__rate_interval]))",
+          "expr": "sum by (reason) (increase(md_orderbook_rebuild_total{application=~\"$application\", symbol=~\"$symbol\"}[$__rate_interval]))",
           "legendFormat": "rebuild {{reason}}"
         }
       ],
@@ -789,6 +823,190 @@
           "mode": "multi",
           "sort": "desc"
         }
+      }
+    },
+    {
+      "type": "row",
+      "title": "Browser push",
+      "id": 18,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 37
+      },
+      "panels": []
+    },
+    {
+      "type": "stat",
+      "title": "Online users",
+      "description": "Distinct users with a browser connection, summed over instances.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum(push_ws_users_current{application=~\"$application\"})",
+          "legendFormat": "users",
+          "instant": true
+        }
+      ],
+      "id": 19,
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 0,
+        "y": 38
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Push coalescing",
+      "description": "Share of market messages not sent separately: ticker, bars and order books keep only the latest value per interval, trades go out in batches. 0 when every message is sent.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "1 - sum by (kind) (rate(md_push_sent_total{application=~\"$application\"}[$__rate_interval])) / sum by (kind) (rate(md_push_offered_total{application=~\"$application\"}[$__rate_interval]))",
+          "legendFormat": "{{kind}}"
+        }
+      ],
+      "id": 20,
+      "gridPos": {
+        "h": 7,
+        "w": 9,
+        "x": 6,
+        "y": 38
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Push messages per second",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "lineWidth": 1,
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (kind) (rate(md_push_offered_total{application=~\"$application\"}[$__rate_interval]))",
+          "legendFormat": "{{kind}} offered"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "sum by (kind) (rate(md_push_sent_total{application=~\"$application\"}[$__rate_interval]))",
+          "legendFormat": "{{kind}} sent"
+        }
+      ],
+      "id": 21,
+      "gridPos": {
+        "h": 7,
+        "w": 9,
+        "x": 15,
+        "y": 38
       }
     }
   ]
