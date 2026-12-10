@@ -3,6 +3,8 @@
 // (8084) serves Actuator only.
 plugins {
     id 'crypto-trading.spring-service'
+    // Image crypto-trading/risk:dev locally, ghcr.io/<owner>/crypto-trading/risk from CI (P9-T01).
+    id 'crypto-trading.container-image'
     // Consumer of ledger's portfolio summary contract (P7-T02).
     id 'crypto-trading.contract-test'
 }
@@ -55,4 +57,10 @@ dependencies {
     contractTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
     contractTestImplementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
     consumedStubs project(path: ':services:ledger', configuration: 'contractStubs')
+}
+
+jib {
+    container {
+        ports = ['8084', '9095']
+    }
 }

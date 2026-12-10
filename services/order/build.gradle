@@ -3,6 +3,8 @@
 // ledger freeze); P5-T04: submission to Alpaca and order.events.
 plugins {
     id 'crypto-trading.spring-service'
+    // Image crypto-trading/order:dev locally, ghcr.io/<owner>/crypto-trading/order from CI (P9-T01).
+    id 'crypto-trading.container-image'
     // Producer of the order.events message contracts with ledger, consumer of ledger's internal REST contracts
     // (P5-T10).
     id 'crypto-trading.contract-test'
@@ -127,5 +129,11 @@ class AlpacaMockJarArgument implements CommandLineArgumentProvider {
     Iterable<String> asArguments() {
         ["-Dalpaca-mock.jar=${mockJar.singleFile.absolutePath}".toString(),
          "-Dfailover.service-classpath=${serviceClasspath.asPath}".toString()]
+    }
+}
+
+jib {
+    container {
+        ports = ['8083']
     }
 }

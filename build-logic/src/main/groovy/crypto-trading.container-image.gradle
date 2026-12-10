@@ -1,7 +1,17 @@
 // Container image of a Spring Boot module, built with Jib (design.md 10: Jib for every image).
-// Used by tools/alpaca-mock from P2-T07; P9-T01 applies it to the services and adds linux/amd64 and GHCR.
+// Used by tools/alpaca-mock (P2-T07) and every service (P9-T01).
 //
-//   ./gradlew :<module>:jibDockerBuild    -> local Docker image crypto-trading/<module>:dev
+//   ./gradlew :<module>:jibDockerBuild    -> local Docker image crypto-trading/<module>:dev, the machine's
+//                                             own architecture (arm64 on Apple silicon); k3d imports it
+//   ./gradlew jib -Pimage.registry=ghcr.io/<owner>/crypto-trading -Pimage.tag=<commit SHA>
+//                                          -> pushes <registry>/<module>:<tag> for linux/arm64 and linux/amd64
+//                                             (CI on main, .github/workflows/ci.yml)
+//
+// Properties (all optional for local builds):
+//   image.registry  repository prefix; without it the image is crypto-trading/<module>
+//   image.tag       the tag; defaults to `dev`
+//   image.source    URL of the source repository (label org.opencontainers.image.source, which links a
+//                   GHCR package to its repository)
 plugins {
     id 'com.google.cloud.tools.jib'
 }
@@ -9,28 +19,40 @@ plugins {
 // Docker's name for the architecture of the JVM running Gradle.
 def hostArchitecture = System.getProperty('os.arch') in ['aarch64', 'arm64'] ? 'arm64' : 'amd64'
 
+// `jib` pushes a multi-platform image to a registry. jibDockerBuild and jibBuildTar produce a single-platform
+// image (the Docker daemon holds one platform per tag), so they keep the machine's own architecture.
+def pushing = gradle.startParameter.taskNames.any { it == 'jib' || it.endsWith(':jib') }
+def imagePlatforms = pushing ? ['arm64', 'amd64'] : [hostArchitecture]
+
+def registry = providers.gradleProperty('image.registry').map { it.replaceAll('/+$', '') }
+def imageTag = providers.gradleProperty('image.tag').orElse('dev')
+def imageSource = providers.gradleProperty('image.source')
+
 jib {
     from {
         // Source: https://hub.docker.com/_/eclipse-temurin (checked 2026-12-06; the tag has linux/arm64 and
         // linux/amd64).
         image = 'eclipse-temurin:25.0.5.1_2-jre-noble'
         platforms {
-            // The machine's own architecture: jibDockerBuild loads the image into the local Docker, which runs
-            // it natively (arm64 on Apple silicon, amd64 on GitHub's runners for the daily E2E run, P8-T11).
-            platform {
-                architecture = hostArchitecture
-                os = 'linux'
+            imagePlatforms.each { arch ->
+                platform {
+                    architecture = arch
+                    os = 'linux'
+                }
             }
         }
     }
     to {
-        image = "crypto-trading/${project.name}"
-        tags = ['dev'] as Set
+        // The tag is part of the name: an image name without a tag would also get `latest`.
+        image = registry.map { "${it}/${project.name}" }.orElse("crypto-trading/${project.name}").get() +
+                ":${imageTag.get()}"
     }
     container {
-        // Low-memory defaults (design.md 10.1); modules set their own heap.
-        jvmFlags = ['-XX:+UseSerialGC', '-Xss512k']
+        // design.md 10.4: the heap follows the container's memory limit. Serial GC and small thread stacks
+        // as everywhere else (design.md 10.1); modules may replace the whole list.
+        jvmFlags = ['-XX:MaxRAMPercentage=75', '-XX:+UseSerialGC', '-Xss512k']
         creationTime = 'USE_CURRENT_TIMESTAMP'
+        labels = imageSource.map { ['org.opencontainers.image.source': it] }.orElse([:]).get()
     }
 }
 
@@ -38,4 +60,15 @@ jib {
 // (docs/verification/compatibility.md, P2-T07). Only builds that run a jib task skip the cache.
 tasks.matching { it.name.startsWith('jib') }.configureEach {
     notCompatibleWithConfigurationCache('Jib 3.5.5 uses Task.project at execution time')
+}
+
+// Without a registry, `jib` would try to push crypto-trading/<module> to Docker Hub.
+tasks.matching { it.name == 'jib' }.configureEach {
+    def hasRegistry = registry.present
+    doFirst {
+        if (!hasRegistry) {
+            throw new GradleException('jib pushes to a registry: pass -Pimage.registry=ghcr.io/<owner>/crypto-trading '
+                    + '(or use jibDockerBuild for a local image)')
+        }
+    }
 }

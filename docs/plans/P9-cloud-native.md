@@ -22,10 +22,17 @@
 
 **验证：** 本地 `jibDockerBuild` 生成 arm64 镜像并能运行；用户推送后 GHCR 中出现镜像（由用户确认）。
 
+**实现记录（2026-12-10）：**
+- 8 个服务各自应用 `crypto-trading.container-image`（和 alpaca-mock 一样，而不是放进 `crypto-trading.spring-service`：alpaca-probe、observability-probe 也用 `spring-service`，它们不需要镜像）。约定插件：`jibDockerBuild` 只构建本机架构（Docker 守护进程一个标签只能放一个平台），`jib` 推送 `linux/arm64` + `linux/amd64`；JVM 参数 `-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -Xss512k`；`-Pimage.registry` / `-Pimage.tag` / `-Pimage.source` 决定镜像名、标签、`org.opencontainers.image.source`，不传时是 `crypto-trading/<模块>:dev`。镜像名里总带标签（不带时 Jib 还会打 `latest`）。
+- 前端：`web/Dockerfile`（Node 构建阶段在构建机平台上运行一次，最终阶段 `nginxinc/nginx-unprivileged`，非 root、监听 8080，`/healthz` 给探针用，SPA 回退到 `index.html`）。`VITE_*` 在构建时读取，不传 `--build-arg` 时用 `web/.env`（本地开发地址）；k3d 的地址在 P9-T07 决定。
+- CI：`ci.yml` 新增 `images` 作业，只在推送到 main 且 `build`、`schema-compatibility` 都通过后运行，Jib 推送 8 个服务和 alpaca-mock，buildx 推送 `web`，都是 `ghcr.io/<owner>/crypto-trading/<模块>:<提交 SHA>`。
+- AOT 缓存（JEP 514/515）结论见 `docs/verification/compatibility.md` P9-T01：需要训练运行，Jib 做不到。**用户决定放弃**（2026-12-10），镜像保持 Jib 默认的分层布局，design.md 10.4 已同步修改。
+
 **Checklist：**
-- [ ] 多平台镜像
-- [ ] AOT 缓存结论已记录
-- [ ] CI 推送步骤只在 main 分支执行
+- [x] 多平台镜像（本地仓库验证 `jib` 推出 `linux/arm64` + `linux/amd64` 的清单列表）
+- [x] AOT 缓存结论已记录（用户决定放弃，2026-12-10）
+- [x] CI 推送步骤只在 main 分支执行
+- [x] 用户推送后 GHCR 中出现镜像（用户确认，2026-12-10）
 
 ---
 

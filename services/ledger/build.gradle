@@ -3,6 +3,8 @@
 // one-time PLATFORM initialization from the Alpaca account.
 plugins {
     id 'crypto-trading.spring-service'
+    // Image crypto-trading/ledger:dev locally, ghcr.io/<owner>/crypto-trading/ledger from CI (P9-T01).
+    id 'crypto-trading.container-image'
     // Producer of the internal REST contracts with order and account, consumer of order's order.events (P5-T10).
     id 'crypto-trading.contract-test'
 }
@@ -74,4 +76,10 @@ dependencies {
 tasks.named('compileJava', JavaCompile).configure {
     // Every target property of a MapStruct mapper must be mapped explicitly.
     options.compilerArgs.add('-Amapstruct.unmappedTargetPolicy=ERROR')
+}
+
+jib {
+    container {
+        ports = ['8085']
+    }
 }

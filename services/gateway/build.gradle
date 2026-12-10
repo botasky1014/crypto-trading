@@ -3,6 +3,8 @@
 // Authorization header unchanged; serves Swagger UI over the OpenAPI documents of all services.
 plugins {
     id 'crypto-trading.spring-service'
+    // Image crypto-trading/gateway:dev locally, ghcr.io/<owner>/crypto-trading/gateway from CI (P9-T01).
+    id 'crypto-trading.container-image'
 }
 
 dependencies {
@@ -39,4 +41,10 @@ dependencies {
     integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
     integrationTestImplementation 'org.springframework.security:spring-security-oauth2-jose'
     integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+}
+
+jib {
+    container {
+        ports = ['8080']
+    }
 }

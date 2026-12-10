@@ -2,6 +2,8 @@
 // provisioning, from P6 the self-service reset and the admin config API.
 plugins {
     id 'crypto-trading.spring-service'
+    // Image crypto-trading/account:dev locally, ghcr.io/<owner>/crypto-trading/account from CI (P9-T01).
+    id 'crypto-trading.container-image'
     // Consumer of ledger's internal REST contracts (P5-T10).
     id 'crypto-trading.contract-test'
 }
@@ -102,4 +104,10 @@ class ServiceClasspathArgument implements CommandLineArgumentProvider {
 tasks.named('compileJava', JavaCompile).configure {
     // Every target property of a MapStruct mapper must be mapped explicitly.
     options.compilerArgs.add('-Amapstruct.unmappedTargetPolicy=ERROR')
+}
+
+jib {
+    container {
+        ports = ['8081']
+    }
 }

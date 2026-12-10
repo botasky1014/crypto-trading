@@ -565,3 +565,24 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **Micrometer 虚拟线程指标**（`io.micrometer:micrometer-java21`，版本由 Micrometer BOM 管理，JDK 25）：Spring Boot 在它在 classpath 上时自动注册 `VirtualThreadMetrics`，导出 `jvm_threads_virtual_live_threads{scheduling_status="mounted|queued"}`、`jvm_threads_virtual_parallelism`、`jvm_threads_virtual_pinned_seconds`（summary）、`jvm_threads_virtual_submit_failed_total`；pinned 和提交失败来自 JFR 事件流。
 - **Grafana 13 面板时间覆盖**：`timeFrom: "now/d"` 让面板只看"今天到现在"，`$__range` 随之变成今天的长度；面板标题右侧默认显示 "Today so far"，会挤掉窄面板的标题，用 `hideTimeOverride: true` 隐藏。
 - **kiosk 模式截图**：`?kiosk` 隐藏导航和变量以外的界面，长大盘要把视口调高或滚动后分段截图。
+
+## P9-T01：Jib 3.5.5 多平台镜像、JDK 25 AOT 缓存、前端镜像（2026-12-10）
+
+**Jib 3.5.5**
+- `jibDockerBuild` 只能构建一个平台（镜像要装进本机 Docker，一个标签只放一个平台），配置两个平台会报错；`jib`（直接推送仓库）可以构建多平台，推出的是清单列表。约定插件按命令行任务名切换：任务里有 `jib` 时用 `arm64` + `amd64`，否则用本机架构。用一次性的 `registry:3` 验证：`./gradlew :services:risk:jib -Pimage.registry=localhost:5001/ct -Djib.allowInsecureRegistries=true` 推出 `linux/arm64`、`linux/amd64` 两个清单，amd64 镜像的配置里 `architecture: amd64`、入口参数和 `org.opencontainers.image.source` 标签都正确。不需要 QEMU（Jib 不在镜像里运行命令）。
+- `to.image` 不带标签时，Jib 把 `latest` 当作主标签，`to.tags` 只是额外标签（`jibDockerBuild` 同时打出 `:latest` 和 `:dev`）。约定插件把标签写进 `to.image`，不用 `to.tags`。
+- GitHub Actions 中 `docker/login-action` 把凭据写进 `~/.docker/config.json`，Jib 直接读取。
+- 镜像约 640–850 MB（Temurin JRE noble 约 280 MB + 依赖）。
+- `-XX:MaxRAMPercentage=75`：`docker run -m 512m` 时 `MaxHeapSize` = 384 MB。gateway 镜像以 `--network host` 连 Compose `core` 启动 2.5 秒，`/actuator/health` 为 `UP`，`docker stats` 约 280 MiB。Docker Desktop 的 host 网络让容器能访问宿主机发布在 127.0.0.1 上的端口，但宿主机访问不到容器里监听的端口（健康检查在容器内用 bash `/dev/tcp`）。
+
+**JDK 25 AOT 缓存（JEP 514 命令行简化、JEP 515 方法剖析）**
+- 生成缓存必须**运行一次应用**（训练运行）：`java -XX:AOTCacheOutput=app.aot ...`，JVM 退出时写缓存；运行时 `-XX:AOTCache=app.aot`。缓存与 JDK 构建、CPU 架构、classpath（路径、jar 的大小和修改时间）绑定，arm64 和 amd64 要各训练一次，并且要在与运行时完全相同的镜像文件布局中训练。
+- **Jib 默认的分层布局不能用**：classpath 里有目录 `/app/classes`、`/app/resources`，训练时报 `Cannot have non-empty directory in paths`。`containerizingMode = 'packaged'`（模块打成 `/app/classpath/<模块>-plain.jar`）可以。
+- 实测（alpaca-mock，packaged 布局，镜像内训练，`-Dspring.context.exit=onRefresh`，`--cpus=2 -m 768m`）：缓存 61 MB；完整启动 0.78 秒 → 0.44 秒（3 次一致）。
+- **服务不能脱离中间件训练**：account 在读取 Vault 配置（`spring.config.import`）时就失败退出；gateway 一直重试连接 Nacos。要训练，必须连着中间件运行，或者为每个服务加一个关闭 Nacos、Vault、数据库、Kafka 的训练 profile（覆盖到的类也更少）。
+- **Jib 不能执行训练**：Jib 只组装文件层，不运行任何命令。可行的做法只有在 Jib 之外：(a) 在 Jib 镜像上再用 Dockerfile `RUN` 训练（每个架构一次，amd64 / arm64 要原生运行器或 QEMU，还要上面的训练 profile）；(b) 部署时训练（例如首个 Pod 或 Job 连真实中间件训练后把缓存写进卷，之后的副本读取）。两者都超出 P9-T01 的范围。**用户决定放弃 AOT 缓存**（2026-12-10，design.md 10.4 已修改）；以后要重新考虑时，从这里的实测出发。
+
+**前端镜像**
+- `node:26.15.0-alpine3.24`（当前 LTS，`lts-alpine` 与 `lithium-alpine` 同一摘要）只在构建机平台运行（`--platform=$BUILDPLATFORM`），最终阶段 `nginxinc/nginx-unprivileged:1.30.6-alpine-slim` 只 COPY，所以 `docker buildx build --platform linux/amd64,linux/arm64` 不需要模拟。官方 `nginx` 镜像以 root 启动，改为非 root 需要在最终阶段 `RUN` 修改权限（跨平台时要模拟），所以用 unprivileged 版本（uid 101，监听 8080）。
+- Vite 在构建时读取 `VITE_*`，环境变量优先于 `web/.env`。为了不让空值覆盖 `web/.env`，Dockerfile 在构建前 `unset` 没有传值的构建参数；已验证不传参数时全部来自 `web/.env`，只传 `VITE_OIDC_AUTHORITY` 时只有它被替换。
+- Node 25 起不再附带 corepack，构建阶段 `npm install --global corepack@0.36.0` 后按 `packageManager` 使用 pnpm 12.21.0。

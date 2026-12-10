@@ -1308,7 +1308,7 @@ Compose profile：
 - 扩容：稳定窗口 0 秒，每 30 秒最多翻倍。
 - 缩容：稳定窗口 5 分钟，每分钟最多减少 1 个副本，避免抖动和频繁触发策略实例迁移。
 - 每个服务设置 CPU / 内存 requests 与 limits；JVM `-XX:MaxRAMPercentage=75`。
-- 新副本依靠 JDK 25 AOT 缓存缩短启动时间，readiness 通过后才接收流量。
+- 新副本 readiness 通过后才接收流量。不使用 JDK 25 AOT 缓存：生成缓存需要连着中间件做一次训练运行，Jib 无法支持，而服务启动只需两三秒，收益不抵成本（用户决定，2026-12-10，P9-T01；实测见 `docs/verification/compatibility.md` P9-T01）。
 - Leader 故障切换测试时，临时把 market-data、order 的最小副本设为 2。
 - 压测（Gatling，小规模）时在"弹性伸缩"大盘观察扩容与缩容，作为 P9 验收项。
 

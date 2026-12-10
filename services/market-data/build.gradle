@@ -4,6 +4,8 @@
 // P3-T07 bars, P3-T08 browser push (push/, WebFlux WebSocket on the same Tomcat port).
 plugins {
     id 'crypto-trading.spring-service'
+    // Image crypto-trading/market-data:dev locally, ghcr.io/<owner>/crypto-trading/market-data from CI (P9-T01).
+    id 'crypto-trading.container-image'
     // Producer of the internal bar history contract for strategy (P7-T05).
     id 'crypto-trading.contract-test'
 }
@@ -110,5 +112,11 @@ class FailoverTestArguments implements CommandLineArgumentProvider {
     Iterable<String> asArguments() {
         ["-Dfailover.service-classpath=${serviceClasspath.asPath}".toString(),
          "-Dfailover.alpaca-mock-jar=${mockJar.singleFile.absolutePath}".toString()]
+    }
+}
+
+jib {
+    container {
+        ports = ['8082']
     }
 }

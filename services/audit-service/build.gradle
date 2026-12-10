@@ -3,6 +3,8 @@
 // audit_log, and the audit queries (admin search, the user's own activity).
 plugins {
     id 'crypto-trading.spring-service'
+    // Image crypto-trading/audit-service:dev locally, ghcr.io/<owner>/crypto-trading/audit-service from CI (P9-T01).
+    id 'crypto-trading.container-image'
 }
 
 dependencies {
@@ -53,4 +55,10 @@ tasks.named('integrationTest') {
     inputs.file(rootProject.file('scripts/audit-archive.sh')).withPropertyName('auditArchiveScript')
     inputs.file(rootProject.file('libs/events-schema/src/main/avro/audit/AuditEvent.avsc'))
             .withPropertyName('auditEventSchema')
+}
+
+jib {
+    container {
+        ports = ['8087']
+    }
 }

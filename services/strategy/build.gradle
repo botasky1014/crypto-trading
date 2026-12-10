@@ -3,6 +3,8 @@
 // to P7-T09.
 plugins {
     id 'crypto-trading.spring-service'
+    // Image crypto-trading/strategy:dev locally, ghcr.io/<owner>/crypto-trading/strategy from CI (P9-T01).
+    id 'crypto-trading.container-image'
     // Consumer of market-data's internal bar history contract (P7-T05).
     id 'crypto-trading.contract-test'
 }
@@ -104,5 +106,11 @@ class ServiceClasspathArgument implements CommandLineArgumentProvider {
     @Override
     Iterable<String> asArguments() {
         ["-Dfailover.service-classpath=${serviceClasspath.asPath}".toString()]
+    }
+}
+
+jib {
+    container {
+        ports = ['8086']
     }
 }

@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P8 可观测性完整已完成，下一阶段 P9 云原生与自动扩缩容） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T01 镜像构建已完成） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
@@ -141,6 +141,20 @@
 
 9. 停止中间件：`scripts/dev.sh down`（保留数据卷）；`scripts/dev.sh stats` 查看容器内存；`scripts/dev.sh reset` 删除全部数据卷（会先确认）。其他命令见 [docs/plan.md](docs/plan.md) 第 5 节。
 
+## 镜像
+
+服务、alpaca-mock 用 Jib 构建（约定插件 `crypto-trading.container-image`，基础镜像 Temurin 25 JRE，JVM 参数 `-XX:MaxRAMPercentage=75`），前端用 `web/Dockerfile`（Nginx，非 root，端口 8080）。
+
+```bash
+./gradlew jibDockerBuild
+```
+
+```bash
+docker build -t crypto-trading/web:dev web
+```
+
+本地构建只有本机架构（Apple 芯片上是 arm64），镜像名 `crypto-trading/<模块>:dev`，之后可以导入 k3d。推送到 GHCR 只由 CI 完成：main 分支的构建和 Schema 检查都通过后，`ci.yml` 的 `images` 作业推送 `ghcr.io/<owner>/crypto-trading/<模块>:<提交 SHA>`（`linux/arm64` + `linux/amd64`，8 个服务、alpaca-mock 和 `web`）。前端的 `VITE_*` 在构建时确定，不传 `--build-arg` 时用 `web/.env` 的本地地址。
+
 ## Alpaca 工具
 
 - **alpaca-mock**（`tools/alpaca-mock`，REST 8099 / WebSocket 8098）：在内存中模拟 Alpaca 的交易 API、行情 API 和两个 WebSocket 流，回放录制的行情并撮合订单；测试和本地开发默认连它。`/admin` 下有重置、故障注入（429、延迟、成交回报丢失 / 重复 / 乱序、拒单、断开连接）、设置订单簿等接口。启动：`scripts/dev.sh up mock` 或 `./gradlew :tools:alpaca-mock:bootRun`。详见 [docs/alpaca-mock/README.md](docs/alpaca-mock/README.md)。
@@ -163,14 +177,14 @@
 | `libs/` | 公共库：`common-core`、`common-web`、`common-mybatis`、`common-observability`、`common-kafka`（Kafka / Avro / Outbox）、`common-leader`（Leader 选举）、`common-audit`（`@Audited` 审计，与业务同事务写入 `audit_outbox`）、`architecture-rules`（ArchUnit 规则）、`alpaca-spring-boot-starter`（Alpaca 客户端、两级令牌桶限流、WebSocket 客户端、live 环境保护）；服务间契约 `events-schema`（Avro 事件：行情、余额、订单、审计、策略信号）、`risk-proto`（gRPC）、`ledger-api` / `order-api` / `strategy-api` / `market-data-api`（内部 HTTP 接口） |
 | `services/` | 微服务：`gateway`、`account`、`market-data`、`order`、`risk`、`ledger`、`strategy`、`audit-service`，见"服务一览" |
 | `tools/` | `alpaca-mock`（Alpaca 模拟服务）、`alpaca-probe`（Alpaca 命令行）、`observability-probe`（只依赖 common-observability 的空服务，验证新服务自动接入） |
-| `web/` | Vue 前端（Vite、pnpm）；`src/modules/` 按页面分模块，`e2e/` 是 Playwright 测试 |
+| `web/` | Vue 前端（Vite、pnpm）；`src/modules/` 按页面分模块，`e2e/` 是 Playwright 测试；`Dockerfile` + `nginx.conf` 是前端镜像（Nginx） |
 | `deploy/compose/` | 本地 Docker Compose 中间件（`docker-compose.yml`，PostgreSQL 初始化脚本、Prometheus 抓取目标、Apicurio 配置，Loki / Tempo / Alloy / OTel Collector 配置） |
 | `deploy/keycloak/` | Keycloak realm 配置（启动时自动导入） |
 | `deploy/nacos/` | Nacos 初始配置（`<命名空间>/<Data ID>`，各服务一个 `<服务名>.yaml`，公共的 `common.yaml`） |
 | `deploy/grafana/` | Grafana 数据源（Prometheus、Tempo、Loki、审计库）、9 个大盘与告警规则（`provisioning/alerting/alerts.yml`，design.md 9.4，只在 Grafana 中查看；启动时自动导入） |
 | `http/` | IntelliJ HTTP Client 请求文件：`account`、`gateway`、`ledger`、`market-data`、`order`、`strategy`（环境在 `http-client.env.json`） |
 | `.run/` | 共享的 IntelliJ 运行配置：每个服务一个，另有 `market-data-2`（第二个实例，8092） |
-| `.github/workflows/` | `ci.yml`（构建、集成测试、覆盖率、Avro 兼容性检查）、`e2e.yml`（每日 E2E） |
+| `.github/workflows/` | `ci.yml`（构建、集成测试、覆盖率、Avro 兼容性检查；main 上通过后把镜像推送到 GHCR）、`e2e.yml`（每日 E2E） |
 
 ### 脚本
 

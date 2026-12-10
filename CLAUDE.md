@@ -32,7 +32,7 @@
 - 本机是 Apple 芯片 Mac，16GB 内存。只启动当前任务需要的 Compose profile，所有镜像都要支持 `linux/arm64`。
 - 内存实测记在 `docs/verification/memory.md`，以 cgroup `memory.stat` 的 `anon` 为准（`docker stats` 含页缓存，偏高），两种读数都记录；Java 服务在宿主机运行时看 RSS。和 design.md 10.1 对比。
 - JDK 25（Temurin，由 Gradle Toolchain 管理；Gradle Daemon 也固定为 Temurin 25，见 `gradle/gradle-daemon-jvm.properties`）；Gradle 9.x，Groovy DSL；Node LTS + pnpm。
-- 版本只在 `gradle/libs.versions.toml` 里定义，每个版本都要注明来源；子项目依赖不写版本，统一由 `platform` 管理。模块通过 `build-logic` 的约定插件构建：服务用 `crypto-trading.spring-service`，库用 `crypto-trading.java-conventions`（需要测试时再加 `crypto-trading.test-conventions`），gRPC 契约库用 `crypto-trading.grpc-proto`（`.proto` 放 `src/main/proto`，Java 包 `com.cryptotrading.api.<服务>`），要出镜像的再加 `crypto-trading.container-image`（Jib，`jibDockerBuild` → `crypto-trading/<模块>:dev`），有契约测试的再加 `crypto-trading.contract-test`（见下文"契约测试"）。第三方 Gradle 插件加到 build-logic 的依赖里、由约定插件应用，不要在模块里用版本目录 alias 单独加载（会和 Spotless 的类加载器冲突）。
+- 版本只在 `gradle/libs.versions.toml` 里定义，每个版本都要注明来源；子项目依赖不写版本，统一由 `platform` 管理。模块通过 `build-logic` 的约定插件构建：服务用 `crypto-trading.spring-service`，库用 `crypto-trading.java-conventions`（需要测试时再加 `crypto-trading.test-conventions`），gRPC 契约库用 `crypto-trading.grpc-proto`（`.proto` 放 `src/main/proto`，Java 包 `com.cryptotrading.api.<服务>`），要出镜像的再加 `crypto-trading.container-image`（Jib，P9-T01 起 8 个服务和 alpaca-mock 都有：`jibDockerBuild` → 本机架构的 `crypto-trading/<模块>:dev`；`jib` 推送 `linux/arm64` + `linux/amd64`，必须传 `-Pimage.registry`，另有 `-Pimage.tag` / `-Pimage.source`；镜像名里总带标签，否则 Jib 多打一个 `latest`；默认 JVM 参数 `-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -Xss512k`，模块可以整体替换；服务在自己的 `jib.container.ports` 里列端口），有契约测试的再加 `crypto-trading.contract-test`（见下文"契约测试"）。第三方 Gradle 插件加到 build-logic 的依赖里、由约定插件应用，不要在模块里用版本目录 alias 单独加载（会和 Spotless 的类加载器冲突）。
 
 ## 常用命令
 
@@ -56,6 +56,7 @@
 | 业务指标实测（P8-T04） | `./gradlew :libs:common-observability:metricsCheck`（需要服务在运行；抓取 Prometheus 目标中正在运行的服务，对照 design.md 9.3） |
 | 新服务自动接入（关键场景 11，P8-T07） | `scripts/check-observability.sh [服务名] [端口]`（默认 observability-probe 8090；需要 `core obs` 和 `./gradlew :tools:observability-probe:bootRun`） |
 | Arthas（P8-T10） | `scripts/arthas.sh <服务名或 pid> [-c '命令;stop']`（首次下载到 `~/.arthas`；`thread` 看不到虚拟线程，用 `stack` / `trace` 或 `jcmd <pid> Thread.dump_to_file -format=json`，见 `docs/operations/diagnostics.md`） |
+| 构建镜像（P9-T01） | `./gradlew jibDockerBuild`（全部服务和 alpaca-mock）；前端 `docker build -t crypto-trading/web:dev web`（`web/Dockerfile`，Nginx 非 root 8080，`/healthz`；`VITE_*` 在构建时确定，用 `--build-arg` 覆盖 `web/.env`） |
 | E2E 冒烟测试 | `pnpm -C web e2e`（需要 `core mq mock` 与 account、ledger、gateway、market-data、order、risk、audit-service、strategy 在运行；失败时截图、录像在 `web/test-results/`） |
 | 一次启动全部服务（P8-T11） | `scripts/e2e-stack.sh up\|status\|down`（先 `up core mq mock` + Topic + Schema；8 个服务以 bootJar 进程运行（从 `build/e2e-stack/` 的副本启动，重新构建不影响运行中的进程），环境同 `bootRun`，控制台在 `logs/<服务>.log`；已在运行的服务不动）。每日 E2E 工作流 `.github/workflows/e2e.yml` 用它，每天 18:00 UTC 和手动触发 |
 
@@ -209,7 +210,7 @@
   - 代码里只能用英文，不能出现任何中文：注释、日志、异常信息、配置、脚本、SQL、测试名和测试数据都算代码。唯一例外是 `web/src/locales/zh-CN.*` 语言包；Markdown 文档不算代码，继续用中文。
   - 后端不做国际化，只返回英文错误码（Problem Details 的 `code`、风控 `rule` 等），由前端翻译。
   - P0-T08 起 `./gradlew build` 会用 `scripts/check-no-chinese.sh` 检查。
-- CI：`.github/workflows/ci.yml`，执行 `./gradlew build integrationTest jacocoTestReport`，并把 main 的 Avro Schema 注册到临时 Apicurio 后用 `scripts/schema-register.sh --dry-run` 检查兼容性。Action 固定到 commit SHA 并在注释写版本；改工作流后本地跑 `actionlint`。
+- CI：`.github/workflows/ci.yml`，执行 `./gradlew build integrationTest jacocoTestReport`，并把 main 的 Avro Schema 注册到临时 Apicurio 后用 `scripts/schema-register.sh --dry-run` 检查兼容性。推送到 main 且两项检查通过后，`images` 作业（P9-T01）用 Jib 推送服务和 alpaca-mock、用 buildx 推送 `web` 到 `ghcr.io/<owner 小写>/crypto-trading/<模块>:<提交 SHA>`（双平台，`GITHUB_TOKEN` 的 `packages: write`）；分支和 PR 不推送。新增要出镜像的服务时加 `crypto-trading.container-image` 即可被 `./gradlew jib` 带上。Action 固定到 commit SHA 并在注释写版本；改工作流后本地跑 `actionlint`。
 - 服务间通信：order 调 risk 用 gRPC；同步调用用 REST（HTTP Interface + LoadBalancer）；事件走 Kafka（Avro）。内部接口的路径前缀是 `/internal`，gateway 不路由这些接口。
 - gateway（WebFlux）：路由、限流参数、CORS 来源、WebSocket 允许的页面来源（`spring.cloud.gateway.server.webflux.websocket.allowed-origins`，与 CORS 一致，否则浏览器握手 403）、Swagger UI 文档列表都在 Nacos `gateway.yaml`。新增服务时加一条 API 路由（`lb://<服务>`，带 `RequestRateLimiter`）、一条文档路由（`/api-docs/<服务>` → `SetPath=/v3/api-docs`）、一个 `springdoc.swagger-ui.urls` 条目。限流是每个用户一个桶（`gw:rl:{sub}`，`UserRateLimiter`），不要换回自带的 `RedisRateLimiter`（它是每条路由一个桶）。中间件地址在 Nacos `common.yaml`，密码只在 `.env.local`。
 - 分页接口用 common-web 的 `PageResponse<T>`（`{items, page, size, total}`），参数 `page`（从 1 开始）/ `size`（默认 `PageResponse.DEFAULT_SIZE`，上限 `MAX_SIZE`），在控制器参数上用 `@Min` / `@Max` 校验；MyBatis-Plus 用 `selectPage(Page.of(page, size), wrapper)`（common-mybatis 已注册分页插件）。
