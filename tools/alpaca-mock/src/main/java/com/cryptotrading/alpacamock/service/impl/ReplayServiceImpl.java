@@ -187,12 +187,12 @@ public class ReplayServiceImpl implements ReplayService {
                 if (first == null) {
                     first = receivedAt;
                     startNanos = System.nanoTime();
-                    // Whole minutes, so replayed bars still start at a full minute.
-                    shift = settings.isShiftTimestamps()
-                            ? Duration.ofMinutes(Duration.between(first, Instant.now())
-                                    .truncatedTo(ChronoUnit.MINUTES)
-                                    .toMinutes())
-                            : Duration.ZERO;
+                    shift = Duration.ZERO;
+                    if (settings.isShiftTimestamps()) {
+                        Shift s = Shift.of(Duration.between(first, Instant.now()), settings.isAlignStart());
+                        shift = s.shift();
+                        startNanos += s.delay().toNanos();
+                    }
                 }
                 long due =
                         startNanos + (long) (Duration.between(first, receivedAt).toNanos() / settings.getSpeed());
@@ -213,6 +213,26 @@ public class ReplayServiceImpl implements ReplayService {
             }
         }
         return lines;
+    }
+
+    /**
+     * How far a run moves the recorded timestamps, and how long it waits before its first message.
+     *
+     * @param shift whole minutes, so replayed bars still start at a full minute
+     * @param delay with alignment: the time until {@code t + shift} equals the wall clock (under a minute)
+     */
+    record Shift(Duration shift, Duration delay) {
+
+        /** {@code behind}: from the first recorded message to now. */
+        static Shift of(Duration behind, boolean alignStart) {
+            Duration whole = behind.truncatedTo(ChronoUnit.MINUTES);
+            if (!alignStart || whole.equals(behind)) {
+                return new Shift(whole, Duration.ZERO);
+            }
+            // Round up and start late by the difference: then each message is sent at its shifted time.
+            Duration up = whole.plusMinutes(1);
+            return new Shift(up, up.minus(behind));
+        }
     }
 
     /** A file cut off by a crash ends without the gzip trailer; everything before it is still used. */

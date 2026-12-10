@@ -163,7 +163,7 @@
 | `deploy/compose/` | 本地 Docker Compose 中间件（`docker-compose.yml`，PostgreSQL 初始化脚本、Prometheus 抓取目标、Apicurio 配置，Loki / Tempo / Alloy / OTel Collector 配置） |
 | `deploy/keycloak/` | Keycloak realm 配置（启动时自动导入） |
 | `deploy/nacos/` | Nacos 初始配置（`<命名空间>/<Data ID>`，各服务一个 `<服务名>.yaml`，公共的 `common.yaml`） |
-| `deploy/grafana/` | Grafana 数据源与大盘（启动时自动导入） |
+| `deploy/grafana/` | Grafana 数据源、大盘与告警规则（`provisioning/alerting/alerts.yml`，design.md 9.4，只在 Grafana 中查看；启动时自动导入） |
 | `http/` | IntelliJ HTTP Client 请求文件：`account`、`gateway`、`ledger`、`market-data`、`order`（环境在 `http-client.env.json`） |
 | `.run/` | 共享的 IntelliJ 运行配置：每个服务一个，另有 `market-data-2`（第二个实例，8092） |
 

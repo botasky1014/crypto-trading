@@ -166,6 +166,14 @@ public class MockProperties {
          * minute); otherwise the recorded timestamps are sent unchanged.
          */
         private boolean shiftTimestamps = true;
+
+        /**
+         * With {@link #shiftTimestamps}: each run starts up to a minute late, at the moment when the whole-minute
+         * shift makes the replayed timestamps equal to the wall clock, so the end-to-end latency
+         * ({@code md_e2e_latency_seconds}) measures the pipeline and not the rounding of the shift (P8-T08).
+         * Off: the run starts at once and the data is 0 to 1 minute behind the clock.
+         */
+        private boolean alignStart = true;
     }
 
     /** WebSocket behaviour. */

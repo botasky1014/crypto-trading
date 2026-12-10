@@ -1,0 +1,456 @@
+# Grafana alert rules (design.md 9.4, P8-T08), provisioned from this file: read-only in the Grafana UI, change them
+# here. Grafana reloads provisioning only at startup (restart the container after an edit). Notifications stay in
+# Grafana (user decision, P8-T08): Alerting > Alert rules and the Overview dashboard's "Current alerts" panel; no
+# contact point is configured.
+# Each rule: A = PromQL (instant), B = last value of A, C = threshold on B; the condition is C.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: market-data
+    folder: Crypto Trading
+    interval: 1m
+    rules:
+      - uid: md-outage
+        title: "Market data outage"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "sum(increase(md_messages_total[2m])) or vector(0)"
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: lt, params: [1]}}]
+        noDataState: Alerting
+        execErrState: Error
+        for: 0s
+        labels:
+          severity: critical
+        annotations:
+          summary: "The market-data leader sent no market data for 2 minutes"
+          description: "No trade, quote, order book or bar message left market-data in the last 2 minutes (md_messages_total). Check that a market-data instance is leader (leader_active) and its Alpaca stream (md_ws_reconnect_total)."
+          __dashboardUid__: market-data
+          __panelId__: "11"
+        isPaused: false
+      - uid: md-latency
+        title: "Market data latency"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "histogram_quantile(0.99, sum by (le) (rate(md_e2e_latency_seconds_bucket[5m])))"
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: gt, params: [2]}}]
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Market data P99 end-to-end latency is {{ humanizeDuration $values.B.Value }}"
+          description: "P99 from the Alpaca timestamp to the browser push (md_e2e_latency_seconds) has been above 2 s for 5 minutes."
+          __dashboardUid__: market-data
+          __panelId__: "12"
+        isPaused: false
+  - orgId: 1
+    name: trading
+    folder: Crypto Trading
+    interval: 1m
+    rules:
+      - uid: order-unknown
+        title: "Orders stuck in UNKNOWN"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "max(order_unknown_current)"
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $values.B.Value }} order(s) in UNKNOWN for 5 minutes"
+          description: "Orders whose Alpaca result is unknown were not resolved by the recovery job (OrderRecoveryJob) within 5 minutes; see order_recovery_total and the order logs."
+          __dashboardUid__: trading
+          __panelId__: "14"
+        isPaused: false
+      - uid: order-slo-fast-burn
+        title: "Order SLO fast burn"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "((sum(rate(http_server_requests_seconds_count{application=\"order\", uri=\"/api/orders\", method=\"POST\", outcome=\"SERVER_ERROR\"}[1h])) or vector(0)) / sum(rate(http_server_requests_seconds_count{application=\"order\", uri=\"/api/orders\", method=\"POST\"}[1h])) / 0.005) > 14.4 and ((sum(rate(http_server_requests_seconds_count{application=\"order\", uri=\"/api/orders\", method=\"POST\", outcome=\"SERVER_ERROR\"}[5m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{application=\"order\", uri=\"/api/orders\", method=\"POST\"}[5m])) / 0.005) > 14.4 or vector(0)"
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "POST /api/orders burns the 30-day error budget 14.4x too fast"
+          description: "SLO: 99.5% of POST /api/orders succeed over 30 days. The 5xx ratio over both 1 h and 5 min is above 14.4 times the budget (2% of the budget per hour). Burn rate: {{ $values.B.Value }}."
+          __dashboardUid__: trading
+          __panelId__: "16"
+        isPaused: false
+      - uid: order-slo-slow-burn
+        title: "Order SLO slow burn"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "((sum(rate(http_server_requests_seconds_count{application=\"order\", uri=\"/api/orders\", method=\"POST\", outcome=\"SERVER_ERROR\"}[6h])) or vector(0)) / sum(rate(http_server_requests_seconds_count{application=\"order\", uri=\"/api/orders\", method=\"POST\"}[6h])) / 0.005) > 6 and ((sum(rate(http_server_requests_seconds_count{application=\"order\", uri=\"/api/orders\", method=\"POST\", outcome=\"SERVER_ERROR\"}[30m])) or vector(0)) / sum(rate(http_server_requests_seconds_count{application=\"order\", uri=\"/api/orders\", method=\"POST\"}[30m])) / 0.005) > 6 or vector(0)"
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "POST /api/orders burns the 30-day error budget 6x too fast"
+          description: "SLO: 99.5% of POST /api/orders succeed over 30 days. The 5xx ratio over both 6 h and 30 min is above 6 times the budget (5% of the budget in 6 hours). Burn rate: {{ $values.B.Value }}."
+          __dashboardUid__: trading
+          __panelId__: "16"
+        isPaused: false
+  - orgId: 1
+    name: funds
+    folder: Crypto Trading
+    interval: 1m
+    rules:
+      - uid: ledger-reconcile-diff
+        title: "Reconciliation difference"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "max(ledger_reconcile_diff_current)"
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $values.B.Value }} open reconciliation difference(s) between the ledger and Alpaca"
+          description: "ReconcileService found PLATFORM balances that differ from Alpaca beyond the tolerance. Review and confirm them on the admin reconciliation page (POST /api/admin/reconcile-diffs/{id}/confirm)."
+          __dashboardUid__: platform-funds
+          __panelId__: "15"
+        isPaused: false
+      - uid: ledger-invariant
+        title: "Ledger invariant broken"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "max by (invariant) (ledger_invariant_violations)"
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Ledger invariant {{ $labels.invariant }} is broken ({{ $values.B.Value }} violation(s))"
+          description: "The invariant check (InvariantCheckJob, design.md 5.4.4) found violations. Stop admin fund operations and investigate ledger_entry."
+          __dashboardUid__: platform-funds
+          __panelId__: "17"
+        isPaused: false
+      - uid: platform-funds-low
+        title: "Platform funds low"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "max(platform_openings_left)"
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: lt, params: [10]}}]
+        noDataState: OK
+        execErrState: Error
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PLATFORM USD covers only {{ $values.B.Value }} more account opening(s)"
+          description: "platform_funds_available{asset=\"USD\"} is below 10 times the opening amount (ledger.provision.amount); platform_openings_left is that ratio, so the rule does not repeat the amount. Pending for 1 minute: the gauge reads 0 until PlatformGaugesJob first refreshes it (30 s after ledger starts)."
+          __dashboardUid__: platform-funds
+          __panelId__: "12"
+        isPaused: false
+      - uid: account-provision-insufficient
+        title: "Account opening without funds"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "sum(increase(account_provision_total{result=\"insufficient_platform_funds\"}[5m]))"
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Accounts could not be funded: PLATFORM has too little USD"
+          description: "New users were left in INSUFFICIENT_PLATFORM_FUNDS (design.md 5.1.1 step 4). Add funds to PLATFORM, then grant the users their funds (POST /api/admin/users/{id}/funds)."
+          __dashboardUid__: platform-funds
+          __panelId__: "11"
+        isPaused: false
+  - orgId: 1
+    name: platform
+    folder: Crypto Trading
+    interval: 1m
+    rules:
+      - uid: outbox-stuck
+        title: "Outbox stuck"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "max by (application, table) (outbox_stuck_current)"
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.application }}: {{ $values.B.Value }} stuck message(s) in {{ $labels.table }}"
+          description: "Messages of the outbox table failed to reach Kafka at least crypto-trading.outbox.alert-attempts times (delivery keeps retrying); the table's last_error column has the cause."
+          __dashboardUid__: service-instances
+          __panelId__: "31"
+        isPaused: false
+      - uid: kafka-consumer-lag
+        title: "Kafka consumer lag"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "sum by (consumergroup) (kafka_consumergroup_lag{consumergroup!~\".+-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\"})"
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: gt, params: [10000]}}]
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer group {{ $labels.consumergroup }} lags {{ $values.B.Value }} messages"
+          description: "Lag above 10000 for 5 minutes, also while the consumer is stopped. Groups ending in a random UUID are left out: every push / strategy instance reads from the end with its own group, and the group of a stopped instance keeps its lag until Kafka expires it."
+          __dashboardUid__: middleware
+          __panelId__: "7"
+        isPaused: false
+      - uid: audit-chain-broken
+        title: "Audit chain broken"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "max by (partition) (audit_chain_broken)"
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Audit hash chain {{ $labels.partition }} is broken"
+          description: "The chain check (ChainCheckJob or POST /api/admin/audit-chain/check) found a record whose hash does not match; see audit_chain_check for the first broken record."
+          __dashboardUid__: audit
+          __panelId__: "14"
+        isPaused: false
+      - uid: autoscaling-at-max
+        title: "Scaled to maximum"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: "max by (namespace, horizontalpodautoscaler) (kube_horizontalpodautoscaler_status_current_replicas) >= on (namespace, horizontalpodautoscaler) max by (namespace, horizontalpodautoscaler) (kube_horizontalpodautoscaler_spec_max_replicas)"
+              instant: true
+              range: false
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: reduce, expression: A, reducer: last}
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.horizontalpodautoscaler }} has run at its maximum replicas for 10 minutes"
+          description: "The HPA (created by KEDA) cannot add replicas. Raise maxReplicaCount or find the bottleneck. Metrics from kube-state-metrics: no data before P9 (k3d)."
+          __dashboardUid__: autoscaling
+          __panelId__: "5"
+        isPaused: false

@@ -155,7 +155,7 @@ class LeaderFailoverIntegrationTest {
                 "alpaca-mock",
                 port,
                 List.of("-jar", System.getProperty("failover.alpaca-mock-jar")),
-                List.of("--server.port=" + port, "--mock.websocket-port=-1"));
+                List.of("--server.port=" + port, "--mock.websocket-port=-1", "--mock.replay.align-start=false"));
         processes.add(mock);
         mock.awaitHttp("/actuator/health", Duration.ofSeconds(60));
         return mock;

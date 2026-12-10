@@ -132,6 +132,7 @@
 **Checklist：**
 - [ ] 每个服务都有 ScaledObject
 - [ ] 场景 10、12 通过
+- [ ] 告警"Scaled to maximum"（P8-T08 只建了规则，本地没有 kube-state-metrics）演练：压测时把一个服务的 `maxReplicaCount` 调小，持续 10 分钟后触发，压测结束后恢复
 - [ ] 缩容平稳、无抖动
 
 ---

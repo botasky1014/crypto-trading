@@ -95,7 +95,7 @@ curl -X POST localhost:8099/admin/faults/disconnect -d '{"stream":"trade-updates
 
 - 文件格式见 [replay-format.md](replay-format.md)。默认文件 `classpath:replay/replay-default.jsonl.gz`（`tools/alpaca-mock/src/main/resources/replay/`，1.8 MB）是 P2-T09 从模拟盘录制的 10 分钟：5 个交易对的成交、报价、订单簿、分钟 K 线（2026-12-06 10:59–11:09 UTC），默认循环回放。
 - 换文件或倍速：`MOCK_REPLAY_FILE=file:/recordings/<文件>.jsonl.gz MOCK_REPLAY_SPEED=10 scripts/dev.sh up mock`（Compose 把仓库的 `recordings/` 只读挂载到 `/recordings`）。
-- 属性：`mock.replay.enabled`、`file`、`speed`（1 = 原速）、`loop`（默认 true，读完从头再来）、`shift-timestamps`（默认 true）。
+- 属性：`mock.replay.enabled`、`file`、`speed`（1 = 原速）、`loop`（默认 true，读完从头再来）、`shift-timestamps`（默认 true）、`align-start`（默认 true，每轮开始前最多等 1 分钟，让平移后的时间等于当前时间，见 `replay-format.md`）。
 
 ## 不支持的部分
 

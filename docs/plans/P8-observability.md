@@ -258,13 +258,91 @@
 - 按 design.md 9.4 用文件定义全部告警规则（Grafana Alerting provisioning）。
 - 逐条演练：停止 market-data（行情中断）、mock 注入下单超时（订单卡住）、篡改审计记录（审计链断裂）、把 PLATFORM 余额调低（资金池不足）等，确认告警触发与恢复。
 
+**实现记录（2026-12-10）：**
+- 通知渠道（用户决定）：只在 Grafana 中查看（Alerting → Alert rules、Overview 大盘的 "Current alerts" 面板），不配置联系点。
+- 规则文件 `deploy/grafana/provisioning/alerting/alerts.yml`（Grafana 文件 provisioning，界面里只读；改了要重启 Grafana），文件夹 `Crypto Trading`，4 个组（market-data、trading、funds、platform），每 1 分钟求值。每条规则：A = PromQL 即时查询，B = A 的最后值，C = B 上的阈值（条件）；标签 `severity`（critical / warning），注释 `summary` / `description`（带当前值和标签），`__dashboardUid__` + `__panelId__` 指向对应大盘面板（Grafana 要求两者同时有）。没有数据时一律为正常（OK），只有"行情中断"在没有数据时也触发（查询带 `or vector(0)`）。
+- 9.4 的 12 条告警对应 13 条规则（下单 SLO 拆成快、慢两条燃烧率）：
+
+| 规则 | 查询 / 条件 | 持续 |
+| --- | --- | --- |
+| Market data outage | `sum(increase(md_messages_total[2m])) or vector(0)` < 1 | 0 |
+| Market data latency | `md_e2e_latency_seconds` P99（5 分钟速率）> 2 秒 | 5m |
+| Orders stuck in UNKNOWN | `max(order_unknown_current)` > 0 | 5m |
+| Order SLO fast burn | `POST /api/orders`（order）5xx 比例 / 0.005，1 小时和 5 分钟都 > 14.4 | 2m |
+| Order SLO slow burn | 同上，6 小时和 30 分钟都 > 6 | 15m |
+| Reconciliation difference | `max(ledger_reconcile_diff_current)` > 0 | 0 |
+| Ledger invariant broken | `max by (invariant) (ledger_invariant_violations)` > 0 | 0 |
+| Platform funds low | `max(platform_openings_left)` < 10（等价于 USD 可用 < 10 × 开户金额，规则不重复写开户金额） | 1m |
+| Account opening without funds | `increase(account_provision_total{result="insufficient_platform_funds"}[5m])` > 0 | 0 |
+| Outbox stuck | `max by (application, table) (outbox_stuck_current)` > 0 | 0 |
+| Kafka consumer lag | `sum by (consumergroup) (kafka_consumergroup_lag)`（去掉以随机 UUID 结尾的组）> 10000 | 5m |
+| Audit chain broken | `max by (partition) (audit_chain_broken)` > 0 | 0 |
+| Scaled to maximum | HPA 当前副本数 ≥ 最大副本数（kube-state-metrics） | 10m |
+
+- 两处偏离 design.md 9.4 的地方由用户决定：
+  - 行情中断不只看成交：alpaca-mock 的录制在 10 分钟里有一段 159 秒没有成交（真实行情的冷门时段也会这样），只看 `md.trades` 每 10 分钟误报一次；改为 Leader 发出的任何行情消息（成交、报价、订单簿、K 线）2 分钟内为 0。design.md 9.4 已改。
+  - 行情延迟：alpaca-mock 回放时把时间戳平移整数分钟，消息的 `t` 比当前时间早 0 到 59 秒，所以对着 mock 的 P99 一直在 28 到 30 秒，告警会一直触发。改了 mock：新属性 `mock.replay.align-start`（默认 true），每一轮开始前最多等 1 分钟，等到平移后的时间等于当前时间再发（`ReplayServiceImpl.Shift`，单元测试 `ReplayShiftTest`）；`ReplayEndToEndTest` 和 market-data 的 `LeaderFailoverIntegrationTest` 设为 false（立即开始，不改变它们的时长）。修改后 P99 0.77 秒、P50 0.17（ticker）/ 0.32 秒（订单簿，含推送合并的 250 / 500 ms）。
+- 规则设计上的取舍：
+  - 消费积压去掉以随机 UUID 结尾的组（market-data 推送、strategy 运行时每个实例一个、从末尾读），停掉的实例留下的组会一直有积压；不按"有成员"过滤，因为停掉的消费服务也没有成员，而这正是要报的情况。
+  - 资金池不足持续 1 分钟：ledger 启动后到 `PlatformGaugesJob` 第一次刷新（30 秒）之间 `platform_openings_left` 是 0，演练时 ledger 重启触发过一次误报。
+- "Outbox stuck"要有面板可指：服务实例大盘加了一行 "Outbox"（stuck 和 pending / 最老消息年龄两个面板）。
+
+**演练结果（2026-12-10，UTC，时间是 Grafana 规则状态变化，告警状态监视脚本每 10 秒取一次）：**
+
+| 告警 | 怎么触发 | 触发 | 怎么恢复 | 恢复 |
+| --- | --- | --- | --- | --- |
+| Market data outage | 01:16:16 停掉 market-data | 01:18:45 | 01:22 重启 market-data | 01:23:36 |
+| Kafka consumer lag | 01:16:34 新建消费组 `alert-drill`，把 `md.quotes` 的偏移设为末尾 − 3000（积压 15361） | 01:22:16（pending 01:17:24） | 01:24:27 删除该组 | 01:26:19 之前 |
+| Ledger invariant broken | 01:22:24 把一个用户的 USD `available` 加 0.001（不经过分录），巡检的 cron 临时改为每分钟（环境变量 `LEDGER_INVARIANTCHECK_CRON`） | 01:23:06，实例 `invariant="3"` | 01:24:27 减回 0.001 | 01:26:19 之前 |
+| Audit chain broken | 01:22:24 以超级用户 + `session_replication_role = replica` 把分区 0 第 8 条记录的 `result` 改为 `FAILURE`，链校验 cron 临时改为每分钟（`AUDIT_CHAINCHECK_CRON`） | 01:24:17，实例 `partition="0"`；日志 "partition 0 is BROKEN at seq 8: content does not match its hash" | 01:24:27 改回 | 01:25:15 校验通过，01:26:19 之前恢复 |
+| Outbox stuck | 01:27:54 往 ledger 的 `outbox` 插入一条无法编码的消息（类型不存在，`attempts = 9`） | 01:29:19（第 10 次失败，`ledger: 1 stuck message(s) in outbox`） | 01:29:22 删除这一行 | 01:30:18 |
+| Platform funds low（误报） | 无意中触发：ledger 重启后 30 秒内 gauge 为 0 | 01:17:14 | 01:18:14 gauge 刷新 | 之后规则改为持续 1 分钟 |
+| Reconciliation difference | 已有的 3 笔差异（2026-12-08 起一直未处理：BTC 0.486、ETH 5、USD 626；alpaca-mock 的账户在内存里，每次重启都回到同一个初始状态，所以差额不变）。03:47 管理页"立即对账"刷新为当前值（USD 657.57、BTC 0.4858、ETH 5） | 03:47:38 | 管理员确认 3 笔差异（用户同意），再对账一次结果为一致 | 03:49:16 之前 |
+| Order SLO fast burn | 03:50:48 给 `"order".orders` 加一个 BEFORE INSERT 触发器直接报错，`POST /api/orders` 返回 500：8 次失败、2 次成功 | 03:53:59（pending 03:51:57） | 03:51:32 删除触发器和函数（没有留下订单） | 03:56:54 |
+| Order SLO slow burn | 同上 | 04:06:55（pending 03:51:57，持续 15 分钟） | 同上，30 分钟窗口移出失败请求 | 04:22:02 |
+| Market data latency | 03:49:26 起 8 分钟，market-data 每 4 秒 `SIGSTOP` 3 秒（交易页开着）；之前 P99 0.71 秒 | 03:55:30，P99 约 3.7 秒 | 03:57:29 结束冻结 | 04:02:37（5 分钟速率窗口） |
+| Orders stuck in UNKNOWN | mock 故障 `delay_ms: 8000`（超过下单 5 秒、查询 3 秒超时）+ `drop_rate: 1`，然后在交易页下一笔市价买单（订单 488，03:50:23 变 UNKNOWN）。只有 `delay_ms` 时订单 485 照样经成交回报流变成 FILLED，不会卡住 | 03:56:00（共 5 笔 UNKNOWN，其余 4 笔是运行中策略的订单） | 03:56:09 清除故障 | 03:57:04，5 笔都由恢复任务补成 FILLED |
+| Platform funds low | 04:03 在"业务配置"页把 `ledger.provision.amount` 改为 100000（`platform_openings_left` 变 0） | 04:05:14 | 04:14 改回 1000（可开户 68） | 04:15:28 之前 |
+| Account opening without funds | 开户金额 100000 期间用户注册新账号 packy，开户结果 `insufficient_platform_funds`，状态 `INSUFFICIENT_PLATFORM_FUNDS` | 04:11:54 | 管理员给 packy 补发 1000 USD（变为 `FUNDED`） | 04:15:28 之前 |
+| Scaled to maximum | 本地没有 kube-state-metrics，规则始终无数据（正常）；演练放到 P9-T09（已加进其 checklist） | | | |
+
+- 清理：删除了 P3 时 `@KafkaListener` 的 `id` 被当作消费组留下的两个旧组 `bar-store-1m`、`bar-store-agg`（用户同意；没有成员，积压 1.7 万 / 5 万，会一直触发消费积压告警）。
+- 新发现的对账差异：04:00 的整点对账报 USD 0.0155（超过 0.01 容差），来自手续费估算与 Alpaca 的差异（design.md 5.4.5 第 2 步的每日调整还没做）。按用户决定先不确认，作为提醒；每日手续费调整补为 P8-T09。
+- 03:41 本机重启，Docker 里的容器全部退出（255），服务和 web 开发服务器都停了。`scripts/dev.sh up core mq obs obs-extra mock` 时 kafka-exporter 比 Kafka 先启动、连接失败退出，`dev.sh` 因此在初始化步骤之前停下；再执行一次就好（幂等）。mock 再次回到初始账户。
+
 **Checklist：**
-- [ ] 通知渠道已由用户决定
-- [ ] 每条告警都演练过并记录结果
+- [x] 通知渠道已由用户决定
+- [x] 每条告警都演练过并记录结果（"Scaled to maximum" 只能在 P9-T09 演练，已加进那里的 checklist）
 
 ---
 
-## P8-T09 诊断工具文档
+## P8-T09 每日手续费调整
+
+**背景：** design.md 5.4.5 规定手续费"先估后调"，第 1 步（成交时按估算费率记 `FEE`）在 P5-T05 实现，第 2 步（每日按 Alpaca 的实际手续费修正）一直没有任务，`LedgerService.adjustFee` 只有测试调用。估算和 Alpaca 不一致的部分（例如卖单的 USD 手续费取整方式，P5-T12 未观察到）会累积成对账差异：P8-T08 演练时整点对账报了一笔 0.0155 USD 的差异（超过 0.01 的容差）。用户决定在这里补上（2026-12-10）。
+
+**实现要点：**
+- ledger `job/FeeAdjustJob`：每日一次（Spring cron `ledger.fee-adjust.cron`，UTC，写进 Nacos `ledger.yaml`），ShedLock，调用 Alpaca 前申请 `BACKGROUND` 令牌，经 `AlpacaTradingApi` 分页拉取前一个 UTC 日的 `CFEE` 活动（mock 也提供）。
+- 匹配（design.md 5.4.5 第 2 步）：`CFEE` 活动带的是 Alpaca 订单 ID，要对应到平台订单和用户。先确认 ledger 现有的数据够不够（`OrderEvent` 有 `alpacaOrderId`，ledger 目前是否保存还要看）；需要新增表或字段、或者要调用 order 的内部接口时，先停下来问用户。能匹配的：按订单、资产比较实际手续费之和与 ledger 已记的 `FEE` 之和，差额经 `adjustFee` 记该用户的 `FEE_ADJUST`（多收为退还）；匹配不到的差额记 PLATFORM。
+- 幂等：每条活动只处理一次（按活动 ID 去重，表结构写进 ledger 的 Flyway）；同一天重跑不重复记账；任务失败只记日志和对账可见的状态，下次运行补上。
+- 审计：`FEE_ADJUST`（资源类型 `BALANCE`，design.md 5.9.1 已列出），放在 `service.impl` 的单独 bean 上（切面只对代理调用生效）。
+- 指标：如需新的指标（例如调整结果计数），先改 design.md 9.3，再加到 `LedgerMetrics` 和 `MetricCatalog`。
+- 文档：design.md 5.4.5 的实现说明、CLAUDE.md 的 ledger 一节。
+
+**验证：**
+- 单元测试：匹配和差额计算（多笔成交、部分匹配、无法匹配、实际少于估算、实际为 0）。
+- 集成测试（`LedgerTestInfrastructure` + alpaca-mock 或 WireMock 的活动样例）：调整后用户余额与 Alpaca 手续费一致，重跑不重复，`assertConsistent` 成立。
+- 对着 alpaca-mock：下几笔买单、卖单后执行任务，再手动对账（`POST /api/admin/reconcile/run`），不再因手续费出现差异；P8-T08 留下的那笔 0.0155 USD 差异按此处理或说明原因。
+
+**停止条件：** Alpaca（或 mock）的 `CFEE` 活动无法可靠地对应到订单；需要改 order 的事件或接口；实测发现手续费规则与 design.md 5.4.5 不符。
+
+**Checklist：**
+- [ ] 每日任务上线，重跑幂等
+- [ ] 能匹配的差额记 `FEE_ADJUST`，不能匹配的记 PLATFORM
+- [ ] 对账不再因手续费出现差异
+
+---
+
+## P8-T10 诊断工具文档
 
 **实现要点：** `docs/operations/diagnostics.md`：Arthas 的常用命令（`watch`、`trace`、`thread`）与在本地 / k3d Pod 中的使用方法；JFR 录制与分析虚拟线程 pinning 的方法；以"订单卡在 SUBMITTING"为例演示一次排查。
 
@@ -273,7 +351,7 @@
 
 ---
 
-## P8-T10 每日 E2E 工作流
+## P8-T11 每日 E2E 工作流
 
 **实现要点：** `.github/workflows/e2e.yml`：每日定时 + 手动触发；在 GitHub 运行器上用 Compose 启动全部中间件、mock 与服务，运行 Playwright 全部用例；失败时上传截图、录像和服务日志。
 
@@ -289,4 +367,5 @@
 - [ ] 9 个大盘齐全
 - [ ] 场景 11 通过
 - [ ] 告警全部演练过
+- [ ] 每日手续费调整上线（P8-T09）
 - [ ] 每日 E2E 工作流已提交

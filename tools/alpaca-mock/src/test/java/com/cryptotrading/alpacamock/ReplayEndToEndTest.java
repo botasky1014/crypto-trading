@@ -83,6 +83,8 @@ class ReplayEndToEndTest {
         registry.add("mock.replay.enabled", () -> "true");
         registry.add("mock.replay.file", () -> RECORDING.toUri().toString());
         registry.add("mock.replay.loop", () -> "false");
+        // Start at once (not on the next aligned second within a minute).
+        registry.add("mock.replay.align-start", () -> "false");
     }
 
     @AfterEach
