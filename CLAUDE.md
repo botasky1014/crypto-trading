@@ -8,6 +8,7 @@
 - `docs/plan.md`：实施总览，含执行规则、端口表（§4）、关键场景对应表（§7）、进度。
 - `docs/plans/P<n>-*.md`：各阶段任务，每个任务都有 checklist、验证步骤和停止条件。
 - `docs/setup/`：本机环境准备；`docs/verification/`：验证记录（兼容性、内存实测、Alpaca 模拟盘实测）。
+- `docs/operations/diagnostics.md`：Arthas（`scripts/arthas.sh`）、JFR、排查示例（P8-T10）。
 - `docs/alpaca-mock/`：alpaca-mock 接口与故障注入、回放格式、alpaca-probe 用法。
 - `deploy/keycloak/README.md`：realm、开发账号、服务 client。
 
@@ -54,6 +55,7 @@
 | 归档过期审计分区 | `scripts/audit-archive.sh [--dry-run]`（手动，需要 `core`，输入 `archive` 确认；见下文 audit-service） |
 | 业务指标实测（P8-T04） | `./gradlew :libs:common-observability:metricsCheck`（需要服务在运行；抓取 Prometheus 目标中正在运行的服务，对照 design.md 9.3） |
 | 新服务自动接入（关键场景 11，P8-T07） | `scripts/check-observability.sh [服务名] [端口]`（默认 observability-probe 8090；需要 `core obs` 和 `./gradlew :tools:observability-probe:bootRun`） |
+| Arthas（P8-T10） | `scripts/arthas.sh <服务名或 pid> [-c '命令;stop']`（首次下载到 `~/.arthas`；`thread` 看不到虚拟线程，用 `stack` / `trace` 或 `jcmd <pid> Thread.dump_to_file -format=json`，见 `docs/operations/diagnostics.md`） |
 | E2E 冒烟测试 | `pnpm -C web e2e`（需要 `core mq mock` 与 account、ledger、gateway、market-data、order、risk、audit-service、strategy 在运行；失败时截图、录像在 `web/test-results/`） |
 
 新增服务时，在 `deploy/compose/prometheus/targets/*.json` 里加一条抓取目标（`host.docker.internal:<端口>`，带标签 `"labels": {"application": "<spring.application.name>"}`，`up` 才有服务名），并依赖 `libs:common-observability`（Actuator、Prometheus 指标、公共标签、ECS JSON 日志，零配置）。Grafana 大盘只改 `deploy/grafana/dashboards/*.json`，标题和面板名用英文。

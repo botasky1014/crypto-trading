@@ -105,6 +105,7 @@
 - [ ] 服务自动发现
 - [ ] 关键场景 11 在 k3d 中通过（`scripts/check-observability.sh`）
 - [ ] 大盘与告警复用 P8 文件
+- [ ] Pod 内按 `docs/operations/diagnostics.md` 第 2.2 节实测 Arthas（`kubectl debug` 临时容器）和 JFR，结果补进该文档（P8-T10 留下：服务镜像是 JRE，没有 `jcmd` 和 attach 模块）
 
 ---
 

@@ -354,8 +354,15 @@
 
 **实现要点：** `docs/operations/diagnostics.md`：Arthas 的常用命令（`watch`、`trace`、`thread`）与在本地 / k3d Pod 中的使用方法；JFR 录制与分析虚拟线程 pinning 的方法；以"订单卡在 SUBMITTING"为例演示一次排查。
 
+**实现记录（2026-12-10）：**
+- `docs/operations/diagnostics.md`；`scripts/arthas.sh`（用户决定由脚本下载 Arthas 4.3.6：Maven Central，校验 SHA-1，解压到 `~/.arthas`，用目标进程自己的 java 运行）。
+- 实测：Arthas 在 JDK 25 上连 order 正常（`version`、`thread`、`trace`、`watch`、`stack`、`stop`）。发现服务的 `@Scheduled` 任务跑在虚拟线程上，Arthas `thread` 看不到，文档改用 `jcmd Thread.dump_to_file` 和插桩类命令。
+- JFR：order、strategy 各录 60 秒，market-data、strategy 各录 10 分钟（阈值 1 ms），都没有 pinning；指标显示 market-data 4 次、strategy 3 次、ledger 1 次，均在启动阶段。分析方法用最小例子（`<clinit>` 中阻塞）演示，同时确认 JDK 25 中 `synchronized` 里阻塞不再 pinning。
+- "订单卡在 SUBMITTING"：alpaca-mock `delay_ms: 4000` + 交易页市价单（订单 580），依次用数据库、Loki、Tempo、Arthas、`jcmd` 定位到 `POST /v2/orders`，结果写进文档。
+- k3d Pod 中的用法（服务镜像是 JRE，用 `kubectl debug` 临时 JDK 容器）还不能实测，加进 P9-T07 的 checklist。
+
 **Checklist：**
-- [ ] 文档中的示例实际执行过
+- [x] 文档中的示例实际执行过（k3d 部分在 P9-T07）
 
 ---
 

@@ -11,6 +11,7 @@
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
+| [docs/operations/diagnostics.md](docs/operations/diagnostics.md) | 诊断工具：Arthas、JFR（虚拟线程 pinning）、"订单卡在 SUBMITTING"排查示例 |
 | [docs/verification/](docs/verification/) | 验证记录（版本兼容性、内存实测、Alpaca 模拟盘实测结论） |
 | [deploy/keycloak/README.md](deploy/keycloak/README.md) | Keycloak realm、开发账号、client 与服务间认证 |
 | [CLAUDE.md](CLAUDE.md) | 给 AI 编码助手的工作规则 |
@@ -181,6 +182,7 @@
 | `scripts/kafka-topics.sh` | 创建 / 校正 Kafka Topic 及死信 Topic（`--check` 只比较） |
 | `scripts/schema-register.sh` | 向 Apicurio 注册 Avro Schema 并设置 `BACKWARD` 兼容规则（`--dry-run` 只检查） |
 | `scripts/alpaca-probe.sh` | 运行 alpaca-probe |
+| `scripts/arthas.sh` | 用 Arthas 连接本机运行的服务（`scripts/arthas.sh order -c 'thread -n 3;stop'`；首次运行从 Maven Central 下载 Arthas，见 [docs/operations/diagnostics.md](docs/operations/diagnostics.md)） |
 | `scripts/check-no-chinese.sh` | 检查代码中没有中文（Markdown 和前端中文语言包除外；`./gradlew build` 会执行） |
 | `scripts/check-no-audit-markers.sh` | 检查代码中没有遗留的 `// AUDIT:` 标注（P6-T04 起一律用 `@Audited`；`./gradlew build` 会执行） |
 
