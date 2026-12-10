@@ -281,3 +281,17 @@ design.md 10.1 对可观测性 6 个组件的估算是 1.3 GB：实测 `docker s
 - Collector 比 P8-T01 多约 22 MiB（尾部采样要把 Trace 在内存里留到 `decision_wait` 结束），离 `memory_limiter` 的 140 MiB 还远。
 - Tempo 的 `docker stats` 接近上限，但其中一半以上是页缓存（块文件），anon 只有 103 MiB，没有 OOM 或重启；不需要调整。默认 10% 采样时写入量更小。
 - 服务导出失败（Collector 停掉）不影响业务：OTel SDK 的批处理导出器只记日志、丢弃 span。
+
+## P8-T05：`obs-extra`（中间件 exporter）（2026-12-10）
+
+`core mq obs obs-extra mock` + 8 个服务（bootRun），exporter 启动约 3 分钟后读数（anon 读法同 P8-T01）：
+
+| 组件 | `docker stats` | anon（实际） | 容器上限 |
+| --- | --- | --- | --- |
+| postgres-exporter | 23 MiB | 15 MiB | 64 MiB |
+| redis-exporter | 15 MiB | 10 MiB | 64 MiB |
+| kafka-exporter | 23 MiB | 15 MiB | 64 MiB |
+| prometheus（加了 `middleware` 任务，head series 约 3.3 万） | 143 MiB | 139 MiB | 384 MiB |
+
+- 三个 exporter 合计约 40 MiB anon。Prometheus 比 P8-T01 的 89 MiB 多约 50 MiB：一半来自中间件的约 1.4 万条序列（PostgreSQL 每张表、每个超表分块一组，Kafka 每个分区、每个消费组一组），一半来自 P8-T01 之后接入的服务指标。离上限还有余量。
+- 内存紧张时不启动 `obs-extra` 即可，Nacos、Keycloak 的指标仍然有（它们自己提供端点）。

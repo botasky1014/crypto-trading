@@ -155,8 +155,26 @@
 
 **实现要点：** Compose 增加子 profile `obs-extra`：Kafka、PostgreSQL、Redis 的 exporter；Nacos 与 Keycloak 自带的指标端点加入 Prometheus 目标文件。内存紧张时可不启动 `obs-extra`。
 
+**实现记录（2026-12-10）：**
+- Compose 新 profile `obs-extra`（`scripts/dev.sh` 的 `ALL_PROFILES` 加了它）：
+  - `postgres-exporter`（`quay.io/prometheuscommunity/postgres-exporter:v0.21.1`）：开了 `stat_statements`（慢查询，按耗时取前 100 条）和 `long_running_transactions`。登录角色 `metrics_exporter`（密码 `DB_PASSWORD_PG_EXPORTER`，`.env.example` 已加）由 `dev.sh` 的 `DB_ROLES` 创建，新模式 `monitor`：只读事务 + `pg_monitor` + 所在 schema（`public`）的 USAGE，不能读业务表。PostgreSQL 的 `shared_preload_libraries` 加了 `pg_stat_statements`（`up core` 时重建容器），扩展由 `dev.sh` 在 `crypto` 库中创建（`CREATE EXTENSION IF NOT EXISTS`）。
+  - `redis-exporter`（`oliver006/redis_exporter:v1.99.0-alpine`）：内存、命中 / 未命中（命中率）、连接数、键数。
+  - `kafka-exporter`（`danielqsj/kafka-exporter:v1.12.0`，`--kafka.version=3.9.0`）：各 Topic 分区的 offset（吞吐）、消费组积压。Kafka 本身没有 Prometheus 端点，不另加 JMX exporter（多一个 JVM）。
+  - 三个镜像都支持 `linux/arm64`，各限 64 MiB，不发布端口（只有 Prometheus 读）。
+- `dev.sh up ... obs-extra` 要求 `core`、`mq`、`obs` 在同一命令中给出或已经在运行，否则报错退出；单独 `up obs-extra` 时也会补建 `metrics_exporter` 角色（`core` 在它出现之前启动的情况）。
+- Prometheus 新抓取任务 `middleware`（`deploy/compose/prometheus/prometheus.yml`，Compose 网络内的静态目标）：`nacos:8848/nacos/actuator/prometheus`、`keycloak:9000/metrics`（`KC_METRICS_ENABLED` 已在 P1 打开）和三个 exporter，`application` 标签分别是 `nacos`、`keycloak`、`postgres`、`redis`、`kafka`，P8-T06 的中间件大盘按它过滤。没启动 `obs-extra` 时三个 exporter 目标显示为 down。没有放进 `targets/*.json`：那里的目标走 `services` 任务（`/actuator/prometheus`，`honor_labels`），`metricsCheck` 也会读它们。
+- 实现中碰到：PostgreSQL 保留 `pg_` 开头的角色名（所以叫 `metrics_exporter`）；`crypto` 库的 `public` schema 只对 `market` 开放 USAGE，exporter 调不到 `pg_stat_statements(boolean)`（报"函数不存在"），所以 `monitor` 模式要授 schema 的 USAGE。
+
+**验证结果（2026-12-10）：**
+- `scripts/dev.sh up core mq obs obs-extra` 成功，三个 exporter 健康；再单独执行 `scripts/dev.sh up obs-extra` 也成功（`core` 已在运行）。
+- Prometheus `/api/v1/targets?scrapePool=middleware`：5 个目标全部 `up`。
+- 抽查查询（8 个服务在运行）：`kafka_brokers` = 1，`sum(rate(kafka_topic_partition_current_offset[5m]))` ≈ 7.4 条/秒，`kafka_consumergroup_lag` 62 条序列；`pg_up` = 1，`sum(pg_stat_activity_count)` = 84，`pg_stat_statements_seconds_total` 等 5 个慢查询指标各 100 条序列；`redis_up` = 1，`redis_memory_used_bytes` ≈ 1.8 MB，`redis_keyspace_hits_total` 有速率；`nacos_monitor` 28 条序列，Nacos、Keycloak 的 `jvm_memory_used_bytes`，Keycloak 的 `http_server_requests_seconds_count`。
+- 序列数：postgres 约 7,400（主要是每张表 / 超表分块的 `pg_stat_user_tables_*`，加慢查询）、kafka 4,144、keycloak 1,078、redis 965、nacos 332；Prometheus head series 共约 3.3 万。
+- 内存见 `docs/verification/memory.md` P8-T05：三个 exporter 的 anon 10–15 MiB，Prometheus anon 139 MiB（上限 384 MiB）。
+- `./gradlew build` 通过。
+
 **Checklist：**
-- [ ] 中间件指标在 Prometheus 中可见
+- [x] 中间件指标在 Prometheus 中可见
 
 ---
 

@@ -27,7 +27,7 @@
 | `ledger` | 8085 | 账本：PLATFORM 资金池、开户划拨、冻结 / 解冻、成交入账、分录、与 Alpaca 对账；余额与分录查询，资金池管理接口 | `core` `mq` `mock` |
 | `audit-service` | 8087 | 汇总各服务的审计事件（`audit.events`），只追加存储，每个 Kafka 分区一条 SHA-256 哈希链，每日校验；管理员审计查询 `/api/admin/audit-logs`、立即校验 `/api/admin/audit-chain/check`，用户的操作记录 `/api/me/activity` | `core` `mq` |
 
-- Profile：`core` = PostgreSQL、Redis、Nacos、Vault、Keycloak；`mq` = Kafka、Apicurio Registry、Kafka UI（需要 `core`）；`obs` = Prometheus、Grafana、Loki、Tempo、Alloy、OTel Collector；`mock` = alpaca-mock。
+- Profile：`core` = PostgreSQL、Redis、Nacos、Vault、Keycloak；`mq` = Kafka、Apicurio Registry、Kafka UI（需要 `core`）；`obs` = Prometheus、Grafana、Loki、Tempo、Alloy、OTel Collector；`obs-extra` = PostgreSQL、Redis、Kafka 的 exporter（需要 `core`、`mq`、`obs`，内存紧张时可不启动）；`mock` = alpaca-mock。
 - 每个服务的配置来自 Nacos（命名空间 `dev`，`common.yaml` + `<服务名>.yaml`，初始内容在 `deploy/nacos/dev/`），密钥来自 Vault（AppRole，role-id / secret-id 在 `.env.local`）和 `.env.local`；数据库是同一个 PostgreSQL 中各自的 schema 和登录角色。
 - 服务之间：order → risk 走 gRPC（`libs/risk-proto`）；account、order → ledger 走内部 HTTP 接口 `/internal/**`（`libs/ledger-api`，Keycloak client_credentials 令牌）；事件经 Outbox 写入 Kafka（Avro，`libs/events-schema`）。
 - 连接 Alpaca 的服务（market-data、order、ledger）默认连 alpaca-mock（Spring profile `mock`）。只有任务明确要求连真实模拟盘时，才用 `ALPACA_TARGET=paper` 启动，且同一时间只能有一个环境连接真实模拟盘。
@@ -131,7 +131,7 @@
    scripts/dev.sh up core obs
    ```
 
-   Prometheus：http://localhost:9090/targets；Grafana：http://localhost:3000，点 "Sign in with Keycloak"，用 Keycloak 中有 `admin` 角色的账号登录（开发账号 `admin`），首页就是 `Service Instances` 大盘；另有 `Market Data`、`Platform Funds`、`Trading`、`Audit` 大盘（`Audit` 直接查审计库，需要 audit-service 至少启动过一次以完成授权）。没有 `admin` 角色的用户会被拒绝。Grafana 内置管理员 `grafana-admin`（密码是 `.env.local` 的 `GRAFANA_ADMIN_PASSWORD`）只在应急时用，用法见 [P1 计划](docs/plans/P1-auth-gateway-frontend.md) 中 P1-T08 的说明。新服务要在 `deploy/compose/prometheus/targets/*.json` 中加抓取目标。
+   Prometheus：http://localhost:9090/targets；Grafana：http://localhost:3000，点 "Sign in with Keycloak"，用 Keycloak 中有 `admin` 角色的账号登录（开发账号 `admin`），首页就是 `Service Instances` 大盘；另有 `Market Data`、`Platform Funds`、`Trading`、`Audit` 大盘（`Audit` 直接查审计库，需要 audit-service 至少启动过一次以完成授权）。没有 `admin` 角色的用户会被拒绝。Grafana 内置管理员 `grafana-admin`（密码是 `.env.local` 的 `GRAFANA_ADMIN_PASSWORD`）只在应急时用，用法见 [P1 计划](docs/plans/P1-auth-gateway-frontend.md) 中 P1-T08 的说明。新服务要在 `deploy/compose/prometheus/targets/*.json` 中加抓取目标。中间件的指标：Nacos、Keycloak 自带（`core` 就有），PostgreSQL、Redis、Kafka 要再启动 `scripts/dev.sh up core mq obs obs-extra`，都在 Prometheus 的 `middleware` 任务里（`application` 标签为 `nacos`、`keycloak`、`postgres`、`redis`、`kafka`）。
 
    链路与日志（P8 起）：服务把 Trace 用 OTLP 发到 OTel Collector（`localhost:4317` / `4318`），Collector 转给 Tempo（http://localhost:3200）；Alloy 把仓库根目录 `logs/*.json`（服务在 `dev` profile 下写的 JSON 日志，已忽略）送进 Loki（http://localhost:3100），Alloy 调试界面 http://localhost:12345。在 Grafana Explore 中，日志行的 "View trace" 跳到 Tempo，Trace 的 "Logs for this trace" 跳回 Loki，指标面板的 Exemplar 跳到 Trace。Collector 做尾部采样：错误和慢请求（> 1 秒）全部保留，其余保留 10%；本地排查时可以用 `OTEL_SAMPLING_PERCENTAGE=100 scripts/dev.sh up obs` 临时全部保留（否则大部分 Exemplar 指向的 Trace 已被丢弃）。服务的导出地址在 Nacos `common.yaml`。用 `./gradlew :services:<name>:bootRun`（或 IntelliJ 运行配置）启动的服务带 profile `dev`，日志同时写到 `logs/<服务名>.json`；Keycloak 的日志（含登录等用户事件、管理事件）写到 `logs/keycloak.json`。在 Grafana Explore 中用 Loki 按 `{service_name="order"}`、`| trace_id="..."` 查询。`scripts/check-log-secrets.sh` 检查这些日志中有没有令牌、密钥。内存紧张时可以停掉不用的组件，见 [docs/verification/memory.md](docs/verification/memory.md) P8-T01。
 

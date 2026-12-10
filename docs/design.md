@@ -1258,6 +1258,7 @@ Compose profile：
 | `core` | PostgreSQL、Redis、Nacos、Keycloak、Vault |
 | `mq` | Kafka、Apicurio、Kafka UI |
 | `obs` | OTel Collector、Prometheus、Grafana、Tempo、Loki、Alloy |
+| `obs-extra` | PostgreSQL、Redis、Kafka 的 exporter（需要 `core`、`mq`、`obs`；内存紧张时可不启动） |
 | `mock` | alpaca-mock |
 
 ### 10.3 K8s（k3d）

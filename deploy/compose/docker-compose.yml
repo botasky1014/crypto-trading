@@ -5,6 +5,8 @@
 #   core  PostgreSQL + TimescaleDB, Redis, Nacos, Vault, Keycloak (P1-T01)
 #   mq    Kafka, Apicurio (API + console), Kafka UI       (P3-T01)
 #   obs   Prometheus, Grafana (P0-T07); OTel Collector, Tempo, Loki, Alloy (P8-T01)
+#   obs-extra  exporters of PostgreSQL, Redis and Kafka (P8-T05); needs core, mq and obs, optional when memory is
+#              short. Nacos and Keycloak serve their own metrics (scraped by Prometheus in any case).
 #   mock  alpaca-mock                                     (P2)
 #
 # All images are pinned and support linux/arm64. Ports are published on 127.0.0.1 only.
@@ -44,7 +46,9 @@ services:
       - -c
       - max_connections=200
       - -c
-      - shared_preload_libraries=timescaledb
+      # pg_stat_statements: query statistics for the exporter's slow query metrics (P8-T05); the extension is
+      # created by scripts/dev.sh.
+      - shared_preload_libraries=timescaledb,pg_stat_statements
       - -c
       - timescaledb.max_background_workers=4
     ports:
@@ -551,6 +555,54 @@ services:
       timeout: 3s
       retries: 20
       start_period: 10s
+
+  # ---- obs-extra (P8-T05): exporters for the middleware without metrics of their own, scraped by Prometheus
+  # (job `middleware`, deploy/compose/prometheus/prometheus.yml). No published ports: only Prometheus reads them.
+
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
+    profiles: [obs-extra]
+    command:
+      # Top queries by time from pg_stat_statements (slow queries, design.md 9.1).
+      - --collector.stat_statements
+      - --collector.long_running_transactions
+    environment:
+      # Role metrics_exporter (pg_monitor, read-only), created by scripts/dev.sh (DB_ROLES).
+      DATA_SOURCE_URI: postgres:5432/crypto?sslmode=disable
+      DATA_SOURCE_USER: metrics_exporter
+      DATA_SOURCE_PASS: ${DB_PASSWORD_PG_EXPORTER:?set in .env.local}
+      GOMEMLIMIT: 48MiB
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9187/"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.99.0-alpine
+    profiles: [obs-extra]
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set in .env.local}
+      GOMEMLIMIT: 48MiB
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9121/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+  kafka-exporter:
+    # Topic offsets and consumer group lag (design.md 9.1); the broker itself has no Prometheus endpoint.
+    image: danielqsj/kafka-exporter:v1.12.0
+    profiles: [obs-extra]
+    command:
+      - --kafka.server=kafka:19092
+      - --kafka.version=3.9.0
+    environment:
+      GOMEMLIMIT: 48MiB
+    mem_limit: 64m
 
   alpaca-mock:
     # Built from tools/alpaca-mock with Jib by `scripts/dev.sh up mock` (linux/arm64), never pulled.

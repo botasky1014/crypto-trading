@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Local middleware helper (Docker Compose).
 #
-#   scripts/dev.sh up <profile...>   start profiles (core, mq, obs, mock) and wait until healthy;
-#                                    mq needs core (Apicurio stores its data in PostgreSQL)
+#   scripts/dev.sh up <profile...>   start profiles (core, mq, obs, obs-extra, mock) and wait until healthy;
+#                                    mq needs core (Apicurio stores its data in PostgreSQL); obs-extra (exporters
+#                                    of PostgreSQL, Redis and Kafka) needs core, mq and obs, given or already running
 #   scripts/dev.sh down              stop all containers (volumes are kept)
 #   scripts/dev.sh ps                list containers and their health
 #   scripts/dev.sh stats             one-off memory / CPU snapshot
@@ -23,7 +24,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 COMPOSE_FILE="$ROOT_DIR/deploy/compose/docker-compose.yml"
 ENV_FILE="$ROOT_DIR/.env.local"
 ENV_EXAMPLE="$ROOT_DIR/.env.example"
-ALL_PROFILES=(core mq obs mock)
+ALL_PROFILES=(core mq obs obs-extra mock)
 # Keys of .env.example that you fill in yourself: never generated.
 USER_PROVIDED_KEYS=(ALPACA_KEY_ID ALPACA_SECRET_KEY)
 NACOS_API=http://127.0.0.1:8848/nacos
@@ -54,9 +55,12 @@ NACOS_ACCOUNTS=(
 # read-only transactions.
 #   audit_app      audit-service at runtime (P6-T03): role "audit" owns schema audit and runs Flyway
 #   grafana_audit  Grafana's PostgreSQL data source (P6-T10): SELECT on audit metadata, granted by audit-service
+#   metrics_exporter  PostgreSQL exporter (profile obs-extra, P8-T05); mode "monitor" = readonly + member of pg_monitor
+#                     + USAGE on its schema (statistics views and pg_stat_statements, no table data)
 DB_ROLES=(
   "audit_app|DB_PASSWORD_AUDIT_APP|audit"
   "grafana_audit|DB_PASSWORD_GRAFANA_AUDIT|audit|readonly"
+  "metrics_exporter|DB_PASSWORD_PG_EXPORTER|public|monitor"
 )
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -242,23 +246,36 @@ init_nacos_configs() {
 
 # Creates or updates the roles of DB_ROLES (idempotent).
 init_db_roles() {
-  local entry role key schema mode password readonly
+  local entry role key schema mode password readonly monitor
   for entry in "${DB_ROLES[@]}"; do
     IFS='|' read -r role key schema mode <<<"$entry"
     password="$(env_value "$key")"
     [ -n "$password" ] || die "$key is empty in .env.local"
-    readonly=off
+    readonly=off monitor=off
     [ "$mode" = readonly ] && readonly=on
+    [ "$mode" = monitor ] && readonly=on monitor=on
     compose exec -T postgres psql -v ON_ERROR_STOP=1 -q -U postgres -d crypto \
-      -v role="$role" -v pw="$password" -v schema="$schema" -v readonly="$readonly" >/dev/null <<'SQL'
+      -v role="$role" -v pw="$password" -v schema="$schema" -v readonly="$readonly" -v monitor="$monitor" \
+      >/dev/null <<'SQL'
 SELECT format('CREATE ROLE %I LOGIN', :'role')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role') \gexec
 ALTER ROLE :"role" WITH LOGIN PASSWORD :'pw';
 GRANT CONNECT ON DATABASE crypto TO :"role";
 ALTER ROLE :"role" SET search_path = :"schema";
 ALTER ROLE :"role" SET default_transaction_read_only = :'readonly';
+SELECT format('GRANT pg_monitor TO %I', :'role') WHERE :'monitor' = 'on' \gexec
+-- The schema of pg_stat_statements (public is closed to other roles in this database); no table privileges.
+SELECT format('GRANT USAGE ON SCHEMA %I TO %I', :'schema', :'role') WHERE :'monitor' = 'on' \gexec
 SQL
   done
+  # Query statistics for the PostgreSQL exporter (slow queries, design.md 9.1); the library is preloaded (Compose).
+  compose exec -T postgres psql -v ON_ERROR_STOP=1 -q -U postgres -d crypto \
+    -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements' >/dev/null
+}
+
+# True when a Compose service is running (started by an earlier `up`).
+running() {
+  compose ps --status running --services 2>/dev/null | grep -qx "$1"
 }
 
 cmd_up() {
@@ -272,6 +289,15 @@ cmd_up() {
   # Apicurio (mq) stores its data in PostgreSQL (core).
   if [[ " $* " == *" mq "* && " $* " != *" core "* ]]; then
     die "profile mq needs core (Apicurio uses PostgreSQL): scripts/dev.sh up core mq"
+  fi
+  # The exporters scrape PostgreSQL / Redis (core) and Kafka (mq) and are scraped by Prometheus (obs).
+  if [[ " $* " == *" obs-extra "* ]]; then
+    local need svc
+    for need in core:postgres mq:kafka obs:prometheus; do
+      svc="${need#*:}"; need="${need%%:*}"
+      [[ " $* " == *" $need "* ]] || running "$svc" \
+        || die "profile obs-extra needs $need (given or running): scripts/dev.sh up core mq obs obs-extra"
+    done
   fi
   ensure_env
   local args=()
@@ -297,6 +323,10 @@ cmd_up() {
       # Service clients and their secrets also for a realm imported before P4-T04 (the file is not re-imported).
       "$ROOT_DIR/scripts/keycloak-service-clients.sh" >/dev/null \
         || echo "warning: scripts/keycloak-service-clients.sh failed" >&2
+    fi
+    # The exporter's role also when core was started before it existed (core is running, checked above).
+    if [ "$p" = obs-extra ] && [[ " $* " != *" core "* ]]; then
+      init_db_roles
     fi
   done
   compose ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'

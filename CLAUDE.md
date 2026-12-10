@@ -37,7 +37,7 @@
 
 | 用途 | 命令 |
 | --- | --- |
-| 启动 / 停止中间件 | `scripts/dev.sh up core [mq] [obs] [mock]` / `scripts/dev.sh down`（`scripts/dev.sh reset` 删除全部数据卷，会先确认） |
+| 启动 / 停止中间件 | `scripts/dev.sh up core [mq] [obs] [obs-extra] [mock]` / `scripts/dev.sh down`（`scripts/dev.sh reset` 删除全部数据卷，会先确认） |
 | 查看容器状态 / 内存 | `scripts/dev.sh ps` / `scripts/dev.sh stats` |
 | 环境自检 | `scripts/doctor.sh` |
 | 初始化 Vault | `scripts/vault-init.sh`（`up core` 会自动执行） |
@@ -117,6 +117,7 @@
   - Outbox、Leader、Alpaca 的指标仍由 common-kafka、common-leader、Alpaca starter 自己上报（用户决定，2026-12-10；starter 也给不带 Actuator 的 alpaca-probe 用），名字和标签同样列在 `MetricCatalog`。
   - 标签值是固定小集合的序列在启动时注册为 0（撤单、恢复结果，对账、巡检、开户结果，令牌桶拒绝，行情重连原因，`outbox_send_failed_total` 随该 Topic 的 `outbox_sent_total` 一起注册，按交易对的订单簿校验失败、回填、端到端延迟在 market-data 建订单簿时注册），面板和告警因此不会因为"还没发生"而查不到。新增这类指标时照此处理。
   - `MetricCatalog.DESIGN` 是 9.3 表的代码形式（Prometheus 名、类型、标签、上报的服务）。`MetricCatalogTest` 检查门面导出的指标与它一致、没有高基数标签；`./gradlew :libs:common-observability:metricsCheck`（不在 `build` 里）抓取正在运行的服务检查同样的内容，另外检查所有指标的标签：禁止 `user_id`、`order_id` 等名字（`MetricCatalog.FORBIDDEN_LABELS`），值不能像 ID（UUID、32 位十六进制、6 位以上的数字）。Kafka 客户端和 Spring Kafka 监听器指标（`kafka_*`、`spring_kafka_*`）的标签带每个进程的随机消费组，只检查名字。改 9.3 时三处一起改：design.md、门面、`MetricCatalog`。
+- 中间件指标（P8-T05）：Prometheus 任务 `middleware`（`prometheus.yml` 中的静态目标，不放 `targets/*.json`，那里只放 `/actuator/prometheus` 的服务）抓 Nacos（`/nacos/actuator/prometheus`）、Keycloak（`:9000/metrics`）和 `obs-extra` 的 exporter（PostgreSQL 含 `pg_stat_statements` 慢查询、Redis、Kafka 消费积压），`application` 标签为 `nacos` / `keycloak` / `postgres` / `redis` / `kafka`。`obs-extra` 需要 `core`、`mq`、`obs`（`dev.sh` 检查），没启动时 exporter 目标为 down。PostgreSQL exporter 用角色 `metrics_exporter`（`DB_ROLES` 的 `monitor` 模式：只读 + `pg_monitor` + schema USAGE；角色名不能以 `pg_` 开头）。
 - Grafana（`obs`，http://localhost:3000）只能用 Keycloak 中有 `admin` 角色的账号单点登录（Editor），其他用户被拒绝。数据源在 `deploy/grafana/provisioning/datasources/`：`prometheus` 和审计库 `audit-postgres`（P6-T10，只读账号的密码由 Compose 以环境变量传入，文件里写 `$DB_PASSWORD_GRAFANA_AUDIT`）。审计大盘 `deploy/grafana/dashboards/audit.json`：SQL 面板的服务、动作筛选用 `allValue: __all` + `string_to_array('${var:csv}', ',')`，不要用 `IN (${var:sqlstring})`（时间范围内没有数据时会生成 `IN ()`）。内置管理员 `grafana-admin` 只作应急：`GRAFANA_LOGIN_FORM_DISABLED=false scripts/dev.sh up obs` 临时打开登录表单，或用 Basic 认证调 API。
 - Keycloak（`core`，http://localhost:8180）：realm 文件 `deploy/keycloak/realm-crypto-trading.json` 只在 realm 不存在时导入，文件里的密钥一律写成 `${ENV}` 占位符（值在 `.env.local`，经 Compose 传给容器）；控制台改了 realm 后用 `scripts/keycloak-export.sh` 导出回仓库（导出的是完整 realm；realm 文件一旦含 `clientScopes`，导入时就不再创建默认 scope，所以不要手写增加 client scope）。令牌 issuer 固定为 `http://localhost:8180/realms/crypto-trading`。
 - Jackson 3 中，JSON 缺少的字段映射到基本类型（`boolean`、`long`、`double`）会报错（`FAIL_ON_NULL_FOR_PRIMITIVES` 默认开启）：外部 JSON 里可能缺省的字段用包装类型并标 `@Nullable`。

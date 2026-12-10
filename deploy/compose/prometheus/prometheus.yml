@@ -30,3 +30,19 @@ scrape_configs:
         labels: {application: loki}
       - targets: ["alloy:12345"]
         labels: {application: alloy}
+
+  # Middleware (P8-T05), inside the Compose network. Nacos and Keycloak (`core`) serve their own metrics;
+  # PostgreSQL, Redis and Kafka through the exporters of profile `obs-extra` (down while it is not started).
+  # `application` is the dashboards' service filter (design.md 9.1).
+  - job_name: middleware
+    static_configs:
+      - targets: ["nacos:8848"]
+        labels: {application: nacos, __metrics_path__: /nacos/actuator/prometheus}
+      - targets: ["keycloak:9000"]
+        labels: {application: keycloak}
+      - targets: ["postgres-exporter:9187"]
+        labels: {application: postgres}
+      - targets: ["redis-exporter:9121"]
+        labels: {application: redis}
+      - targets: ["kafka-exporter:9308"]
+        labels: {application: kafka}

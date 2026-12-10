@@ -543,3 +543,16 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **计时器的 Prometheus 类型**：没打开 `percentiles-histogram` 的 Timer 导出为 `summary`（只有 `_count`、`_sum`，另有 `_max` gauge），不能跨实例算分位数。Spring gRPC 的 `grpc.server` Observation 默认就是这样；`management.metrics.distribution.percentiles-histogram.grpc.server=true` 后为 `histogram`，名字和标签不变。
 - **Kafka 客户端指标的标签**：Spring Kafka 把 Kafka 客户端指标交给 Micrometer（`kafka_consumer_*`、`kafka_producer_*`、`kafka_stream_*`），标签含 `client_id`、`spring_id`（`kafkaConsumerFactory.consumer-<消费组>-<n>`），Streams 还有 `process_id`（UUID）、`thread_id`；Spring Kafka 监听器的 Observation 指标 `spring_kafka_listener_*` 带 `messaging_kafka_consumer_group`。消费组随机的监听器（market-data 推送、strategy 运行时）因此每个进程一组新的序列，重启后旧序列在 Prometheus 中过期，不随用户或订单增长。
 - **Prometheus 文本格式**：计数器的 `# TYPE` 行就是带 `_total` 的名字（`# TYPE trade_orders_total counter`）；Histogram 的 `# TYPE` 是基础名，样本为 `_bucket` / `_count` / `_sum`，`_max` 是单独的 gauge 族。
+
+## P8-T05：中间件 exporter（2026-12-10）
+
+| 组件 | 版本 | 来源 |
+| --- | --- | --- |
+| postgres_exporter | `quay.io/prometheuscommunity/postgres-exporter:v0.21.1` | GitHub prometheus-community/postgres_exporter 最新正式版（2026-11-18），镜像含 `linux/arm64` |
+| redis_exporter | `oliver006/redis_exporter:v1.99.0-alpine` | GitHub oliver006/redis_exporter 最新正式版（2026-11-24），含 `linux/arm64` |
+| kafka_exporter | `danielqsj/kafka-exporter:v1.12.0` | GitHub danielqsj/kafka_exporter 最新正式版（2026-12-03），含 `linux/arm64` |
+
+- **postgres_exporter 与 PostgreSQL 18**：`stat_statements` 收集器调用 `pg_stat_statements(boolean)`，需要 `shared_preload_libraries` 含 `pg_stat_statements`、在被连接的库里 `CREATE EXTENSION`，并且登录角色对扩展所在 schema 有 USAGE（否则报"函数不存在"，不是"权限不足"）。`pg_monitor` 角色足够读统计视图和 `pg_stat_statements`。PostgreSQL 不允许新建 `pg_` 开头的角色。
+- **kafka_exporter 与 Kafka 4.4（KRaft）**：Kafka 4 去掉了很旧的协议版本，exporter 用 `--kafka.version=3.9.0` 声明协议版本后可以正常读 Topic offset 和消费组积压（KRaft 下消费组由 broker 管理，exporter 不需要 ZooKeeper）。
+- **redis_exporter 与 Redis 8.8**：`REDIS_PASSWORD` 环境变量即可认证，`INFO` 各项正常导出。
+- **Nacos 3.3 与 Keycloak 26.8 自带的指标**：Nacos 的 `/nacos/actuator/prometheus` 在 8848 端口（开了鉴权也不需要令牌）；Keycloak 的 `/metrics` 在管理端口 9000（`KC_METRICS_ENABLED=true`）。
