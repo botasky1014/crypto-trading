@@ -7,6 +7,7 @@ import com.cryptotrading.alpaca.ratelimit.AlpacaRateLimiter;
 import com.cryptotrading.alpaca.ratelimit.RateLimitDecision;
 import com.cryptotrading.alpaca.ratelimit.RateLimitPriority;
 import com.cryptotrading.common.observability.logging.LogFields;
+import com.cryptotrading.common.observability.metrics.TradeMetrics;
 import com.cryptotrading.common.observability.tracing.TraceContinuation;
 import com.cryptotrading.order.client.LedgerClient;
 import com.cryptotrading.order.config.OrderProperties;
@@ -41,9 +42,9 @@ import org.springframework.stereotype.Service;
 @Service
 class RecoveryServiceImpl implements RecoveryService {
 
-    static final String JOB_UNKNOWN = "unknown";
-    static final String JOB_POLL = "poll";
-    static final String JOB_STUCK_NEW = "stuck_new";
+    static final String JOB_UNKNOWN = TradeMetrics.JOB_UNKNOWN;
+    static final String JOB_POLL = TradeMetrics.JOB_POLL;
+    static final String JOB_STUCK_NEW = TradeMetrics.JOB_STUCK_NEW;
 
     private static final List<OrderStatus> OPEN =
             List.of(OrderStatus.ACCEPTED, OrderStatus.PARTIALLY_FILLED, OrderStatus.CANCEL_REQUESTED);

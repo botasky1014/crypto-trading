@@ -1,5 +1,6 @@
 package com.cryptotrading.strategy.scheduler;
 
+import com.cryptotrading.common.observability.metrics.StrategyMetrics;
 import com.cryptotrading.common.observability.tracing.TraceContinuation;
 import com.cryptotrading.strategy.client.MarketDataBarsClient;
 import com.cryptotrading.strategy.client.MemberLeases;
@@ -50,7 +51,7 @@ public class ShardScheduler {
     private final PairRulesClient pairRules;
     private final StrategyProperties properties;
     private final Clock clock;
-    private final RuntimeMetrics metrics;
+    private final StrategyMetrics metrics;
     private final TraceContinuation traces;
 
     public ShardScheduler(
@@ -64,7 +65,7 @@ public class ShardScheduler {
             PairRulesClient pairRules,
             StrategyProperties properties,
             Clock clock,
-            RuntimeMetrics metrics,
+            StrategyMetrics metrics,
             TraceContinuation traces) {
         this.leases = leases;
         this.runtime = runtime;

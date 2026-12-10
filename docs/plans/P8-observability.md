@@ -123,9 +123,31 @@
 - 在 `common-observability` 中集中定义 design.md 9.3 的全部指标名与标签（`TradeMetrics`、`LedgerMetrics`、`MarketMetrics`、`AuditMetrics` 等门面），各服务改为通过门面上报。
 - 测试：启动各服务后抓取 `/actuator/prometheus`，断言 9.3 表中每个指标都存在、标签集合正确、没有 userId / orderId 等高基数标签。
 
+**实现记录（2026-12-10）：**
+- 9.3 的指标在 P2–P7 都已经有了，但定义分散在各服务（`Counter.builder` / `meters.counter`），而且只在第一次发生时才出现：服务刚启动时 `order_cancel_total`、`order_recovery_total`、`alpaca_ratelimit_rejected_total`、`outbox_send_failed_total`、`md_ws_reconnect_total`、`md_orderbook_check_failed_total` 都不存在，没有浏览器连接时 `md_e2e_latency_seconds` 也不存在。
+- 门面（`libs/common-observability`，包 `...observability.metrics`）：`TradeMetrics`、`LedgerMetrics`、`MarketMetrics`、`AuditMetrics`、`AccountMetrics`、`StrategyMetrics`，各自定义指标名常量、标签和说明，方法参数只有低基数的值（交易对、方向、结果码等），拿不到用户或订单 ID。各服务改为通过门面上报：
+  - order 的 `OrderMetrics` 保留为适配层（`Order` 转标签、成交在事务提交后计数），内部用 `TradeMetrics`；`RecoveryServiceImpl` 的任务名取门面常量。
+  - ledger：`config/MetricsConfig` 提供一个 `LedgerMetrics` bean，`PlatformGaugesJob`、`InvariantCheckServiceImpl`、`ReconcileServiceImpl` 共用（Gauge 只能注册一次）。
+  - market-data：`MarketDataPublisher`、`BarBackfill`、`OrderBookPublisher`、`OrderBooks`、`OrderBookCheckJob`、`PushHub`、`PushMetrics` 改用 `MarketMetrics`（无状态，各自创建）；另有两个 9.3 之外的运维计数器 `md_publish_failed_total`、`md_orderbook_updates_ignored_total` 也放进门面。
+  - audit-service：原来的 `service/impl/AuditMetrics` 删除，`config/MetricsConfig` 提供门面 bean（6 个分区）。account：`FundingServiceImpl` 用 `AccountMetrics`。strategy：`scheduler/RuntimeMetrics` 删除，`StrategyMetrics` bean（信号 + runner 指标）。
+  - Prometheus 中的指标名都没变，大盘和测试不用改。
+- 库里的指标（common-kafka 的 Outbox、common-leader、Alpaca starter）留在各自的库里（**用户决定，2026-12-10**）：它们本来就各在一处定义，而且 starter 也给 alpaca-probe 用，依赖 common-observability 会把 Actuator 带进命令行工具。名字和标签同样列入 `MetricCatalog`，由实测检查。
+- 启动时注册为 0 的序列：撤单结果、恢复任务的固定结果、对账 / 巡检 / 开户结果（之前已有）、令牌桶拒绝（`GLOBAL` × 三种优先级 + `USER` × `ORDER`）、行情流重连原因（`connect_failed` / `closed` / `error` / `idle`，每个流）、Outbox 某 Topic 的失败计数（随送达计数一起注册）、按交易对的订单簿校验失败 / 回填 / 端到端延迟（`ticker`、`book`，market-data 建订单簿时注册，即 Leader 上）。
+- `grpc_server_seconds` 原来是 summary（没有分桶，无法跨实例算 P99），9.3 要求 Histogram：`ObservabilityDefaults` 加 `management.metrics.distribution.percentiles-histogram.grpc.server=true`。
+- 测试：
+  - `MetricCatalog`：9.3 表的代码形式（Prometheus 名、类型、标签、上报的服务；HTTP、gRPC、Alpaca 调用这三个框架指标会带额外标签，只要求包含表中的标签），以及禁止的标签名、像 ID 的标签值（含 UUID 或 32 位十六进制，或 6 位以上的纯数字）。
+  - `MetricCatalogTest`（`./gradlew build`）：用 Prometheus 注册表创建全部门面、各触发一次，抓取文本后逐项对照类型和标签，检查全部指标没有高基数标签、固定值序列在第一次事件前就存在、成交额只算 `/USD`。
+  - `metricsCheck`（新的测试套件，`./gradlew :libs:common-observability:metricsCheck`，不在 `build` 里）：读 `deploy/compose/prometheus/targets/*.json` 得到各服务端口，抓取正在运行的实例，检查 9.3 每个指标都由它的某个服务导出、类型和标签正确，并检查所有服务的所有指标没有高基数标签。Prometheus 文本解析和对照规则在 test fixtures（`PrometheusText`、`MetricRules`），两个测试共用。
+  - 实测时发现 Kafka 客户端和 Spring Kafka 监听器的指标带每个进程的随机 ID（`client_id`、`spring_id`、Streams 的 `process_id` / `thread_id`、监听器的 `messaging_kafka_consumer_group`；market-data 推送、strategy 每个实例一个随机消费组），值只在进程重启时变化，不是按用户或订单。这两类（`kafka_*`、`spring_kafka_*`）只检查标签名，不检查值。
+
+**验证结果（2026-12-10）：**
+- `./gradlew build` 通过（含 `MetricCatalogTest`）。
+- 8 个服务重启后（market-data-2 没启动），`./gradlew :libs:common-observability:metricsCheck` 通过：9.3 的 40 个指标全部存在、类型和标签正确，所有服务的所有指标没有高基数标签。之前缺的 7 项现在启动即有：`order_cancel_total` 7 条序列、`order_recovery_total` 15 条、`alpaca_ratelimit_rejected_total` 12 条（market-data、order、ledger 各 4 条）、`outbox_send_failed_total` 5 条、`md_ws_reconnect_total` 24 条、`md_orderbook_check_failed_total` 5 条、`md_e2e_latency_seconds` 10 条；`grpc_server_seconds` 的类型是 histogram。
+- 改了 bean 装配的模块的集成测试（`./gradlew :services:audit-service:integrationTest :services:account:integrationTest :services:strategy:integrationTest :services:ledger:integrationTest :libs:common-kafka:integrationTest`）：141 个测试全部通过。
+
 **Checklist：**
-- [ ] 9.3 表中指标全部存在
-- [ ] 无高基数标签（测试）
+- [x] 9.3 表中指标全部存在（`metricsCheck`）
+- [x] 无高基数标签（测试：`MetricCatalogTest`、`metricsCheck`）
 
 ---
 

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.cryptotrading.common.audit.Audited;
 import com.cryptotrading.common.core.error.BusinessException;
+import com.cryptotrading.common.observability.metrics.LedgerMetrics;
 import com.cryptotrading.common.web.paging.PageResponse;
 import com.cryptotrading.ledger.client.AlpacaAccountClient;
 import com.cryptotrading.ledger.config.LedgerProperties;
@@ -22,14 +23,11 @@ import com.cryptotrading.ledger.model.enums.ReconcileResult;
 import com.cryptotrading.ledger.model.enums.ReconcileTrigger;
 import com.cryptotrading.ledger.service.LedgerService;
 import com.cryptotrading.ledger.service.ReconcileService;
-import io.micrometer.core.instrument.Counter;
-import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -76,7 +74,7 @@ public class ReconcileServiceImpl implements ReconcileService {
     private final LockingTaskExecutor locks;
     private final TransactionTemplate transaction;
     private final Clock clock;
-    private final Map<ReconcileResult, Counter> runCounters = new EnumMap<>(ReconcileResult.class);
+    private final LedgerMetrics metrics;
 
     public ReconcileServiceImpl(
             AlpacaAccountClient alpaca,
@@ -88,7 +86,7 @@ public class ReconcileServiceImpl implements ReconcileService {
             LockingTaskExecutor locks,
             PlatformTransactionManager transactionManager,
             ObjectProvider<Clock> clock,
-            MeterRegistry meters) {
+            LedgerMetrics metrics) {
         this.alpaca = alpaca;
         this.balances = balances;
         this.diffs = diffs;
@@ -98,14 +96,7 @@ public class ReconcileServiceImpl implements ReconcileService {
         this.locks = locks;
         this.transaction = new TransactionTemplate(transactionManager);
         this.clock = clock.getIfAvailable(Clock::systemUTC);
-        for (ReconcileResult result : ReconcileResult.values()) {
-            runCounters.put(
-                    result,
-                    Counter.builder("ledger.reconcile.runs")
-                            .description("Platform reconciliation runs by result")
-                            .tag("result", result.name().toLowerCase(Locale.ROOT))
-                            .register(meters));
-        }
+        this.metrics = metrics;
     }
 
     @Override
@@ -154,7 +145,7 @@ public class ReconcileServiceImpl implements ReconcileService {
     }
 
     private void count(ReconcileResult result) {
-        Objects.requireNonNull(runCounters.get(result)).increment();
+        metrics.reconcileRun(result.name().toLowerCase(Locale.ROOT));
     }
 
     private ReconcileRunView compare(AlpacaHoldings remote, Instant started, ReconcileTrigger trigger, String actor) {

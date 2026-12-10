@@ -10,6 +10,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import com.cryptotrading.common.observability.metrics.StrategyMetrics;
 import com.cryptotrading.common.observability.tracing.TraceContinuation;
 import com.cryptotrading.strategy.client.MarketDataBarsClient;
 import com.cryptotrading.strategy.client.PairRulesClient;
@@ -55,7 +56,7 @@ class StrategyRunnerTest {
     final List<String> saved = new CopyOnWriteArrayList<>();
     final List<@Nullable Instant> savedLastBars = new CopyOnWriteArrayList<>();
     final AtomicBoolean owner = new AtomicBoolean(true);
-    final RuntimeMetrics metrics = new RuntimeMetrics(new SimpleMeterRegistry());
+    final StrategyMetrics metrics = new StrategyMetrics(new SimpleMeterRegistry());
 
     int warmup;
 

@@ -3,6 +3,7 @@ package com.cryptotrading.marketdata.orderbook;
 import com.cryptotrading.alpaca.model.marketdata.PriceLevel;
 import com.cryptotrading.common.kafka.EventHeaders;
 import com.cryptotrading.common.leader.LeaderState;
+import com.cryptotrading.common.observability.metrics.MarketMetrics;
 import com.cryptotrading.events.Topics;
 import com.cryptotrading.events.marketdata.OrderBookSnapshot;
 import com.cryptotrading.marketdata.config.MarketDataProperties;
@@ -48,7 +49,7 @@ public class OrderBookPublisher {
     private final KafkaTemplate<String, Object> kafka;
     private final LeaderState leader;
     private final MarketDataProperties properties;
-    private final MeterRegistry meters;
+    private final MarketMetrics metrics;
     private final Clock clock;
 
     public OrderBookPublisher(
@@ -64,7 +65,7 @@ public class OrderBookPublisher {
         this.kafka = kafka;
         this.leader = leader;
         this.properties = properties;
-        this.meters = meters;
+        this.metrics = new MarketMetrics(meters);
         this.clock = clock.getIfAvailable(Clock::systemUTC);
     }
 
@@ -108,7 +109,7 @@ public class OrderBookPublisher {
                 }
             });
         } catch (DataAccessException e) {
-            meters.counter("md.publish.failed", "topic", "redis-orderbook").increment();
+            metrics.publishFailed("redis-orderbook");
             log.warn("Could not write the order book of {} to Redis: {}", snapshot.symbol(), e.getMessage());
         }
     }
@@ -135,8 +136,7 @@ public class OrderBookPublisher {
                 .build();
         ProducerRecord<String, Object> record = new ProducerRecord<>(Topics.MD_ORDERBOOK, snapshot.symbol(), event);
         EventHeaders.setLeaderEpoch(record.headers(), epoch);
-        meters.counter("md.messages", "type", "orderbook", "symbol", snapshot.symbol())
-                .increment();
+        metrics.message("orderbook", snapshot.symbol());
         try {
             var _ = kafka.send(record).whenComplete((result, error) -> {
                 if (error != null) {
@@ -155,7 +155,7 @@ public class OrderBookPublisher {
     }
 
     private void failed(String symbol, Throwable error) {
-        meters.counter("md.publish.failed", "topic", Topics.MD_ORDERBOOK).increment();
+        metrics.publishFailed(Topics.MD_ORDERBOOK);
         log.warn("Could not publish {} of {}: {}", Topics.MD_ORDERBOOK, symbol, error.toString());
     }
 }

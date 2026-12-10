@@ -1,5 +1,7 @@
 package com.cryptotrading.alpaca;
 
+import java.util.List;
+
 /** Metric and tag names of the Alpaca integration (exported to Prometheus with base units). */
 public final class AlpacaMetrics {
 
@@ -14,6 +16,9 @@ public final class AlpacaMetrics {
 
     /** Messages received by the WebSocket streams: {@code md_ws_messages_total{stream,type}} (P2-T06). */
     public static final String WS_MESSAGES = "md.ws.messages";
+
+    /** Reasons of {@link #WS_RECONNECT}; each series exists at 0 from the start of a stream (P8-T04). */
+    public static final List<String> RECONNECT_REASONS = List.of("connect_failed", "closed", "error", "idle");
 
     public static final String TAG_ENDPOINT = "endpoint";
     public static final String TAG_STATUS = "status";

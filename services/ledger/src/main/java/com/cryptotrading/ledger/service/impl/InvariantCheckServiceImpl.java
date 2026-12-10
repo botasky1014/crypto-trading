@@ -1,14 +1,11 @@
 package com.cryptotrading.ledger.service.impl;
 
+import com.cryptotrading.common.observability.metrics.LedgerMetrics;
 import com.cryptotrading.ledger.config.LedgerProperties;
 import com.cryptotrading.ledger.mapper.LedgerInvariantMapper;
 import com.cryptotrading.ledger.model.dto.InvariantCheckResult;
 import com.cryptotrading.ledger.service.InvariantCheckService;
-import io.micrometer.core.instrument.Counter;
-import io.micrometer.core.instrument.Gauge;
-import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.IntFunction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,31 +24,13 @@ public class InvariantCheckServiceImpl implements InvariantCheckService {
 
     private final LedgerInvariantMapper invariants;
     private final LedgerProperties properties;
-    private final AtomicLong[] violations = {new AtomicLong(), new AtomicLong(), new AtomicLong()};
-    private final Counter ok;
-    private final Counter violated;
-    private final Counter failed;
+    private final LedgerMetrics metrics;
 
     public InvariantCheckServiceImpl(
-            LedgerInvariantMapper invariants, LedgerProperties properties, MeterRegistry meters) {
+            LedgerInvariantMapper invariants, LedgerProperties properties, LedgerMetrics metrics) {
         this.invariants = invariants;
         this.properties = properties;
-        for (int i = 0; i < violations.length; i++) {
-            Gauge.builder("ledger.invariant.violations", violations[i], AtomicLong::get)
-                    .description("Rows violating a ledger invariant at the last check")
-                    .tag("invariant", Integer.toString(i + 1))
-                    .register(meters);
-        }
-        this.ok = checks(meters, "ok");
-        this.violated = checks(meters, "violated");
-        this.failed = checks(meters, "failed");
-    }
-
-    private static Counter checks(MeterRegistry meters, String result) {
-        return Counter.builder("ledger.invariant.checks")
-                .description("Checks of the ledger invariants 1-3 by result")
-                .tag("result", result)
-                .register(meters);
+        this.metrics = metrics;
     }
 
     @Override
@@ -62,14 +41,14 @@ public class InvariantCheckServiceImpl implements InvariantCheckService {
                     invariants.countUnbalancedPostings(),
                     invariants.countNegativeBalances(),
                     invariants.countBalancesOffEntries());
-            violations[0].set(result.unbalancedPostings());
-            violations[1].set(result.negativeBalances());
-            violations[2].set(result.balancesOffEntries());
+            metrics.invariantViolations(1, result.unbalancedPostings());
+            metrics.invariantViolations(2, result.negativeBalances());
+            metrics.invariantViolations(3, result.balancesOffEntries());
             if (result.ok()) {
-                ok.increment();
+                metrics.invariantCheck("ok");
                 log.info("Ledger invariants 1-3 hold");
             } else {
-                violated.increment();
+                metrics.invariantCheck("violated");
                 int limit = properties.getInvariantCheck().getSampleSize();
                 report(1, result.unbalancedPostings(), invariants::unbalancedPostings, limit);
                 report(2, result.negativeBalances(), invariants::negativeBalances, limit);
@@ -77,7 +56,7 @@ public class InvariantCheckServiceImpl implements InvariantCheckService {
             }
             return result;
         } catch (RuntimeException e) {
-            failed.increment();
+            metrics.invariantCheck("failed");
             throw e;
         }
     }

@@ -6,6 +6,7 @@ import com.cryptotrading.alpaca.model.stream.TradeTick;
 import com.cryptotrading.alpaca.stream.MarketDataListener;
 import com.cryptotrading.common.kafka.EventHeaders;
 import com.cryptotrading.common.leader.LeaderState;
+import com.cryptotrading.common.observability.metrics.MarketMetrics;
 import com.cryptotrading.events.Topics;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -37,7 +38,7 @@ public class MarketDataPublisher implements MarketDataListener {
     private final LastPriceWriter lastPrices;
     private final LastBarTimes lastBarTimes;
     private final MarketEventMapper mapper;
-    private final MeterRegistry meters;
+    private final MarketMetrics metrics;
 
     public MarketDataPublisher(
             KafkaTemplate<String, Object> kafka,
@@ -50,7 +51,7 @@ public class MarketDataPublisher implements MarketDataListener {
         this.leader = leader;
         this.lastPrices = lastPrices;
         this.lastBarTimes = lastBarTimes;
-        this.meters = meters;
+        this.metrics = new MarketMetrics(meters);
         this.mapper = new MarketEventMapper(clock.getIfAvailable(Clock::systemUTC));
     }
 
@@ -99,7 +100,7 @@ public class MarketDataPublisher implements MarketDataListener {
             // The term ended while the stream was still delivering: a former leader must not send.
             return false;
         }
-        meters.counter("md.messages", "type", type, "symbol", symbol).increment();
+        metrics.message(type, symbol);
         ProducerRecord<String, Object> record = new ProducerRecord<>(topic, symbol, event.get());
         EventHeaders.setLeaderEpoch(record.headers(), epoch.getAsLong());
         if (backfill) {
@@ -119,7 +120,7 @@ public class MarketDataPublisher implements MarketDataListener {
     }
 
     private void failed(String topic, String symbol, Throwable error) {
-        meters.counter("md.publish.failed", "topic", topic).increment();
+        metrics.publishFailed(topic);
         log.warn("Could not publish {} of {}: {}", topic, symbol, error.toString());
     }
 }

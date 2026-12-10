@@ -1,6 +1,6 @@
 package com.cryptotrading.marketdata.push;
 
-import io.micrometer.core.instrument.Gauge;
+import com.cryptotrading.common.observability.metrics.MarketMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -31,9 +31,7 @@ public class PushHub implements SmartLifecycle {
 
     public PushHub(UserChannelRelay users, MeterRegistry meters) {
         this.users = users;
-        Gauge.builder("push.ws.connections.current", sessions, Set::size)
-                .description("Browser WebSocket connections of this instance")
-                .register(meters);
+        new MarketMetrics(meters).pushConnections(sessions, Set::size);
     }
 
     void register(PushSession session) {

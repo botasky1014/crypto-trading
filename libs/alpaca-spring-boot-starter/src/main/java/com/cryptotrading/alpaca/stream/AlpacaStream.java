@@ -70,6 +70,8 @@ public abstract class AlpacaStream implements AutoCloseable {
         this.uri = uri;
         this.properties = properties;
         this.meterRegistry = meterRegistry;
+        // The reconnect series exist before the first reconnect (design.md 9.3 metrics are always present, P8-T04).
+        AlpacaMetrics.RECONNECT_REASONS.forEach(reason -> counter(AlpacaMetrics.WS_RECONNECT, "reason", reason));
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(properties.getTimeouts().getConnect())
                 .build();
@@ -315,17 +317,23 @@ public abstract class AlpacaStream implements AutoCloseable {
     }
 
     private void count(String metric, String tag, String value) {
+        Counter counter = counter(metric, tag, value);
+        if (counter != null) {
+            counter.increment();
+        }
+    }
+
+    private @Nullable Counter counter(String metric, String tag, String value) {
         MeterRegistry registry = meterRegistry;
         if (registry == null) {
-            return;
+            return null;
         }
-        counters.computeIfAbsent(
-                        metric + "/" + value,
-                        key -> Counter.builder(metric)
-                                .tag("stream", name)
-                                .tag(tag, value)
-                                .register(registry))
-                .increment();
+        return counters.computeIfAbsent(
+                metric + "/" + value,
+                key -> Counter.builder(metric)
+                        .tag("stream", name)
+                        .tag(tag, value)
+                        .register(registry));
     }
 
     private void handle(Connection current, String message) {

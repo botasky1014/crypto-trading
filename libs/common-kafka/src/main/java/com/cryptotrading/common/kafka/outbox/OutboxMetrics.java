@@ -6,6 +6,8 @@ import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.TimeGauge;
 import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -30,6 +32,7 @@ class OutboxMetrics {
     private final AtomicLong pending = new AtomicLong();
     private final AtomicLong stuck = new AtomicLong();
     private final AtomicLong oldestPendingMillis = new AtomicLong();
+    private final Map<String, TopicCounters> topics = new ConcurrentHashMap<>();
 
     OutboxMetrics(MeterRegistry registry, String table) {
         this.registry = registry;
@@ -49,22 +52,34 @@ class OutboxMetrics {
     }
 
     void sent(String topic) {
-        Counter.builder("outbox.sent")
-                .description("Outbox messages delivered")
-                .tag("topic", topic)
-                .tag("table", table)
-                .register(registry)
-                .increment();
+        counters(topic).sent().increment();
     }
 
     void failed(String topic) {
-        Counter.builder("outbox.send.failed")
-                .description("Failed outbox delivery attempts")
-                .tag("topic", topic)
-                .tag("table", table)
-                .register(registry)
-                .increment();
+        counters(topic).failed().increment();
     }
+
+    /**
+     * Both counters of a topic, registered together: {@code outbox_send_failed_total} exists at 0 as soon as the
+     * table has delivered (or tried to deliver) to the topic (design.md 9.3 metrics are always present, P8-T04).
+     */
+    private TopicCounters counters(String topic) {
+        return topics.computeIfAbsent(
+                topic,
+                t -> new TopicCounters(
+                        Counter.builder("outbox.sent")
+                                .description("Outbox messages delivered")
+                                .tag("topic", t)
+                                .tag("table", table)
+                                .register(registry),
+                        Counter.builder("outbox.send.failed")
+                                .description("Failed outbox delivery attempts")
+                                .tag("topic", t)
+                                .tag("table", table)
+                                .register(registry)));
+    }
+
+    private record TopicCounters(Counter sent, Counter failed) {}
 
     void update(OutboxStats stats) {
         pending.set(stats.pending());

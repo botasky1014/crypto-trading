@@ -1,6 +1,7 @@
 package com.cryptotrading.strategy.service.impl;
 
 import com.cryptotrading.common.kafka.outbox.EventOutbox;
+import com.cryptotrading.common.observability.metrics.StrategyMetrics;
 import com.cryptotrading.events.Topics;
 import com.cryptotrading.events.strategy.StrategySignal;
 import com.cryptotrading.strategy.mapper.SignalMapper;
@@ -8,8 +9,6 @@ import com.cryptotrading.strategy.model.dto.RunningInstance;
 import com.cryptotrading.strategy.model.dto.SignalDraft;
 import com.cryptotrading.strategy.model.entity.Signal;
 import com.cryptotrading.strategy.service.SignalService;
-import io.micrometer.core.instrument.Counter;
-import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
@@ -35,19 +34,19 @@ public class SignalServiceImpl implements SignalService {
 
     private final SignalMapper signals;
     private final EventOutbox outbox;
-    private final MeterRegistry meters;
+    private final StrategyMetrics metrics;
     private final Clock clock;
     private final String producer;
 
     public SignalServiceImpl(
             SignalMapper signals,
             EventOutbox outbox,
-            MeterRegistry meters,
+            StrategyMetrics metrics,
             Environment environment,
             ObjectProvider<Clock> clock) {
         this.signals = signals;
         this.outbox = outbox;
-        this.meters = meters;
+        this.metrics = metrics;
         this.clock = clock.getIfAvailable(Clock::systemUTC);
         this.producer = environment.getProperty("spring.application.name", "strategy");
     }
@@ -73,12 +72,7 @@ public class SignalServiceImpl implements SignalService {
             return false;
         }
         outbox.publish(Topics.STRATEGY_SIGNALS, Long.toString(instance.id()), event(instance, id, draft));
-        Counter.builder("strategy_signals")
-                .description("Signals of the strategy instances")
-                .tag("strategy_type", instance.type().name())
-                .tag("action", draft.action())
-                .register(meters)
-                .increment();
+        metrics.signal(instance.type().name(), draft.action());
         log.info(
                 "Signal {} of strategy instance {}: {} at {} ({})",
                 id,

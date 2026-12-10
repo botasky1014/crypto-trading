@@ -7,7 +7,7 @@ import com.cryptotrading.account.service.FundingService;
 import com.cryptotrading.api.ledger.ProvisionResponse;
 import com.cryptotrading.common.kafka.idempotency.ConsumedEvents;
 import com.cryptotrading.common.mybatis.fill.ActorProvider;
-import io.micrometer.core.instrument.Counter;
+import com.cryptotrading.common.observability.metrics.AccountMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.util.UUID;
@@ -34,7 +34,6 @@ public class FundingServiceImpl implements FundingService {
 
     private static final Logger log = LoggerFactory.getLogger(FundingServiceImpl.class);
 
-    static final String METRIC = "account.provision";
     static final String CONSUMER = "account-funding";
 
     private final LedgerClient ledger;
@@ -43,9 +42,7 @@ public class FundingServiceImpl implements FundingService {
     private final ConsumedEvents consumedEvents;
     private final ActorProvider actor;
     private final Clock clock;
-    private final Counter funded;
-    private final Counter insufficient;
-    private final Counter errors;
+    private final AccountMetrics metrics;
 
     public FundingServiceImpl(
             LedgerClient ledger,
@@ -61,16 +58,7 @@ public class FundingServiceImpl implements FundingService {
         this.consumedEvents = consumedEvents;
         this.actor = actor;
         this.clock = clock.getIfAvailable(Clock::systemUTC);
-        this.funded = counter(meters, "funded");
-        this.insufficient = counter(meters, "insufficient_platform_funds");
-        this.errors = counter(meters, "error");
-    }
-
-    private static Counter counter(MeterRegistry meters, String result) {
-        return Counter.builder(METRIC)
-                .description("Account openings by outcome (ledger allocated, PLATFORM short of USD, ledger failed)")
-                .tag("result", result)
-                .register(meters);
+        this.metrics = new AccountMetrics(meters);
     }
 
     /** Audited as ACCOUNT_PROVISION by {@link FundingRecords} (also when ledger fails). */
@@ -80,7 +68,7 @@ public class FundingServiceImpl implements FundingService {
         try {
             response = ledger.provision(userId);
         } catch (RuntimeException e) {
-            errors.increment();
+            metrics.provision(AccountMetrics.ERROR);
             records.ledgerFailed(userId);
             log.warn("Opening the account of user {} failed, trying again on the next visit: {}", userId, e.toString());
             return FundingStatus.PENDING;
@@ -91,10 +79,10 @@ public class FundingServiceImpl implements FundingService {
         };
         boolean stored = records.settle(userId, status);
         if (response.newlyFunded()) {
-            funded.increment();
+            metrics.provision(AccountMetrics.FUNDED);
             log.info("Opened the account of user {}", userId);
         } else if (status == FundingStatus.INSUFFICIENT_PLATFORM_FUNDS && stored) {
-            insufficient.increment();
+            metrics.provision(AccountMetrics.INSUFFICIENT_PLATFORM_FUNDS);
             log.warn("PLATFORM is short of USD: user {} was not funded", userId);
         }
         return status;

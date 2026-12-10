@@ -3,6 +3,7 @@ package com.cryptotrading.marketdata.job;
 import com.cryptotrading.alpaca.model.Symbol;
 import com.cryptotrading.alpaca.model.marketdata.Orderbook;
 import com.cryptotrading.common.leader.LeaderOnly;
+import com.cryptotrading.common.observability.metrics.MarketMetrics;
 import com.cryptotrading.marketdata.client.AlpacaOrderbookClient;
 import com.cryptotrading.marketdata.config.MarketDataProperties;
 import com.cryptotrading.marketdata.orderbook.LocalOrderBook;
@@ -44,7 +45,7 @@ public class OrderBookCheckJob {
     private final AlpacaOrderbookClient alpaca;
     private final LockingTaskExecutor lockingTaskExecutor;
     private final MarketDataProperties properties;
-    private final MeterRegistry meters;
+    private final MarketMetrics metrics;
     private final Clock clock;
 
     public OrderBookCheckJob(
@@ -58,7 +59,7 @@ public class OrderBookCheckJob {
         this.alpaca = alpaca;
         this.lockingTaskExecutor = lockingTaskExecutor;
         this.properties = properties;
-        this.meters = meters;
+        this.metrics = new MarketMetrics(meters);
         this.clock = clock.getIfAvailable(Clock::systemUTC);
     }
 
@@ -100,7 +101,7 @@ public class OrderBookCheckJob {
             OrderBookComparison comparison =
                     OrderBookComparison.of(book.top(depth), snapshot.bids(), snapshot.asks(), depth);
             if (comparison.exceeds(maxMismatch)) {
-                meters.counter("md.orderbook.check.failed", "symbol", symbol).increment();
+                metrics.orderBookCheckFailed(symbol);
                 log.warn(
                         "Order book of {} differs from Alpaca's ({}); rebuilding it from the REST snapshot",
                         symbol,

@@ -52,6 +52,8 @@ public class ObservabilityDefaults implements EnvironmentPostProcessor {
         map.put("management.metrics.distribution.percentiles-histogram.http.server.requests", "true");
         // Same for the Alpaca REST calls (alpaca_http_requests_seconds, Trading dashboard, P5-T11).
         map.put("management.metrics.distribution.percentiles-histogram.alpaca.http.requests", "true");
+        // And the gRPC server calls (grpc_server_seconds, risk; a Histogram in design.md 9.3, P8-T04).
+        map.put("management.metrics.distribution.percentiles-histogram.grpc.server", "true");
         // Structured JSON logs in ECS format; service.name comes from spring.application.name.
         map.put("logging.structured.format.console", "ecs");
 

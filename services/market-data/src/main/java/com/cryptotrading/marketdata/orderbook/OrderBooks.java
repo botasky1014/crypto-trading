@@ -3,6 +3,7 @@ package com.cryptotrading.marketdata.orderbook;
 import com.cryptotrading.alpaca.model.marketdata.PriceLevel;
 import com.cryptotrading.alpaca.model.stream.OrderbookUpdate;
 import com.cryptotrading.alpaca.stream.MarketDataListener;
+import com.cryptotrading.common.observability.metrics.MarketMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.util.Collection;
@@ -29,21 +30,20 @@ public class OrderBooks implements MarketDataListener {
     private static final Logger log = LoggerFactory.getLogger(OrderBooks.class);
 
     private final ConcurrentMap<String, LocalOrderBook> books = new ConcurrentHashMap<>();
-    private final MeterRegistry meters;
+    private final MarketMetrics metrics;
 
     public OrderBooks(MeterRegistry meters) {
-        this.meters = meters;
+        this.metrics = new MarketMetrics(meters);
     }
 
     @Override
     public void onOrderbook(OrderbookUpdate update) {
-        LocalOrderBook book = books.computeIfAbsent(update.symbol(), LocalOrderBook::new);
+        LocalOrderBook book = book(update.symbol());
         if (update.reset()) {
             book.replace(update.bids(), update.asks(), update.time());
             rebuilt(update.symbol(), "snapshot");
         } else if (!book.update(update.bids(), update.asks(), update.time())) {
-            meters.counter("md.orderbook.updates.ignored", "symbol", update.symbol())
-                    .increment();
+            metrics.orderBookUpdateIgnored(update.symbol());
         }
     }
 
@@ -58,7 +58,7 @@ public class OrderBooks implements MarketDataListener {
 
     /** Replaces a book with a snapshot from the REST API (the check found it wrong). */
     public void rebuildFrom(String symbol, List<PriceLevel> bids, List<PriceLevel> asks, Instant time) {
-        books.computeIfAbsent(symbol, LocalOrderBook::new).replace(bids, asks, time);
+        book(symbol).replace(bids, asks, time);
         rebuilt(symbol, "check");
     }
 
@@ -88,9 +88,16 @@ public class OrderBooks implements MarketDataListener {
         return Optional.ofNullable(books.get(symbol));
     }
 
+    /** The book of a symbol, created on first use; its rare-event series start at 0 (P8-T04). */
+    private LocalOrderBook book(String symbol) {
+        return books.computeIfAbsent(symbol, name -> {
+            metrics.trackSymbol(name);
+            return new LocalOrderBook(name);
+        });
+    }
+
     private void rebuilt(String symbol, String reason) {
-        meters.counter("md.orderbook.rebuild", "symbol", symbol, "reason", reason)
-                .increment();
+        metrics.orderBookRebuilt(symbol, reason);
         log.debug("Order book of {} rebuilt ({})", symbol, reason);
     }
 }

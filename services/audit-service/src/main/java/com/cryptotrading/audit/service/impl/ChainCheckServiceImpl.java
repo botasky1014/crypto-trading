@@ -6,6 +6,7 @@ import com.cryptotrading.audit.model.dto.ChainCheckResult;
 import com.cryptotrading.audit.model.entity.AuditLogEntry;
 import com.cryptotrading.audit.model.entity.ChainHead;
 import com.cryptotrading.audit.service.ChainCheckService;
+import com.cryptotrading.common.observability.metrics.AuditMetrics;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;

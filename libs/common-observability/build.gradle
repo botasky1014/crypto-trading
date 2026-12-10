@@ -2,9 +2,10 @@
 // health groups, ECS JSON logs (P0-T07) and tracing (P8-T02): Micrometer Tracing with the OpenTelemetry bridge,
 // spans exported over OTLP to the OTel Collector, JDBC spans. A service only needs the dependency; defaults are
 // applied by ObservabilityDefaults and can be overridden in the service's own configuration.
-// The business metric facades are added in P8-T04.
+// Business metrics (P8-T04): the facades of design.md 9.3 (TradeMetrics, LedgerMetrics, ...) and MetricCatalog.
 plugins {
     id 'java-library'
+    id 'java-test-fixtures'
     id 'crypto-trading.java-conventions'
     id 'crypto-trading.test-conventions'
 }
@@ -38,6 +39,11 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-micrometer-metrics-test'
     testImplementation 'org.springframework.boot:spring-boot-micrometer-tracing-test'
     testImplementation 'io.opentelemetry:opentelemetry-sdk-testing'
+    testImplementation 'io.micrometer:micrometer-registry-prometheus'
+
+    // The Prometheus text parser and catalog checks shared by MetricCatalogTest and metricsCheck.
+    testFixturesImplementation platform(project(':platform'))
+    testFixturesImplementation 'org.jspecify:jspecify'
 }
 
 // The credential patterns shared with scripts/check-log-secrets.sh (P8-T03), for LogSecretPatternsTest.
@@ -45,4 +51,29 @@ def logSecretPatterns = layout.settingsDirectory.file('scripts/log-secret-patter
 tasks.named('test') {
     inputs.file(logSecretPatterns).withPropertyName('logSecretPatterns').withPathSensitivity(PathSensitivity.NONE)
     systemProperty 'log-secret-patterns', logSecretPatterns.asFile.absolutePath
+}
+
+// design.md 9.3 against the running services (P8-T04): `./gradlew :libs:common-observability:metricsCheck` scrapes the
+// Prometheus targets of deploy/compose/prometheus/targets/ that answer. Not part of `build` (needs the services).
+testing {
+    suites {
+        metricsCheck(JvmTestSuite) {
+            dependencies {
+                implementation project()
+                implementation testFixtures(project())
+                implementation 'org.jspecify:jspecify'
+            }
+            targets.configureEach {
+                testTask.configure {
+                    systemProperty 'prometheus-targets',
+                            layout.settingsDirectory.dir('deploy/compose/prometheus/targets').asFile.absolutePath
+                    testLogging {
+                        showStandardStreams = true
+                        exceptionFormat = 'full'
+                    }
+                    outputs.upToDateWhen { false }
+                }
+            }
+        }
+    }
 }

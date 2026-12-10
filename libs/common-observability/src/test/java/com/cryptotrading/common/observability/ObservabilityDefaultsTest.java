@@ -24,6 +24,9 @@ class ObservabilityDefaultsTest {
                 .isEqualTo("1.0");
         assertThat(environment.getProperty("management.observations.enable.tasks.scheduled"))
                 .isEqualTo("false");
+        // Histograms of the latencies in design.md 9.3 (P8-T04: grpc_server_seconds).
+        assertThat(environment.getProperty("management.metrics.distribution.percentiles-histogram.grpc.server"))
+                .isEqualTo("true");
         // The OTLP endpoint comes from Nacos, never from the defaults.
         assertThat(environment.getProperty("management.opentelemetry.tracing.export.otlp.endpoint"))
                 .isNull();

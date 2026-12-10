@@ -7,6 +7,7 @@ import com.cryptotrading.audit.model.entity.ChainHead;
 import com.cryptotrading.audit.service.AuditLogService;
 import com.cryptotrading.audit.service.AuditPartitionService;
 import com.cryptotrading.common.kafka.idempotency.ConsumedEvents;
+import com.cryptotrading.common.observability.metrics.AuditMetrics;
 import com.cryptotrading.events.audit.AuditEvent;
 import java.time.Clock;
 import java.time.Instant;

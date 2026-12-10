@@ -4,6 +4,7 @@ import com.cryptotrading.alpaca.model.Symbol;
 import com.cryptotrading.alpaca.model.marketdata.Bar;
 import com.cryptotrading.alpaca.model.stream.MinuteBar;
 import com.cryptotrading.common.leader.LeaderState;
+import com.cryptotrading.common.observability.metrics.MarketMetrics;
 import com.cryptotrading.marketdata.client.AlpacaBarsClient;
 import com.cryptotrading.marketdata.config.MarketDataProperties;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -36,7 +37,7 @@ public class BarBackfill {
     private final LastBarTimes lastBarTimes;
     private final LeaderState leader;
     private final MarketDataProperties properties;
-    private final MeterRegistry meters;
+    private final MarketMetrics metrics;
     private final Clock clock;
 
     public BarBackfill(
@@ -52,7 +53,7 @@ public class BarBackfill {
         this.lastBarTimes = lastBarTimes;
         this.leader = leader;
         this.properties = properties;
-        this.meters = meters;
+        this.metrics = new MarketMetrics(meters);
         this.clock = clock.getIfAvailable(Clock::systemUTC);
     }
 
@@ -124,7 +125,7 @@ public class BarBackfill {
                 sent++;
             }
         }
-        meters.counter("md.backfill.bars", "symbol", symbol).increment(sent);
+        metrics.backfillBars(symbol, sent);
         log.info("Backfilled {} minute bars of {} ({} to {})", sent, symbol, start, end);
         return sent;
     }

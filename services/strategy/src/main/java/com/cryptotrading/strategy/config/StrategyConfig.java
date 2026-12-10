@@ -1,5 +1,7 @@
 package com.cryptotrading.strategy.config;
 
+import com.cryptotrading.common.observability.metrics.StrategyMetrics;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -10,6 +12,12 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(StrategyProperties.class)
 public class StrategyConfig {
+
+    /** The strategy metrics facade (design.md 9.3, P8-T04): signals and the instance runners. */
+    @Bean
+    StrategyMetrics strategyMetrics(MeterRegistry registry) {
+        return new StrategyMetrics(registry);
+    }
 
     @Bean
     @ConditionalOnMissingBean

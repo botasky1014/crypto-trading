@@ -44,6 +44,11 @@ public class RedisAlpacaRateLimiter implements AlpacaRateLimiter {
         this.redis = redis;
         this.properties = properties;
         this.meterRegistry = meterRegistry;
+        // Every rejection series exists at 0 from the start (design.md 9.3, P8-T04); user buckets only take orders.
+        for (RateLimitPriority priority : RateLimitPriority.values()) {
+            rejectionCounter(RateLimitBucket.GLOBAL, priority);
+        }
+        rejectionCounter(RateLimitBucket.USER, RateLimitPriority.ORDER);
     }
 
     @Override
@@ -102,17 +107,23 @@ public class RedisAlpacaRateLimiter implements AlpacaRateLimiter {
     }
 
     private void countRejection(RateLimitBucket bucket, RateLimitPriority priority) {
+        Counter counter = rejectionCounter(bucket, priority);
+        if (counter != null) {
+            counter.increment();
+        }
+    }
+
+    private @Nullable Counter rejectionCounter(RateLimitBucket bucket, RateLimitPriority priority) {
         MeterRegistry registry = meterRegistry;
         if (registry == null) {
-            return;
+            return null;
         }
-        rejected.computeIfAbsent(
-                        bucket.tag() + "/" + priority.tag(),
-                        key -> Counter.builder(AlpacaMetrics.RATE_LIMIT_REJECTED)
-                                .description("Alpaca calls rejected by the token buckets (design.md 5.6)")
-                                .tag(AlpacaMetrics.TAG_BUCKET, bucket.tag())
-                                .tag(AlpacaMetrics.TAG_PRIORITY, priority.tag())
-                                .register(registry))
-                .increment();
+        return rejected.computeIfAbsent(
+                bucket.tag() + "/" + priority.tag(),
+                key -> Counter.builder(AlpacaMetrics.RATE_LIMIT_REJECTED)
+                        .description("Alpaca calls rejected by the token buckets (design.md 5.6)")
+                        .tag(AlpacaMetrics.TAG_BUCKET, bucket.tag())
+                        .tag(AlpacaMetrics.TAG_PRIORITY, priority.tag())
+                        .register(registry));
     }
 }

@@ -534,3 +534,12 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **Keycloak 26.8 日志**：`KC_LOG=console,file`、`KC_LOG_FILE`、`KC_LOG_FILE_OUTPUT=json`、`KC_LOG_FILE_JSON_FORMAT=ecs`。Quarkus 的 ECS 输出是扁平键（`"log.level"`、`"log.logger"`），Loki 的 `| json` 解析后是 `log_level`、`log_logger`。文件默认 10 MB 滚动、保留 5 个（`keycloak.json.1` …，不匹配 Alloy 的 `*.json`）。`jboss-logging` 事件监听器默认把成功事件记为 DEBUG，26.x 的 SPI 选项写法是 `KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL=info`（双下划线分隔 SPI、提供者和选项名）。用户事件和管理事件的开关是 realm 设置（`eventsEnabled` / `adminEventsEnabled`），本项目的 realm 文件里已经打开；管理事件的日志只有操作类型、资源路径等，不含 representation；用户事件里的 `token_id`、`refresh_token_id` 是令牌的 `jti`（ID），不是令牌本身。
 - **Keycloak 容器日志的采集方式**：Docker Desktop for Mac 的容器日志在虚拟机里，Alloy 只能经 Docker socket（`discovery.docker` + `loki.source.docker`）读取，等于把宿主机 Docker 的控制权交给 Alloy。改为让 Keycloak 写文件到绑定挂载的仓库 `logs/`（Docker Desktop 的文件共享会映射权限，容器内的 keycloak 用户可写），和服务日志走同一条 Alloy 管道。
 - **Grafana 13 的 Tempo → Loki 自定义查询**：`tracesToLogsV2.customQuery: true` + `query: '{service_name=~".+"} | trace_id="$${__trace.traceId}"'`（provisioning 文件里 `$` 写成 `$$`），Trace 上的按钮名从 "Logs for this trace" 变成 "Related logs"，span 上的链接也用这个查询。数据源 provisioning 只在 Grafana 启动时读取，改后要重启容器（仪表盘是每 30 秒重新加载）。
+
+## P8-T04：Micrometer 指标的注册与 Prometheus 导出（2026-12-10）
+
+没有新增依赖版本（common-observability 的测试加了 `micrometer-registry-prometheus`，版本由 Spring Boot BOM 管理；新增 Gradle 插件 `java-test-fixtures`，Gradle 自带）。
+
+- **同名 Gauge 只认第一次注册**：Micrometer 按名字和标签去重，第二次 `Gauge.builder(...).register` 返回已有的 Gauge，新传入的对象不会被读取。所以带 Gauge 的门面（`LedgerMetrics`、`AuditMetrics`、`StrategyMetrics`）在服务里必须是一个 bean；只有计数器、计时器的门面（`MarketMetrics`、`AccountMetrics`）可以多次创建，`Counter.builder(...).register` 每次返回同一个计数器。
+- **计时器的 Prometheus 类型**：没打开 `percentiles-histogram` 的 Timer 导出为 `summary`（只有 `_count`、`_sum`，另有 `_max` gauge），不能跨实例算分位数。Spring gRPC 的 `grpc.server` Observation 默认就是这样；`management.metrics.distribution.percentiles-histogram.grpc.server=true` 后为 `histogram`，名字和标签不变。
+- **Kafka 客户端指标的标签**：Spring Kafka 把 Kafka 客户端指标交给 Micrometer（`kafka_consumer_*`、`kafka_producer_*`、`kafka_stream_*`），标签含 `client_id`、`spring_id`（`kafkaConsumerFactory.consumer-<消费组>-<n>`），Streams 还有 `process_id`（UUID）、`thread_id`；Spring Kafka 监听器的 Observation 指标 `spring_kafka_listener_*` 带 `messaging_kafka_consumer_group`。消费组随机的监听器（market-data 推送、strategy 运行时）因此每个进程一组新的序列，重启后旧序列在 Prometheus 中过期，不随用户或订单增长。
+- **Prometheus 文本格式**：计数器的 `# TYPE` 行就是带 `_total` 的名字（`# TYPE trade_orders_total counter`）；Histogram 的 `# TYPE` 是基础名，样本为 `_bucket` / `_count` / `_sum`，`_max` 是单独的 gauge 族。

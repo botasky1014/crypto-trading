@@ -1,13 +1,11 @@
 package com.cryptotrading.marketdata.push;
 
+import com.cryptotrading.common.observability.metrics.MarketMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.Timer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -19,12 +17,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class PushMetrics {
 
-    private final Map<String, Timer> timers = new ConcurrentHashMap<>();
-    private final MeterRegistry meters;
+    private final MarketMetrics metrics;
     private final Clock clock;
 
     public PushMetrics(MeterRegistry meters, ObjectProvider<Clock> clock) {
-        this.meters = meters;
+        this.metrics = new MarketMetrics(meters);
         this.clock = clock.getIfAvailable(Clock::systemUTC);
     }
 
@@ -42,16 +39,6 @@ public class PushMetrics {
             latency = Duration.ZERO;
         }
         String channel = frame.kind().name().toLowerCase(Locale.ROOT);
-        timers.computeIfAbsent(
-                        symbol + "|" + channel,
-                        key -> Timer.builder("md.e2e.latency")
-                                .description("Alpaca time of the data to the push to a browser")
-                                .tag("symbol", symbol)
-                                .tag("channel", channel)
-                                .publishPercentileHistogram()
-                                .minimumExpectedValue(Duration.ofMillis(5))
-                                .maximumExpectedValue(Duration.ofSeconds(30))
-                                .register(meters))
-                .record(latency);
+        metrics.e2eLatency(symbol, channel, latency);
     }
 }

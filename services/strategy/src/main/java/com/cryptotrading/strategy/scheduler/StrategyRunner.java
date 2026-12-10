@@ -1,5 +1,6 @@
 package com.cryptotrading.strategy.scheduler;
 
+import com.cryptotrading.common.observability.metrics.StrategyMetrics;
 import com.cryptotrading.common.observability.tracing.TraceContinuation;
 import com.cryptotrading.strategy.client.MarketDataBarsClient;
 import com.cryptotrading.strategy.client.PairRulesClient;
@@ -61,7 +62,7 @@ final class StrategyRunner {
     private final PairRulesClient pairRules;
     private final StrategyProperties.RuntimeSettings settings;
     private final Clock clock;
-    private final RuntimeMetrics metrics;
+    private final StrategyMetrics metrics;
     private final TraceContinuation traces;
     private final BlockingQueue<Queued> queue;
 
@@ -87,7 +88,7 @@ final class StrategyRunner {
             PairRulesClient pairRules,
             StrategyProperties.RuntimeSettings settings,
             Clock clock,
-            RuntimeMetrics metrics,
+            StrategyMetrics metrics,
             TraceContinuation traces) {
         this.instance = instance;
         this.owner = owner;
@@ -176,7 +177,7 @@ final class StrategyRunner {
             if (stopped) {
                 log.debug("Strategy instance {} stopped during a call: {}", instance.id(), e.toString());
             } else {
-                metrics.failed();
+                metrics.runnerFailed();
                 log.error("Strategy instance {} failed; it starts again at the next rebalance", instance.id(), e);
             }
         }
@@ -319,7 +320,7 @@ final class StrategyRunner {
             lastSave = now;
             return true;
         }
-        metrics.fenced();
+        metrics.runnerFenced();
         log.info("Strategy instance {} was taken over by another service instance; stopping here", instance.id());
         stopped = true;
         return false;

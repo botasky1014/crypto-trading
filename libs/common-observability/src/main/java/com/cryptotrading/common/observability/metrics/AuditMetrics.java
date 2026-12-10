@@ -1,4 +1,4 @@
-package com.cryptotrading.audit.service.impl;
+package com.cryptotrading.common.observability.metrics;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
@@ -7,35 +7,30 @@ import java.util.Collection;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.springframework.stereotype.Component;
 
 /**
- * Metrics of design.md 9.3:
- *
- * <ul>
- *   <li>{@code audit_events_total{service, action, result}}: records stored by this instance;
- *   <li>{@code audit_chain_broken{partition}}: 1 when the latest check found the chain broken, else 0. Read from the
- *       database by every instance (use {@code max}).
- * </ul>
+ * Audit metrics of design.md 9.3, reported by audit-service: {@code audit_events_total{service,action,result}}
+ * (records stored by this instance) and {@code audit_chain_broken{partition}} (1 when the latest check found the
+ * chain broken; read from the database by every instance, use {@code max}).
  */
-@Component
-class AuditMetrics {
+public final class AuditMetrics {
 
-    /** Partitions of audit.events (design.md 6.2): the gauge exists for each from the start. */
-    static final int PARTITIONS = 6;
+    public static final String EVENTS = "audit.events";
+    public static final String CHAIN_BROKEN = "audit.chain.broken";
 
     private final MeterRegistry registry;
     private final Map<Integer, AtomicInteger> broken = new ConcurrentHashMap<>();
 
-    AuditMetrics(MeterRegistry registry) {
+    /** @param partitions partitions of audit.events: the chain gauge exists for each from the start. */
+    public AuditMetrics(MeterRegistry registry, int partitions) {
         this.registry = registry;
-        for (int partition = 0; partition < PARTITIONS; partition++) {
+        for (int partition = 0; partition < partitions; partition++) {
             gauge(partition);
         }
     }
 
-    void recorded(String service, String action, String result) {
-        Counter.builder("audit.events")
+    public void recorded(String service, String action, String result) {
+        Counter.builder(EVENTS)
                 .description("Audit records stored")
                 .tag("service", service)
                 .tag("action", action)
@@ -45,7 +40,7 @@ class AuditMetrics {
     }
 
     /** Sets every known chain to 0 except {@code brokenPartitions}. */
-    void chainsBroken(Collection<Integer> brokenPartitions) {
+    public void chainsBroken(Collection<Integer> brokenPartitions) {
         brokenPartitions.forEach(this::gauge);
         broken.forEach((partition, value) -> value.set(brokenPartitions.contains(partition) ? 1 : 0));
     }
@@ -53,7 +48,7 @@ class AuditMetrics {
     private AtomicInteger gauge(int partition) {
         return broken.computeIfAbsent(partition, p -> {
             AtomicInteger value = new AtomicInteger();
-            Gauge.builder("audit.chain.broken", value, AtomicInteger::get)
+            Gauge.builder(CHAIN_BROKEN, value, AtomicInteger::get)
                     .description("1 when the latest check found the hash chain of the partition broken")
                     .tag("partition", Integer.toString(p))
                     .register(registry);
