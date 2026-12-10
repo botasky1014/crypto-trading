@@ -1,0 +1,15 @@
+// observability-probe (P8-T07, key scenario 11): an otherwise empty service that only depends on
+// libs:common-observability. scripts/check-observability.sh proves that such a service shows up everywhere without
+// any observability code of its own: Prometheus target and `up`, the Service Instances dashboard, Tempo, Loki.
+plugins {
+    id 'crypto-trading.spring-service'
+}
+
+dependencies {
+    implementation project(':libs:common-observability')
+    // HTTP for Actuator (/actuator/prometheus) and the one endpoint that produces a trace and a log line.
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+}

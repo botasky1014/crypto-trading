@@ -61,6 +61,7 @@
 - `deploy/helm/library`：Deployment（探针、`preStop` 等待、优雅停机、资源 requests / limits、单副本时 `maxSurge: 1, maxUnavailable: 0`）、Service、ServiceMonitor、PodDisruptionBudget（副本数 ≥ 2 时生成）、KEDA ScaledObject、NetworkPolicy 模板。
 - 每个服务一个 Chart，只写差异；环境差异放在 `values-local.yaml` / `values-ec2.yaml`。
 - 日志：Alloy 改为采集 Pod 标准输出（P8-T03 的 k3d 方式）。
+- 服务自动接入（关键场景 11，对应 P8-T07 的 Compose 方式）：库 Chart 的 ServiceMonitor 取代 `deploy/compose/prometheus/targets/*.json`，抓 `/actuator/prometheus`，`honorLabels: true`，并用 relabeling 给目标加标签 `application` = Pod 标签 `app.kubernetes.io/name`（Chart 中等于 `spring.application.name`），这样 `up{application=...}` 和 Compose 一样可用；Deployment 名也等于服务名（Autoscaling、Nodes & Cluster 大盘的变量取 kube-state-metrics 的 `deployment`）。`tools/observability-probe` 也用库 Chart 部署（不需要 KEDA、PDB）。
 
 **验证：** `helm template` 输出通过 `kubeconform` 校验；手动 `helm install` 一个服务能运行。
 
@@ -98,10 +99,11 @@
 
 **实现要点：** 命名空间 `ct-obs`：kube-prometheus-stack（启用 Prometheus、Grafana、kube-state-metrics、node-exporter，关闭不需要的组件以省内存）、Loki、Alloy、OTel Collector；Tempo 默认关闭、按需开启。复用 P8 的大盘与告警文件。
 
-**验证：** 9 个大盘有数据，其中"服务器 / 集群"大盘首次有完整数据；ServiceMonitor 自动发现全部服务（不再需要目标文件）。
+**验证：** 9 个大盘有数据，其中"服务器 / 集群"大盘首次有完整数据；ServiceMonitor 自动发现全部服务（不再需要目标文件）。关键场景 11 在 k3d 中复验：部署 observability-probe 的 Chart（不改任何 Prometheus 配置），端口转发 Prometheus、Grafana、Tempo、Loki 和 probe 后运行 `PROMETHEUS_URL=... GRAFANA_URL=... TEMPO_URL=... LOKI_URL=... scripts/check-observability.sh observability-probe <本地端口>`。注意两处 Compose 假设：Loki 的 `service_name` 标签要由 Alloy 从 Pod 的 `app.kubernetes.io/name` 得到（与 `spring.application.name` 相同）；大盘变量 `application_ready_time_seconds{job!="middleware"}` 排除的是 Nacos（也是 Spring Boot），k3d 中 Nacos 的抓取任务要同样命名为 `middleware`，或者相应修改变量和 `scripts/check-dashboards.sh` 之外的说明。
 
 **Checklist：**
 - [ ] 服务自动发现
+- [ ] 关键场景 11 在 k3d 中通过（`scripts/check-observability.sh`）
 - [ ] 大盘与告警复用 P8 文件
 
 ---

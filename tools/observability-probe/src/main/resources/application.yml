@@ -1,0 +1,20 @@
+server:
+  # Port table: docs/plan.md section 4.
+  port: 8090
+  shutdown: immediate
+
+spring:
+  application:
+    name: observability-probe
+  threads:
+    virtual:
+      enabled: true
+
+# The services get the OTLP endpoint from Nacos common.yaml; the probe has no Nacos (it only depends on
+# common-observability), so the same address is set here (OTEL_TRACES_ENDPOINT overrides it).
+management:
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_TRACES_ENDPOINT:http://localhost:4318/v1/traces}

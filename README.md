@@ -158,7 +158,7 @@
 | `build-logic/`、`platform/` | Gradle 约定插件、版本平台 |
 | `libs/` | 公共库：`common-core`、`common-web`、`common-mybatis`、`common-observability`、`common-kafka`（Kafka / Avro / Outbox）、`common-leader`（Leader 选举）、`common-audit`（`@Audited` 审计，与业务同事务写入 `audit_outbox`）、`architecture-rules`（ArchUnit 规则）、`alpaca-spring-boot-starter`（Alpaca 客户端、两级令牌桶限流、WebSocket 客户端、live 环境保护）；服务间契约 `events-schema`（Avro 事件：行情、余额、订单、审计）、`risk-proto`（gRPC）、`ledger-api`（内部 HTTP 接口） |
 | `services/` | 微服务：`gateway`、`account`、`market-data`、`order`、`risk`、`ledger`，见"服务一览" |
-| `tools/` | `alpaca-mock`（Alpaca 模拟服务）、`alpaca-probe`（Alpaca 命令行） |
+| `tools/` | `alpaca-mock`（Alpaca 模拟服务）、`alpaca-probe`（Alpaca 命令行）、`observability-probe`（只依赖 common-observability 的空服务，验证新服务自动接入） |
 | `web/` | Vue 前端（Vite、pnpm）；`src/modules/` 按页面分模块，`e2e/` 是 Playwright 测试 |
 | `deploy/compose/` | 本地 Docker Compose 中间件（`docker-compose.yml`，PostgreSQL 初始化脚本、Prometheus 抓取目标、Apicurio 配置，Loki / Tempo / Alloy / OTel Collector 配置） |
 | `deploy/keycloak/` | Keycloak realm 配置（启动时自动导入） |
@@ -175,6 +175,7 @@
 | `scripts/dev.sh` | 中间件：`up <profile...>`、`down`、`stats`、`reset` |
 | `scripts/vault-init.sh` | 把 Alpaca Key 和服务 client 密钥写入 Vault，创建只读策略和 AppRole（`up core` 自动执行） |
 | `scripts/keycloak-service-clients.sh` | 在运行中的 Keycloak 里创建 / 更新服务 client 和 internal scope（`up core` 自动执行） |
+| `scripts/check-observability.sh` | 关键场景 11：新服务自动出现在 Prometheus、Grafana 服务变量、Tempo、Loki 中（先 `up core obs` 并 `./gradlew :tools:observability-probe:bootRun`） |
 | `scripts/keycloak-export.sh` | 把控制台中改过的 realm 导出回 `deploy/keycloak/`（去掉密钥） |
 | `scripts/audit-archive.sh` | 手动归档并删除超过 1 年的审计分区（先 `pg_dump` 到 `backups/audit/`，写入哈希链锚点；需要输入确认，`--dry-run` 只列出） |
 | `scripts/kafka-topics.sh` | 创建 / 校正 Kafka Topic 及死信 Topic（`--check` 只比较） |

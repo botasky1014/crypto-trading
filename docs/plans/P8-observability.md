@@ -227,9 +227,27 @@
 
 **实现要点：** 在 `tools/observability-probe` 建一个只依赖 `common-observability` 的空服务；把它加入 Prometheus 目标文件并启动；脚本 `scripts/check-observability.sh` 验证：Prometheus 中 `up{application="observability-probe"} == 1`，"服务实例"大盘的服务变量中出现它，Tempo 中有它的 span，Loki 中有它的日志。
 
+**实现记录（2026-12-10）：**
+- `tools/observability-probe`（端口 8090，docs/plan.md §4）：依赖只有 `libs:common-observability` 和 `spring-boot-starter-webmvc`（Actuator 需要 HTTP），一个 `GET /ping?delayMs=` 端点，产生一个服务端 span 和一行日志；没有任何可观测性代码或配置，只有一处例外：服务的 OTLP 地址来自 Nacos `common.yaml`，probe 不连 Nacos，所以在自己的 `application.yml` 写同一个地址（`OTEL_TRACES_ENDPOINT` 可覆盖）。有 `ArchitectureTest` 和一个 `@WebMvcTest`。
+- `targets/services.json` 加一条 `host.docker.internal:8090`（标签 `application: observability-probe`，P8-T06 起每条目标都带这个标签，`up` 才有服务名）。
+- `scripts/check-observability.sh [application] [port]`（默认 observability-probe 8090）：先确认服务就绪，发 2 个慢请求（1.2 秒，Collector 的尾部采样对 > 1 秒的 Trace 全部保留，保证 Tempo 中一定有）和 3 个快请求，然后每项最多等 `TIMEOUT`（默认 120 秒）：
+  1. Prometheus `up{application="..."} == 1`；
+  2. Grafana：读 `service-instances.json` 中变量 `application` 的查询（`label_values(<选择器>, application)`），经 Grafana 的 Prometheus 数据源代理求值（Basic 认证 `grafana-admin`，密码取 `.env.local` 的 `GRAFANA_ADMIN_PASSWORD`），结果包含该服务；
+  3. Tempo TraceQL `{resource.service.name="..."}` 有 Trace；
+  4. Loki `{service_name="..."}` 有日志（`bootRun` 的 `dev` profile 写 `logs/<服务名>.json`，Alloy 采集）。
+  任何一项失败退出码为 1。`PROMETHEUS_URL` / `GRAFANA_URL` / `TEMPO_URL` / `LOKI_URL` 可覆盖地址（P9 端口转发用）。
+- P9 对应（`docs/plans/P9-cloud-native.md`）：P9-T04 库 Chart 的 ServiceMonitor 取代目标文件，并用 relabeling 给目标加 `application`（= `app.kubernetes.io/name` = 服务名），probe 也用库 Chart 部署；P9-T07 在 k3d 中用同一脚本复验场景 11（加了 checklist 项），并列出两处 Compose 假设（Loki 的 `service_name` 来源、大盘变量排除的 `middleware` 任务名）。
+
+**验证结果（2026-12-10）：**
+- probe 没启动时脚本报错退出（exit 1，提示启动命令）。
+- `./gradlew :tools:observability-probe:bootRun` 后 `scripts/check-observability.sh`：4 项全部 PASS，用时 33 秒，exit 0；再跑一次同样通过。
+- 反向验证：`TIMEOUT=10 scripts/check-observability.sh no-such-service 8090`（服务名不存在，请求照样发给 probe）4 项全部 FAIL，exit 1。
+- probe 运行时 `./gradlew :libs:common-observability:metricsCheck` 通过（抓到 9 个服务，probe 的指标没有高基数标签）。
+- `./gradlew build` 通过（含 probe 的测试、ArchUnit）。
+
 **Checklist：**
-- [ ] 场景 11 脚本通过
-- [ ] k3d 阶段的自动发现方式已在 P9 计划中对应
+- [x] 场景 11 脚本通过
+- [x] k3d 阶段的自动发现方式已在 P9 计划中对应
 
 ---
 

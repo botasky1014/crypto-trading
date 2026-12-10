@@ -53,6 +53,7 @@
 | Alpaca 命令行（P2-T08） | `scripts/alpaca-probe.sh [--target=mock\|paper] [命令]`（不带命令进入交互模式，需要终端；见 `docs/alpaca-mock/alpaca-probe.md`） |
 | 归档过期审计分区 | `scripts/audit-archive.sh [--dry-run]`（手动，需要 `core`，输入 `archive` 确认；见下文 audit-service） |
 | 业务指标实测（P8-T04） | `./gradlew :libs:common-observability:metricsCheck`（需要服务在运行；抓取 Prometheus 目标中正在运行的服务，对照 design.md 9.3） |
+| 新服务自动接入（关键场景 11，P8-T07） | `scripts/check-observability.sh [服务名] [端口]`（默认 observability-probe 8090；需要 `core obs` 和 `./gradlew :tools:observability-probe:bootRun`） |
 | E2E 冒烟测试 | `pnpm -C web e2e`（需要 `core mq mock` 与 account、ledger、gateway、market-data、order、risk、audit-service、strategy 在运行；失败时截图、录像在 `web/test-results/`） |
 
 新增服务时，在 `deploy/compose/prometheus/targets/*.json` 里加一条抓取目标（`host.docker.internal:<端口>`，带标签 `"labels": {"application": "<spring.application.name>"}`，`up` 才有服务名），并依赖 `libs:common-observability`（Actuator、Prometheus 指标、公共标签、ECS JSON 日志，零配置）。Grafana 大盘只改 `deploy/grafana/dashboards/*.json`，标题和面板名用英文。
@@ -156,7 +157,7 @@
 
 ## 代码约定
 
-- 目录结构：`build-logic/`（约定插件）、`platform/`（BOM）、`libs/`、`services/<name>/`、`tools/`（`alpaca-mock`、`alpaca-probe`）、`web/`、`deploy/`、`scripts/`、`http/`（IntelliJ HTTP Client）、`.run/`（IntelliJ 运行配置）。
+- 目录结构：`build-logic/`（约定插件）、`platform/`（BOM）、`libs/`、`services/<name>/`、`tools/`（`alpaca-mock`、`alpaca-probe`、`observability-probe`）、`web/`、`deploy/`、`scripts/`、`http/`（IntelliJ HTTP Client）、`.run/`（IntelliJ 运行配置）。
 - 根包 `com.cryptotrading.<服务名>`。所有服务用同一套目录：`controller/`、`service/`（只放接口）+ `service/impl/`、`model/{entity,dto,enums,event}`、`mapper/`、`converter/`、`client/`、`listener/`、`job/`、`config/`。用不到的目录不建。
 - 以下规则由 ArchUnit 强制检查：
   - 调用方向只能是 `controller → service → mapper/client`，不能反向，controller 也不能跳过 service 直接调 mapper 或 client；

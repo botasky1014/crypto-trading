@@ -72,6 +72,7 @@
 | ledger | 8085 |
 | strategy | 8086 |
 | audit-service | 8087 |
+| observability-probe | 8090（P8-T07，关键场景 11） |
 | alpaca-mock | 8099（REST）/ 8098（WebSocket） |
 | PostgreSQL | 5432 |
 | Redis | 6379 |
