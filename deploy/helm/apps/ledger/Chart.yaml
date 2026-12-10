@@ -1,0 +1,10 @@
+apiVersion: v2
+name: ledger
+description: >-
+  Double-entry ledger: balances, freezes, settlement, reconciliation, portfolio read model.
+type: application
+version: 0.1.0
+dependencies:
+  - name: library
+    version: 0.1.0
+    repository: file://../../library

@@ -1,0 +1,11 @@
+# Values of risk: only what differs from the library defaults (deploy/helm/library/templates/_defaults.yaml).
+# Environment differences (replicas, ...) are in deploy/helm/values-local.yaml / values-ec2.yaml, section services.risk.
+ports:
+  - {name: http, port: 8084}
+  - {name: grpc, port: 9095, appProtocol: kubernetes.io/h2c}
+platform: [nacos, vault, keycloak]
+secretEnv:
+  - NACOS_SERVICE_PASSWORD
+  - REDIS_PASSWORD
+  - VAULT_ROLE_ID_RISK
+  - VAULT_SECRET_ID_RISK

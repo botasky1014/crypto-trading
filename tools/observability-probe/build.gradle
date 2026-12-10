@@ -3,6 +3,8 @@
 // any observability code of its own: Prometheus target and `up`, the Service Instances dashboard, Tempo, Loki.
 plugins {
     id 'crypto-trading.spring-service'
+    // Deployed with the library chart in k3d (P9-T04, deploy/helm/apps/observability-probe) to repeat key scenario 11.
+    id 'crypto-trading.container-image'
 }
 
 dependencies {
@@ -12,4 +14,10 @@ dependencies {
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+}
+
+jib {
+    container {
+        ports = ['8090']
+    }
 }

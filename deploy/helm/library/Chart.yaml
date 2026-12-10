@@ -1,0 +1,8 @@
+apiVersion: v2
+name: library
+description: >-
+  Shared templates of every crypto-trading application chart (P9-T04, design.md 10.3 - 10.5): Deployment, Service,
+  ServiceMonitor, PodDisruptionBudget, KEDA ScaledObject and NetworkPolicy. An application chart only lists what is
+  different (deploy/helm/apps/<name>/values.yaml) and renders everything with `include "library.all" .`.
+type: library
+version: 0.1.0

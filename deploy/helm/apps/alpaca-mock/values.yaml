@@ -1,0 +1,13 @@
+# Values of alpaca-mock: only what differs from the library defaults (deploy/helm/library/templates/_defaults.yaml).
+# Environment differences (replicas, ...) are in deploy/helm/values-local.yaml / values-ec2.yaml, section services.alpaca-mock.
+# The Service name alpaca-mock is in alpaca.mock-hosts of the Alpaca starter; services reach it as http://alpaca-mock:8099.
+ports:
+  - {name: http, port: 8099}
+  - {name: stream, port: 8098}
+# Actuator without /actuator/prometheus (tools/alpaca-mock).
+metrics:
+  enabled: false
+# Heap fixed at 128 MiB by the image (design.md 10.1: 0.25 GB).
+resources:
+  requests: {cpu: 50m, memory: 256Mi}
+  limits: {cpu: "1", memory: 320Mi}

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: account
+description: >-
+  Users, profiles, account reset saga, business config admin.
+type: application
+version: 0.1.0
+dependencies:
+  - name: library
+    version: 0.1.0
+    repository: file://../../library

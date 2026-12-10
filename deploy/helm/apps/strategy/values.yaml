@@ -1,0 +1,11 @@
+# Values of strategy: only what differs from the library defaults (deploy/helm/library/templates/_defaults.yaml).
+# Environment differences (replicas, ...) are in deploy/helm/values-local.yaml / values-ec2.yaml, section services.strategy.
+ports:
+  - {name: http, port: 8086}
+platform: [nacos, vault, database, keycloak]
+secretEnv:
+  - NACOS_SERVICE_PASSWORD
+  - REDIS_PASSWORD
+  - DB_PASSWORD_STRATEGY
+  - VAULT_ROLE_ID_STRATEGY
+  - VAULT_SECRET_ID_STRATEGY

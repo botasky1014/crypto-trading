@@ -63,6 +63,7 @@ P9 在本机 Docker 里运行 k3d 集群（`deploy/k3d/create-cluster.sh`），�
 
 ```bash
 brew install k3d helm
+brew install kubeconform   # 校验 Helm Chart 渲染结果（P9-T04，deploy/helm/check-charts.sh）
 ```
 
 - `kubectl` 不用另装：Docker Desktop 自带（`~/.docker/bin/kubectl`），版本与集群（k3s，`deploy/k3d/cluster.yaml` 固定）相差不超过一个小版本即可。

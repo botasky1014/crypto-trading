@@ -74,3 +74,6 @@ backups/
 
 # Service JSON logs of the `dev` profile, collected by Alloy (P8-T01 / P8-T03)
 logs/
+
+# Helm: library chart packaged into each application chart by `helm dependency build` (P9-T04)
+deploy/helm/apps/*/charts/

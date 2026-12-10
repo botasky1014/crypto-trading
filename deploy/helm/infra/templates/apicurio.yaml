@@ -1,0 +1,156 @@
+{{- $a := .Values.infra.apicurio }}
+# Apicurio Registry 3 (REST API), storage in PostgreSQL schema `apicurio`: http://apicurio.ct-infra:8080/apis/registry/v3
+# (Confluent compatible API /apis/ccompat/v7), management 9000. No console in k3d (memory); use the API.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: apicurio
+  labels:
+    {{- include "infra.labels" (dict "component" "apicurio") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "infra.selector" (dict "component" "apicurio") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "infra.labels" (dict "component" "apicurio") | nindent 8 }}
+    spec:
+      initContainers:
+        # The role `apicurio` is created by the postgres-init Job; wait until it can log in.
+        - name: wait-for-database
+          image: {{ .Values.infra.postgres.image }}
+          imagePullPolicy: {{ .Values.infra.postgres.imagePullPolicy }}
+          command: [bash, -c]
+          args:
+            - until psql -h postgres-rw -U apicurio -d crypto -qtc 'SELECT 1' >/dev/null 2>&1; do echo "waiting for role apicurio"; sleep 3; done
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.infra.secretName }}
+                  key: DB_PASSWORD_APICURIO
+          resources:
+            limits: {memory: 32Mi}
+          securityContext:
+            {{- include "infra.restricted" . | nindent 12 }}
+      containers:
+        - name: apicurio
+          image: {{ $a.image }}
+          env:
+            - {name: APICURIO_STORAGE_KIND, value: sql}
+            - {name: APICURIO_STORAGE_SQL_KIND, value: postgresql}
+            - {name: APICURIO_DATASOURCE_URL, value: "jdbc:postgresql://postgres-rw:5432/crypto?currentSchema=apicurio"}
+            - {name: APICURIO_DATASOURCE_USERNAME, value: apicurio}
+            - name: APICURIO_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.infra.secretName }}
+                  key: DB_PASSWORD_APICURIO
+            - {name: APICURIO_REST_DELETION_ARTIFACT_ENABLED, value: "true"}
+            - {name: APICURIO_REST_DELETION_ARTIFACT_VERSION_ENABLED, value: "true"}
+            - {name: APICURIO_REST_DELETION_GROUP_ENABLED, value: "true"}
+            # The image picks ParallelGC and 80% of the limit; Serial GC and a fixed heap as in Compose.
+            - {name: GC_CONTAINER_OPTIONS, value: "-XX:+UseSerialGC"}
+            - {name: JAVA_OPTS_APPEND, value: "-Xms256m -Xmx256m -XX:MaxMetaspaceSize=128m -Xss512k"}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: management, containerPort: 9000}
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: management
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: management
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml $a.resources | nindent 12 }}
+          securityContext:
+            {{- include "infra.restricted" . | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: apicurio
+  labels:
+    {{- include "infra.labels" (dict "component" "apicurio") | nindent 4 }}
+spec:
+  selector:
+    {{- include "infra.selector" (dict "component" "apicurio") | nindent 4 }}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+---
+# Avro schemas of libs/events-schema (keys: path with "/" written as "__").
+{{- $schemas := dict }}
+{{- range $path, $_ := .Files.Glob "files/avro/**.avsc" }}
+{{- $_ := set $schemas (trimPrefix "files/avro/" $path | replace "/" "__") ($.Files.Get $path) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: avro-schemas
+  labels:
+    {{- include "infra.labels" (dict "component" "apicurio") | nindent 4 }}
+data:
+  {{- range $name, $content := $schemas }}
+  {{ $name }}: {{ $content | quote }}
+  {{- end }}
+---
+# scripts/schema-register.sh against the in-cluster registry: one artifact per topic, rule BACKWARD.
+{{- $jobSpec := include "infra.schemaRegisterJob" (dict "root" $ "schemas" $schemas "inputs" (printf "%s%s" (.Files.Get "files/schema-register.sh") (toJson $schemas))) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "infra.jobName" (dict "root" $ "name" "schema-register" "content" $jobSpec) }}
+  labels:
+    {{- include "infra.labels" (dict "component" "schema-register") | nindent 4 }}
+spec:
+  {{- $jobSpec | nindent 2 }}
+
+{{- define "infra.schemaRegisterJob" }}
+{{- $root := .root }}
+{{- $schemas := .schemas }}
+backoffLimit: 10
+template:
+  metadata:
+    annotations:
+      # Scripts, configs and schemas come from ConfigMaps: their hash is part of the spec (and so of the Job name).
+      checksum/inputs: {{ .inputs | sha256sum | trunc 16 }}
+    labels:
+      {{- include "infra.labels" (dict "component" "schema-register") | nindent 6 }}
+  spec:
+    restartPolicy: OnFailure
+    containers:
+      - name: register
+        image: {{ $root.Values.infra.toolsImage }}
+        command: [sh, -c]
+        args:
+          - |
+            {{- include "infra.toolsSetup" . | nindent 12 }}
+            until curl -fs -m 5 -o /dev/null http://apicurio:8080/apis/registry/v3/system/info; do
+              echo "waiting for Apicurio"; sleep 5
+            done
+            exec bash /scripts/schema-register.sh --url http://apicurio:8080/apis/registry/v3 --dir /avro
+        resources:
+          limits: {memory: 128Mi}
+        volumeMounts:
+          - {name: scripts, mountPath: /scripts, readOnly: true}
+          - {name: schemas, mountPath: /avro, readOnly: true}
+    volumes:
+      - name: scripts
+        configMap:
+          name: infra-scripts
+      - name: schemas
+        configMap:
+          name: avro-schemas
+          items:
+            {{- range $name, $_ := $schemas }}
+            - {key: {{ $name }}, path: {{ replace "__" "/" $name }}}
+            {{- end }}
+{{- end }}

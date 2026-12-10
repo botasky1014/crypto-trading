@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Installs the applications into namespace ct-app of the k3d cluster (P9-T04, design.md 10.3) with their charts
+# (deploy/helm/apps/<name>, library chart deploy/helm/library) and waits until they are ready. Safe to run again.
+# The middleware must be there first (deploy/k3d/install-infra.sh). From P9-T05 Argo CD does this instead.
+#
+#   deploy/k3d/install-apps.sh [--env local|ec2] [--tag <tag>] [app...]
+#
+#   app...      default: the 8 services, alpaca-mock and web (observability-probe only when named)
+#   --env       deploy/helm/values-<env>.yaml, default local
+#   --tag       images ghcr.io/<owner>/crypto-trading/<app>:<tag> pushed by CI (a commit SHA of main);
+#               without it the local images crypto-trading/<app>:dev are used: ./gradlew jibDockerBuild and
+#               docker build -t crypto-trading/web:dev web first. A local image is imported as
+#               crypto-trading/<app>:dev-<layers hash>, so a rebuilt image rolls the Deployment and an unchanged
+#               one does not.
+#
+# Secret app-secrets: the keys the charts list under secretEnv, values from .env.local (never in Git).
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+ENV_FILE="$ROOT_DIR/.env.local"
+APPS_DIR="$ROOT_DIR/deploy/helm/apps"
+CONTEXT=k3d-crypto-trading
+CLUSTER=crypto-trading
+NAMESPACE=ct-app
+DEFAULT_APPS=(alpaca-mock gateway account market-data order risk ledger strategy audit-service web)
+WAIT_TIMEOUT=600s
+
+die() { echo "error: $*" >&2; exit 1; }
+
+environment=local
+tag=""
+apps=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --env) [ $# -ge 2 ] || die "--env needs a value"; environment="$2"; shift ;;
+    --tag) [ $# -ge 2 ] || die "--tag needs a value"; tag="$2"; shift ;;
+    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) die "unknown argument: $1" ;;
+    *) apps+=("$1") ;;
+  esac
+  shift
+done
+[ "${#apps[@]}" -gt 0 ] || apps=("${DEFAULT_APPS[@]}")
+VALUES_FILE="$ROOT_DIR/deploy/helm/values-$environment.yaml"
+[ -f "$VALUES_FILE" ] || die "$VALUES_FILE not found"
+for app in "${apps[@]}"; do
+  [ -f "$APPS_DIR/$app/Chart.yaml" ] || die "no chart $APPS_DIR/$app"
+done
+
+for tool in kubectl helm k3d docker shasum; do
+  command -v "$tool" >/dev/null || die "$tool is not installed"
+done
+[ -f "$ENV_FILE" ] || die ".env.local not found (scripts/dev.sh up core creates it)"
+kubectl config get-contexts "$CONTEXT" >/dev/null 2>&1 || die "no kubectl context $CONTEXT (deploy/k3d/create-cluster.sh)"
+kc() { kubectl --context "$CONTEXT" "$@"; }
+kc get namespace ct-infra >/dev/null 2>&1 || die "namespace ct-infra is missing (deploy/k3d/install-infra.sh)"
+
+env_value() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; }
+
+echo "==> Secret app-secrets"
+kc create namespace "$NAMESPACE" --dry-run=client -o yaml | kc apply -f - >/dev/null
+secrets_file="$(umask 077; mktemp)"
+trap 'rm -f "$secrets_file"' EXIT
+# Every key listed under secretEnv in any application chart (lines "  - KEY" of that block).
+keys="$(awk '/^secretEnv:/ { s = 1; next } s && /^  - / { print $2; next } { s = 0 }' "$APPS_DIR"/*/values.yaml | sort -u)"
+missing=()
+for key in $keys; do
+  value="$(env_value "$key")"
+  [ -n "$value" ] || missing+=("$key")
+  printf '%s=%s\n' "$key" "$value" >>"$secrets_file"
+done
+[ "${#missing[@]}" -eq 0 ] || die "empty in .env.local (run scripts/dev.sh up core once to generate): ${missing[*]}"
+kc -n "$NAMESPACE" create secret generic app-secrets --from-env-file="$secrets_file" \
+  --dry-run=client -o yaml | kc apply -f - >/dev/null
+secrets_checksum="$(shasum -a 256 <"$secrets_file" | cut -c1-16)"
+echo "app-secrets ($(wc -l <"$secrets_file" | tr -d ' ') keys) applied"
+
+image_args=()
+if [ -n "$tag" ]; then
+  image_args=(--set "image.tag=$tag")
+else
+  echo "==> Local images"
+  image_args=(--set image.registry=crypto-trading)
+  for app in "${apps[@]}"; do
+    docker image inspect "crypto-trading/$app:dev" >/dev/null 2>&1 \
+      || die "no local image crypto-trading/$app:dev (./gradlew jibDockerBuild; docker build -t crypto-trading/web:dev web)"
+    # Docker reports the index digest and the node the config digest; the layers are the same for the same build.
+    layers="$(docker image inspect -f '{{range .RootFS.Layers}}{{.}} {{end}}' "crypto-trading/$app:dev")"
+    local_tag="dev-$(printf '%s' "$layers" | shasum -a 256 | cut -c1-12)"
+    if ! docker exec "k3d-$CLUSTER-server-0" crictl inspecti "docker.io/crypto-trading/$app:$local_tag" >/dev/null 2>&1; then
+      docker tag "crypto-trading/$app:dev" "crypto-trading/$app:$local_tag"
+      k3d image import --cluster "$CLUSTER" "crypto-trading/$app:$local_tag" >/dev/null
+      docker rmi "crypto-trading/$app:$local_tag" >/dev/null
+      echo "crypto-trading/$app:$local_tag imported"
+    fi
+    image_args+=(--set "services.$app.image.tag=$local_tag")
+  done
+fi
+
+echo "==> Charts ($environment)"
+for app in "${apps[@]}"; do
+  helm dependency build "$APPS_DIR/$app" >/dev/null
+  helm --kube-context "$CONTEXT" upgrade --install "$app" "$APPS_DIR/$app" --namespace "$NAMESPACE" \
+    --values "$VALUES_FILE" --set "secretsChecksum=$secrets_checksum" "${image_args[@]}" >/dev/null
+  echo "$app: revision $(helm --kube-context "$CONTEXT" -n "$NAMESPACE" history "$app" --max 1 -o json | sed 's/.*"revision":\([0-9]*\).*/\1/')"
+done
+
+echo "==> Waiting (up to $WAIT_TIMEOUT each)"
+for app in "${apps[@]}"; do
+  kc -n "$NAMESPACE" rollout status "deployment/$app" --timeout="$WAIT_TIMEOUT"
+done
+echo
+kc -n "$NAMESPACE" get pods

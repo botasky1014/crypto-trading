@@ -1,0 +1,103 @@
+{{- $v := .Values.infra.vault }}
+{{- $script := .Files.Get "files/vault-init.sh" }}
+# Vault in dev mode (design.md 10.1): in memory, unsealed, root token VAULT_DEV_ROOT_TOKEN; vault.ct-infra:8200.
+# Dev mode loses everything on restart, so the `init` container (scripts/vault-init.sh, the same steps as Compose:
+# Alpaca key, service client secrets, policies, AppRoles with the role / secret IDs of .env.local) runs next to it and
+# initializes it again whenever the KV mount is missing, e.g. after Vault restarted.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vault
+  labels:
+    {{- include "infra.labels" (dict "component" "vault") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "infra.selector" (dict "component" "vault") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "infra.labels" (dict "component" "vault") | nindent 8 }}
+      annotations:
+        # A changed script or secret value restarts the Pod (and so initializes Vault again).
+        checksum/init: {{ printf "%s\n%s" $script (.Values.infra.secretsChecksum | default "") | sha256sum | trunc 16 }}
+    spec:
+      containers:
+        - name: vault
+          image: {{ $v.image }}
+          args: [server, -dev]
+          env:
+            - name: VAULT_DEV_ROOT_TOKEN_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.infra.secretName }}
+                  key: VAULT_DEV_ROOT_TOKEN
+            - {name: VAULT_DEV_LISTEN_ADDRESS, value: "0.0.0.0:8200"}
+            - {name: VAULT_ADDR, value: "http://127.0.0.1:8200"}
+            - {name: SKIP_SETCAP, value: "true"}
+          ports:
+            - {name: http, containerPort: 8200}
+          readinessProbe:
+            httpGet:
+              path: /v1/sys/health
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /v1/sys/health
+              port: http
+            periodSeconds: 10
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+          securityContext:
+            {{- include "infra.restricted" . | nindent 12 }}
+        - name: init
+          image: {{ .Values.infra.toolsImage }}
+          command: [sh, -c]
+          args:
+            - |
+              {{- include "infra.toolsSetup" . | nindent 14 }}
+              # Initialize when the KV mount `secret/` is missing (first start, Vault restarted), check every 10 s.
+              while true; do
+                if ! curl -fsS -H "X-Vault-Token: $VAULT_DEV_ROOT_TOKEN" "$VAULT_ADDR/v1/sys/mounts" 2>/dev/null \
+                    | jq -e '.data["secret/"].options.version == "2"' >/dev/null 2>&1 \
+                  || ! curl -fsS -o /dev/null -H "X-Vault-Token: $VAULT_DEV_ROOT_TOKEN" \
+                    "$VAULT_ADDR/v1/auth/approle/role/order" 2>/dev/null; then
+                  bash /scripts/vault-init.sh && echo "Vault initialized" || echo "Vault initialization failed, retrying"
+                fi
+                sleep 10
+              done
+          env:
+            - {name: VAULT_ADDR, value: "http://127.0.0.1:8200"}
+            {{- include "infra.secretEnv" (dict "root" $ "keys" (list
+                "VAULT_DEV_ROOT_TOKEN" "ALPACA_KEY_ID" "ALPACA_SECRET_KEY"
+                "KEYCLOAK_CLIENT_SECRET_SVC_ACCOUNT" "KEYCLOAK_CLIENT_SECRET_SVC_ORDER"
+                "KEYCLOAK_CLIENT_SECRET_SVC_STRATEGY" "KEYCLOAK_CLIENT_SECRET_SVC_RISK"
+                "VAULT_ROLE_ID_ORDER" "VAULT_SECRET_ID_ORDER" "VAULT_ROLE_ID_MARKET" "VAULT_SECRET_ID_MARKET"
+                "VAULT_ROLE_ID_LEDGER" "VAULT_SECRET_ID_LEDGER" "VAULT_ROLE_ID_ACCOUNT" "VAULT_SECRET_ID_ACCOUNT"
+                "VAULT_ROLE_ID_RISK" "VAULT_SECRET_ID_RISK" "VAULT_ROLE_ID_STRATEGY" "VAULT_SECRET_ID_STRATEGY"
+                "VAULT_ROLE_ID_PROBE" "VAULT_SECRET_ID_PROBE")) | nindent 12 }}
+          resources:
+            # apk needs more than the loop itself.
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+      volumes:
+        - name: scripts
+          configMap:
+            name: infra-scripts
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vault
+  labels:
+    {{- include "infra.labels" (dict "component" "vault") | nindent 4 }}
+spec:
+  selector:
+    {{- include "infra.selector" (dict "component" "vault") | nindent 4 }}
+  ports:
+    - {name: http, port: 8200, targetPort: http}

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: order
+description: >-
+  Orders: placement, submission to Alpaca, trade updates (leader), recovery, cancel.
+type: application
+version: 0.1.0
+dependencies:
+  - name: library
+    version: 0.1.0
+    repository: file://../../library

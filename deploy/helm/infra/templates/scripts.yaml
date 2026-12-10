@@ -1,0 +1,12 @@
+# Scripts shared with Compose (symlinks in files/), mounted at /scripts by the init Jobs and Vault's init container.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: infra-scripts
+  labels:
+    {{- include "infra.labels" (dict "component" "infra-scripts") | nindent 4 }}
+data:
+  vault-init.sh: {{ .Files.Get "files/vault-init.sh" | quote }}
+  nacos-init.sh: {{ .Files.Get "files/nacos-init.sh" | quote }}
+  schema-register.sh: {{ .Files.Get "files/schema-register.sh" | quote }}
+  keycloak-service-clients.sh: {{ .Files.Get "files/keycloak-service-clients.sh" | quote }}

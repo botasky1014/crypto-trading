@@ -1,0 +1,12 @@
+# Kafka topics of design.md 6.2: "<topic> <retention.ms>", one per line. Every topic also gets a dead letter topic
+# <topic>.DLT (retention 14 days). Read by scripts/kafka-topics.sh (Compose) and by the Strimzi KafkaTopic resources
+# of deploy/helm/infra (k3d, P9-T03). 6 partitions, replication factor 1, cleanup.policy=delete.
+md.trades 86400000
+md.quotes 86400000
+md.orderbook 3600000
+md.bars.1m 604800000
+md.bars.agg 604800000
+order.events 604800000
+ledger.events 604800000
+strategy.signals 259200000
+audit.events 2592000000

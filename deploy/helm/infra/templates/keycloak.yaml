@@ -1,0 +1,194 @@
+{{- $k := .Values.infra.keycloak }}
+{{- $realm := .Files.Get "files/realm-crypto-trading.json" }}
+# Keycloak in development mode (design.md 10.1) with PostgreSQL schema `keycloak`; keycloak.ct-infra:8180,
+# management (health, metrics) 9000. The realm file is imported only when the realm does not exist; its ${...}
+# placeholders are filled from the environment, like in Compose. Logs: ECS JSON on standard output (collected from
+# the Pod by Alloy, P9-T04 / P9-T07).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm
+  labels:
+    {{- include "infra.labels" (dict "component" "keycloak") | nindent 4 }}
+data:
+  realm-crypto-trading.json: {{ $realm | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels:
+    {{- include "infra.labels" (dict "component" "keycloak") | nindent 4 }}
+spec:
+  replicas: 1
+  # One instance at a time: development mode keeps its cache in the Pod.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "infra.selector" (dict "component" "keycloak") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "infra.labels" (dict "component" "keycloak") | nindent 8 }}
+    spec:
+      initContainers:
+        # The role `keycloak` is created by the postgres-init Job; wait until it can log in.
+        - name: wait-for-database
+          image: {{ .Values.infra.postgres.image }}
+          imagePullPolicy: {{ .Values.infra.postgres.imagePullPolicy }}
+          command: [bash, -c]
+          args:
+            - until psql -h postgres-rw -U keycloak -d crypto -qtc 'SELECT 1' >/dev/null 2>&1; do echo "waiting for role keycloak"; sleep 3; done
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.infra.secretName }}
+                  key: DB_PASSWORD_KEYCLOAK
+          resources:
+            limits: {memory: 32Mi}
+          securityContext:
+            {{- include "infra.restricted" . | nindent 12 }}
+      containers:
+        - name: keycloak
+          image: {{ $k.image }}
+          args: [start-dev, --import-realm]
+          env:
+            - {name: KC_DB, value: postgres}
+            - {name: KC_DB_URL, value: "jdbc:postgresql://postgres-rw:5432/crypto"}
+            - {name: KC_DB_SCHEMA, value: keycloak}
+            - {name: KC_DB_USERNAME, value: keycloak}
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.infra.secretName }}
+                  key: DB_PASSWORD_KEYCLOAK
+            - {name: KC_HTTP_PORT, value: "8180"}
+            # Tokens carry the issuer of KC_HOSTNAME; Pods may still call http://keycloak.ct-infra:8180.
+            - {name: KC_HOSTNAME, value: {{ $k.hostname | quote }}}
+            - {name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true"}
+            - {name: KC_HEALTH_ENABLED, value: "true"}
+            - {name: KC_METRICS_ENABLED, value: "true"}
+            - {name: KC_LOG, value: console}
+            - {name: KC_LOG_CONSOLE_OUTPUT, value: json}
+            - {name: KC_LOG_CONSOLE_JSON_FORMAT, value: ecs}
+            - {name: KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL, value: info}
+            - {name: KC_BOOTSTRAP_ADMIN_USERNAME, value: kc-admin}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.infra.secretName }}
+                  key: KEYCLOAK_ADMIN_PASSWORD
+            - {name: JAVA_OPTS_KC_HEAP, value: "-Xms384m -Xmx384m"}
+            # Values substituted into the realm import file.
+            {{- include "infra.secretEnv" (dict "root" $ "keys" (list
+                "KEYCLOAK_DEV_ADMIN_PASSWORD" "KEYCLOAK_DEV_ALICE_PASSWORD" "GRAFANA_OAUTH_CLIENT_SECRET"
+                "KEYCLOAK_CLIENT_SECRET_SVC_ACCOUNT" "KEYCLOAK_CLIENT_SECRET_SVC_ORDER"
+                "KEYCLOAK_CLIENT_SECRET_SVC_STRATEGY" "KEYCLOAK_CLIENT_SECRET_SVC_RISK")) | nindent 12 }}
+          ports:
+            - {name: http, containerPort: 8180}
+            - {name: management, containerPort: 9000}
+          startupProbe:
+            httpGet:
+              path: /health/started
+              port: management
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: management
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: management
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml $k.resources | nindent 12 }}
+          securityContext:
+            {{- include "infra.restricted" . | nindent 12 }}
+          volumeMounts:
+            - {name: realm, mountPath: /opt/keycloak/data/import, readOnly: true}
+      volumes:
+        - name: realm
+          configMap:
+            name: keycloak-realm
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  labels:
+    {{- include "infra.labels" (dict "component" "keycloak") | nindent 4 }}
+spec:
+  selector:
+    {{- include "infra.selector" (dict "component" "keycloak") | nindent 4 }}
+  ports:
+    - {name: http, port: 8180, targetPort: http}
+    - {name: management, port: 9000, targetPort: management}
+---
+# Service clients and their secrets (deploy/keycloak/service-clients.sh, as scripts/keycloak-service-clients.sh does
+# for Compose): a new realm gets them from the import already; this keeps the secrets equal to infra-secrets / Vault.
+{{- $jobSpec := include "infra.keycloakClientsJob" (dict "root" $ "inputs" (.Files.Get "files/keycloak-service-clients.sh")) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "infra.jobName" (dict "root" $ "name" "keycloak-clients" "content" $jobSpec) }}
+  labels:
+    {{- include "infra.labels" (dict "component" "keycloak-clients") | nindent 4 }}
+spec:
+  {{- $jobSpec | nindent 2 }}
+
+{{- define "infra.keycloakClientsJob" }}
+{{- $root := .root }}
+{{- $k := $root.Values.infra.keycloak }}
+backoffLimit: 10
+template:
+  metadata:
+    annotations:
+      # Scripts, configs and schemas come from ConfigMaps: their hash is part of the spec (and so of the Job name).
+      checksum/inputs: {{ .inputs | sha256sum | trunc 16 }}
+    labels:
+      {{- include "infra.labels" (dict "component" "keycloak-clients") | nindent 6 }}
+  spec:
+    restartPolicy: OnFailure
+    containers:
+      - name: init
+        image: {{ $k.image }}
+        command: [bash, -c]
+        args:
+          - |
+            # The image has no curl: HTTP through bash (in a subshell, a failed redirect would end the script).
+            until (exec 3<>/dev/tcp/keycloak/9000 && printf 'GET /health/ready HTTP/1.0\r\nHost: keycloak\r\n\r\n' >&3 \
+                && grep -q '"status": *"UP"' <&3) 2>/dev/null; do
+              echo "waiting for Keycloak"; sleep 5
+            done
+            exec bash /scripts/keycloak-service-clients.sh
+        env:
+          - {name: KC_SERVER, value: "http://keycloak:8180"}
+          - name: KC_ADMIN_PW
+            valueFrom:
+              secretKeyRef:
+                name: {{ $root.Values.infra.secretName }}
+                key: KEYCLOAK_ADMIN_PASSWORD
+          {{- range $var, $key := dict "S_ACCOUNT" "KEYCLOAK_CLIENT_SECRET_SVC_ACCOUNT" "S_ORDER" "KEYCLOAK_CLIENT_SECRET_SVC_ORDER" "S_STRATEGY" "KEYCLOAK_CLIENT_SECRET_SVC_STRATEGY" "S_RISK" "KEYCLOAK_CLIENT_SECRET_SVC_RISK" }}
+          - name: {{ $var }}
+            valueFrom:
+              secretKeyRef:
+                name: {{ $root.Values.infra.secretName }}
+                key: {{ $key }}
+          {{- end }}
+        resources:
+          limits: {memory: 384Mi}
+        securityContext:
+          {{- include "infra.restricted" . | nindent 10 }}
+        volumeMounts:
+          - {name: scripts, mountPath: /scripts, readOnly: true}
+    volumes:
+      - name: scripts
+        configMap:
+          name: infra-scripts
+{{- end }}

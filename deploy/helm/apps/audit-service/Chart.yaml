@@ -1,0 +1,10 @@
+apiVersion: v2
+name: audit-service
+description: >-
+  Audit log: consumes audit.events into hash chains, queries, chain checks.
+type: application
+version: 0.1.0
+dependencies:
+  - name: library
+    version: 0.1.0
+    repository: file://../../library

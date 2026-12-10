@@ -329,3 +329,27 @@ k3d 单节点集群（Docker Desktop 分配 10.16 GiB），命名空间 `ct-infr
 
 - 中间件本身和 Compose 相当：Compose `core mq obs mock` 16 个容器 anon 约 3.8 GiB（P8-T01），k3d 的 `ct-infra`（不含可观测性、alpaca-mock、Kafka UI）加 k3s 也是约 3.8 GiB。多出来的是两个 Operator（Strimzi 约 0.39 GiB、CNPG 约 0.03 GiB）和 k3s 本身：空集群时节点约 0.6 GiB（P9-T02），现在扣掉 Pod 后约 1.1 GiB（更多对象和 CRD 的 watch）。
 - **停止条件判断：** 没有触发。按已实测的服务内存（每个 0.15–0.35 GiB，见上文 P1–P5），8 个服务各 1 副本约 2.5–3 GiB，加 alpaca-mock 和 web，节点合计预计约 7 GiB，低于 Docker 的 10.16 GiB。之后还要加入可观测性（P8-T01 实测约 0.73 GiB）、Argo CD、KEDA、Envoy Gateway、cert-manager，预计接近 9–9.5 GiB，余量不大，P9-T04 / P9-T05 / P9-T07 各自复测。
+
+## P9-T04：全部应用进入 k3d（2026-12-10）
+
+`ct-infra`（P9-T03）+ `ct-app` 的 10 个应用各 1 副本（`install-apps.sh` 默认集合，不含 observability-probe），下单、开户各跑过一次后约 5 分钟读数（读法同 P9-T03）。服务容器上限 640 MiB（`MaxRAMPercentage=75`，堆上限 480 MiB）。
+
+| 应用 | anon | `kubectl top` | 宿主机 RSS（P1–P5 bootRun，见上文） |
+| --- | --- | --- | --- |
+| market-data | 487 MiB | 492 MiB | 180–310 MiB |
+| order | 437 MiB | 447 MiB | 170–313 MiB |
+| ledger | 430 MiB | 438 MiB | — |
+| strategy | 410 MiB | 414 MiB | — |
+| account | 397 MiB | 401 MiB | 215–304 MiB |
+| audit-service | 337 MiB | 340 MiB | — |
+| risk | 323 MiB | 326 MiB | 146–166 MiB |
+| gateway | 317 MiB | 365 MiB | 232 MiB |
+| alpaca-mock（堆 128 MiB） | 160 MiB | 163 MiB | — |
+| web（nginx） | 5 MiB | 6 MiB | — |
+| **`ct-app` 合计** | **3,303 MiB** | | design.md 10.1：8 个服务约 3.2 GB + mock 0.25 GB |
+| `ct-infra` 合计 | 2,978 MiB | | P9-T03：2,693 MiB（服务连上后 PostgreSQL、Kafka、Nacos 上涨） |
+| **节点合计** | **7,305 MiB** | 7,946 MiB（`docker stats`） | Docker 分配 10.16 GiB |
+
+- 和 P9-T03 的预计（约 7 GiB）一致，没有触发停止条件。
+- 容器里的服务比宿主机 RSS 高 100–180 MiB：macOS 会压缩不常用的页，RSS 偏低（P3-T03 记过）；容器里 anon 是实际申请的量，读数更可信。8 个服务平均约 392 MiB，在 design.md 10.1 的估算（约 0.4 GB）之内。
+- 剩余约 2.2 GiB 给 P9-T05（Argo CD）、P9-T06（Envoy Gateway、cert-manager）、P9-T07（可观测性，Compose 实测约 0.73 GiB）和 P9-T09（KEDA）。按各组件官方默认值估计会用完大部分余量，这几个任务各自复测；不够时先关 Tempo、调低服务的内存上限（堆用量实测只有 90 MiB 左右），再考虑 P9-T13 的 EC2。

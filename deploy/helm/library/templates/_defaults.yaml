@@ -1,0 +1,48 @@
+{{/*
+Defaults of every application chart. The effective values are, later ones winning:
+  1. these defaults;
+  2. the chart's own values.yaml (what is different for this application);
+  3. the environment file (deploy/helm/values-local.yaml / values-ec2.yaml): its top-level keys `image` and
+     `secretsChecksum`, then its section `services.<chart name>` (anything of this list, e.g. autoscaling).
+*/}}
+{{- define "library.defaults" -}}
+# Image <registry>/<chart name>:<tag>. CI pushes ghcr.io/<owner>/crypto-trading/<module>:<commit SHA> (P9-T01);
+# a local build is crypto-trading/<module>:dev (deploy/k3d/install-apps.sh sets registry and tag).
+image:
+  registry: ghcr.io/botasky1014/crypto-trading
+  tag: ""
+  pullPolicy: IfNotPresent
+# Container ports; the first one is the HTTP port of the probes, the Service and the metrics.
+ports: []
+# spring: Actuator probes and /actuator/prometheus; nginx: GET /healthz, no metrics.
+runtime: spring
+# Platform addresses as environment variables (library.platformEnv), by group.
+platform: []
+# Keys of Secret app-secrets (same names as in .env.local) given to the container as environment variables.
+secretEnv: []
+# Further environment variables (name: value).
+env: {}
+resources:
+  requests: {cpu: 100m, memory: 384Mi}
+  limits: {cpu: "1", memory: 640Mi}
+# Spring Boot shuts down gracefully (up to 30 s, spring.lifecycle.timeout-per-shutdown-phase); the preStop pause
+# lets endpoints and the gateway's load balancer drop the Pod first (design.md 10.3 / 10.5).
+preStopSeconds: 10
+terminationGracePeriodSeconds: 50
+# Replicas: the Deployment has minReplicas until a ScaledObject (KEDA, P9-T09) takes over.
+autoscaling:
+  minReplicas: 1
+  maxReplicas: 1
+  # KEDA triggers (design.md 10.4, set in P9-T09); without triggers there is no ScaledObject.
+  triggers: []
+metrics:
+  enabled: true
+  path: /actuator/prometheus
+# NetworkPolicy (P9-T11): the raw ingress / egress rules of networking.k8s.io/v1.
+networkPolicy:
+  enabled: false
+  ingress: []
+  egress: []
+# Checksum of the values in Secret app-secrets (install-apps.sh): a changed password restarts the Pods.
+secretsChecksum: ""
+{{- end -}}

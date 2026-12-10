@@ -1,0 +1,72 @@
+{{- $r := .Values.infra.redis }}
+# Redis, one instance with AOF on a volume (as in Compose): redis.ct-infra:6379, password REDIS_PASSWORD.
+# noeviction: rate-limit buckets, locks and leases must never be evicted silently.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  labels:
+    {{- include "infra.labels" (dict "component" "redis") | nindent 4 }}
+spec:
+  serviceName: redis
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "infra.selector" (dict "component" "redis") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "infra.labels" (dict "component" "redis") | nindent 8 }}
+    spec:
+      securityContext:
+        runAsUser: 999
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: redis
+          image: {{ $r.image }}
+          command: [sh, -c]
+          args:
+            - exec redis-server --requirepass "$REDISCLI_AUTH" --maxmemory 128mb --maxmemory-policy noeviction --appendonly yes
+          env:
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.infra.secretName }}
+                  key: REDIS_PASSWORD
+          ports:
+            - {name: redis, containerPort: 6379}
+          readinessProbe:
+            exec:
+              command: [redis-cli, ping]
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: redis
+            periodSeconds: 10
+          resources:
+            {{- toYaml $r.resources | nindent 12 }}
+          securityContext:
+            {{- include "infra.restricted" . | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: {{ $r.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  labels:
+    {{- include "infra.labels" (dict "component" "redis") | nindent 4 }}
+spec:
+  selector:
+    {{- include "infra.selector" (dict "component" "redis") | nindent 4 }}
+  ports:
+    - {name: redis, port: 6379, targetPort: redis}

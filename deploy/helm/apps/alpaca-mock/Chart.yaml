@@ -1,0 +1,10 @@
+apiVersion: v2
+name: alpaca-mock
+description: >-
+  Mock of the Alpaca crypto paper API (REST, market data and trade updates streams) for every environment but paper.
+type: application
+version: 0.1.0
+dependencies:
+  - name: library
+    version: 0.1.0
+    repository: file://../../library

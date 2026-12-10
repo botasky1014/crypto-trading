@@ -1,0 +1,10 @@
+apiVersion: v2
+name: observability-probe
+description: >-
+  Empty service of key scenario 11 (P8-T07): shows that a new service is scraped, traced and logged without any configuration of its own.
+type: application
+version: 0.1.0
+dependencies:
+  - name: library
+    version: 0.1.0
+    repository: file://../../library

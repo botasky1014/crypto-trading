@@ -1,0 +1,9 @@
+# Values of observability-probe: only what differs from the library defaults (deploy/helm/library/templates/_defaults.yaml).
+# Environment differences (replicas, ...) are in deploy/helm/values-local.yaml / values-ec2.yaml, section services.observability-probe.
+ports:
+  - {name: http, port: 8090}
+# No Nacos: the OTLP endpoint is an environment variable (tools/observability-probe application.yml).
+platform: [otlp]
+resources:
+  requests: {cpu: 50m, memory: 256Mi}
+  limits: {cpu: "1", memory: 512Mi}

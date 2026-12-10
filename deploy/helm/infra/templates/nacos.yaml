@@ -1,0 +1,158 @@
+{{- $n := .Values.infra.nacos }}
+# Nacos 3, standalone with embedded storage on a volume (as in Compose): API nacos.ct-infra:8848 (context /nacos),
+# gRPC 9848, console 8849. Settings from deploy/compose/docker-compose.yml (heap 384 MB, non-heap and malloc limits).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nacos
+  labels:
+    {{- include "infra.labels" (dict "component" "nacos") | nindent 4 }}
+spec:
+  serviceName: nacos
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "infra.selector" (dict "component" "nacos") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "infra.labels" (dict "component" "nacos") | nindent 8 }}
+    spec:
+      containers:
+        - name: nacos
+          image: {{ $n.image }}
+          env:
+            - {name: MODE, value: standalone}
+            # Nacos 3 runs the console as a separate app (default 8080).
+            - {name: NACOS_CONSOLE_PORT, value: "8849"}
+            - {name: NACOS_AUTH_ENABLE, value: "true"}
+            {{- include "infra.secretEnv" (dict "root" $ "keys" (list
+                "NACOS_AUTH_TOKEN" "NACOS_AUTH_IDENTITY_KEY" "NACOS_AUTH_IDENTITY_VALUE")) | nindent 12 }}
+            # Only naming + config; the AI registry modules are not loaded.
+            - {name: FUNCTION_MODE, value: microservice}
+            - {name: JVM_XMS, value: 384m}
+            - {name: JVM_XMX, value: 384m}
+            - {name: JVM_XMN, value: 128m}
+            - {name: MALLOC_ARENA_MAX, value: "2"}
+            - name: JAVA_TOOL_OPTIONS
+              value: -XX:+UseSerialGC -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=64m -XX:MaxDirectMemorySize=64m -Xss512k
+            - {name: TIME_ZONE, value: UTC}
+          ports:
+            - {name: http, containerPort: 8848}
+            - {name: console, containerPort: 8849}
+            - {name: grpc, containerPort: 9848}
+          startupProbe:
+            httpGet:
+              path: /nacos/v3/admin/core/state/liveness
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /nacos/v3/admin/core/state/readiness
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /nacos/v3/admin/core/state/liveness
+              port: http
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml $n.resources | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /home/nacos/data}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: {{ $n.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nacos
+  labels:
+    {{- include "infra.labels" (dict "component" "nacos") | nindent 4 }}
+spec:
+  selector:
+    {{- include "infra.selector" (dict "component" "nacos") | nindent 4 }}
+  ports:
+    - {name: http, port: 8848, targetPort: http}
+    - {name: grpc, port: 9848, targetPort: grpc}
+    - {name: console, port: 8849, targetPort: console}
+---
+# Initial configs of namespace dev: deploy/nacos/dev, except common.yaml, which has the k3d addresses
+# (files/nacos-common.yaml).
+{{- $configs := dict }}
+{{- range $path, $_ := .Files.Glob "files/nacos-dev/*.yaml" }}
+{{- $_ := set $configs (base $path) ($.Files.Get $path) }}
+{{- end }}
+{{- $_ := set $configs "common.yaml" (.Files.Get "files/nacos-common.yaml") }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nacos-initial-configs
+  labels:
+    {{- include "infra.labels" (dict "component" "nacos") | nindent 4 }}
+data:
+  {{- range $name, $content := $configs }}
+  {{ $name }}: {{ $content | quote }}
+  {{- end }}
+---
+# deploy/nacos/init.sh: admin password, namespace dev, missing configs, service accounts (svc-dev, config-admin, ops).
+{{- $jobSpec := include "infra.nacosInitJob" (dict "root" $ "inputs" (printf "%s%s" (.Files.Get "files/nacos-init.sh") (toJson $configs))) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "infra.jobName" (dict "root" $ "name" "nacos-init" "content" $jobSpec) }}
+  labels:
+    {{- include "infra.labels" (dict "component" "nacos-init") | nindent 4 }}
+spec:
+  {{- $jobSpec | nindent 2 }}
+
+{{- define "infra.nacosInitJob" }}
+{{- $root := .root }}
+backoffLimit: 10
+template:
+  metadata:
+    annotations:
+      # Scripts, configs and schemas come from ConfigMaps: their hash is part of the spec (and so of the Job name).
+      checksum/inputs: {{ .inputs | sha256sum | trunc 16 }}
+    labels:
+      {{- include "infra.labels" (dict "component" "nacos-init") | nindent 6 }}
+  spec:
+    restartPolicy: OnFailure
+    containers:
+      - name: init
+        image: {{ $root.Values.infra.toolsImage }}
+        command: [sh, -c]
+        args:
+          - |
+            {{- include "infra.toolsSetup" . | nindent 12 }}
+            until curl -fs -m 5 -o /dev/null "$NACOS_API/v3/admin/core/state/readiness"; do
+              echo "waiting for Nacos"; sleep 5
+            done
+            exec bash /scripts/nacos-init.sh
+        env:
+          - {name: NACOS_API, value: "http://nacos:8848/nacos"}
+          - {name: NACOS_CONFIG_DIR, value: /config}
+          {{- include "infra.secretEnv" (dict "root" $root "keys" (list
+              "NACOS_ADMIN_PASSWORD" "NACOS_SERVICE_PASSWORD" "NACOS_CONFIG_ADMIN_PASSWORD"
+              "NACOS_OPS_PASSWORD")) | nindent 10 }}
+        resources:
+          limits: {memory: 128Mi}
+        volumeMounts:
+          - {name: scripts, mountPath: /scripts, readOnly: true}
+          - {name: configs, mountPath: /config/dev, readOnly: true}
+    volumes:
+      - name: scripts
+        configMap:
+          name: infra-scripts
+      - name: configs
+        configMap:
+          name: nacos-initial-configs
+{{- end }}

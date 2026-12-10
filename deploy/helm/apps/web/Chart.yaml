@@ -1,0 +1,10 @@
+apiVersion: v2
+name: web
+description: >-
+  Frontend (Vue): static files served by nginx (web/Dockerfile).
+type: application
+version: 0.1.0
+dependencies:
+  - name: library
+    version: 0.1.0
+    repository: file://../../library

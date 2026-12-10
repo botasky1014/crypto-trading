@@ -1,0 +1,6 @@
+dependencies:
+- name: library
+  repository: file://../../library
+  version: 0.1.0
+digest: sha256:02c2a78ce924686e62111cd435181c1c0c74e91e3065752f3600853621c4fff3
+generated: "2026-12-10T20:04:07.111012+09:00"

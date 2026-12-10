@@ -1,0 +1,9 @@
+# Values of audit-service: only what differs from the library defaults (deploy/helm/library/templates/_defaults.yaml).
+# Environment differences (replicas, ...) are in deploy/helm/values-local.yaml / values-ec2.yaml, section services.audit-service.
+ports:
+  - {name: http, port: 8087}
+platform: [nacos, database, keycloak]
+secretEnv:
+  - NACOS_SERVICE_PASSWORD
+  - DB_PASSWORD_AUDIT_APP
+  - DB_PASSWORD_AUDIT

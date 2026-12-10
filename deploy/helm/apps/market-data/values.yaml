@@ -1,0 +1,11 @@
+# Values of market-data: only what differs from the library defaults (deploy/helm/library/templates/_defaults.yaml).
+# Environment differences (replicas, ...) are in deploy/helm/values-local.yaml / values-ec2.yaml, section services.market-data.
+ports:
+  - {name: http, port: 8082}
+platform: [nacos, vault, database, keycloak, alpaca-mock]
+secretEnv:
+  - NACOS_SERVICE_PASSWORD
+  - REDIS_PASSWORD
+  - DB_PASSWORD_MARKET
+  - VAULT_ROLE_ID_MARKET
+  - VAULT_SECRET_ID_MARKET

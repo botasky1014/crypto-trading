@@ -1,0 +1,8 @@
+# Values of gateway: only what differs from the library defaults (deploy/helm/library/templates/_defaults.yaml).
+# Environment differences (replicas, ...) are in deploy/helm/values-local.yaml / values-ec2.yaml, section services.gateway.
+ports:
+  - {name: http, port: 8080}
+platform: [nacos, keycloak]
+secretEnv:
+  - NACOS_SERVICE_PASSWORD
+  - REDIS_PASSWORD

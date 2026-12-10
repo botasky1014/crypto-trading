@@ -1,0 +1,1 @@
+../../../keycloak/service-clients.sh

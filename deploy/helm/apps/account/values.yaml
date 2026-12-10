@@ -1,0 +1,12 @@
+# Values of account: only what differs from the library defaults (deploy/helm/library/templates/_defaults.yaml).
+# Environment differences (replicas, ...) are in deploy/helm/values-local.yaml / values-ec2.yaml, section services.account.
+ports:
+  - {name: http, port: 8081}
+platform: [nacos, vault, database, keycloak]
+secretEnv:
+  - NACOS_SERVICE_PASSWORD
+  - NACOS_CONFIG_ADMIN_PASSWORD
+  - REDIS_PASSWORD
+  - DB_PASSWORD_ACCOUNT
+  - VAULT_ROLE_ID_ACCOUNT
+  - VAULT_SECRET_ID_ACCOUNT

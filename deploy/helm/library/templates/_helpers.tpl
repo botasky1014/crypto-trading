@@ -1,0 +1,100 @@
+{{/*
+Effective values of the application: library defaults <- chart values <- environment file (see library.defaults).
+Returns YAML; use: $v := include "library.values" . | fromYaml
+*/}}
+{{- define "library.values" -}}
+{{- $v := include "library.defaults" . | fromYaml -}}
+{{- $chart := omit (deepCopy .Values) "services" "image" "secretsChecksum" -}}
+{{- $v = mergeOverwrite $v $chart -}}
+{{- with .Values.image }}{{ $v = mergeOverwrite $v (dict "image" (deepCopy .)) }}{{ end -}}
+{{- with .Values.secretsChecksum }}{{ $_ := set $v "secretsChecksum" . }}{{ end -}}
+{{- $env := index (.Values.services | default dict) .Chart.Name | default dict -}}
+{{- $v = mergeOverwrite $v (deepCopy $env) -}}
+{{- toYaml $v -}}
+{{- end -}}
+
+{{/* The application's name: the chart name = Deployment = Service = spring.application.name. */}}
+{{- define "library.name" -}}
+{{ .Chart.Name }}
+{{- end -}}
+
+{{- define "library.selector" -}}
+app.kubernetes.io/name: {{ include "library.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end -}}
+
+{{/* Labels of every resource. `v` is the effective values. */}}
+{{- define "library.labels" -}}
+{{ include "library.selector" .root }}
+app.kubernetes.io/part-of: crypto-trading
+app.kubernetes.io/version: {{ .v.image.tag | quote }}
+app.kubernetes.io/managed-by: {{ .root.Release.Service }}
+helm.sh/chart: {{ .root.Chart.Name }}-{{ .root.Chart.Version }}
+{{- end -}}
+
+{{/* KEDA owns the replicas when the application has triggers and KEDA is installed. */}}
+{{- define "library.kedaActive" -}}
+{{- if and .v.autoscaling.triggers (.root.Capabilities.APIVersions.Has "keda.sh/v1alpha1/ScaledObject") }}true{{ end -}}
+{{- end -}}
+
+{{/*
+Platform addresses (namespace ct-infra, P9-T03; ct-obs, P9-T07). The Nacos common.yaml of k3d has the Redis, Kafka,
+Apicurio and OTLP addresses; these are the settings a service reads before it can reach Nacos, or that the
+application*.yml files fix for Compose (localhost).
+*/}}
+{{- define "library.platformEnv" -}}
+{{- $keycloak := "http://keycloak.ct-infra:8180/realms/crypto-trading/protocol/openid-connect" -}}
+{{- range .v.platform }}
+{{- if eq . "nacos" }}
+- {name: NACOS_SERVER_ADDR, value: "nacos.ct-infra:8848"}
+{{- else if eq . "vault" }}
+- {name: VAULT_ADDR, value: "http://vault.ct-infra:8200"}
+{{- else if eq . "database" }}
+- {name: DB_HOST, value: postgres-rw.ct-infra}
+{{- else if eq . "keycloak" }}
+# Tokens carry the public issuer (KC_HOSTNAME, still http://localhost:8180 until P9-T06); the keys and the token
+# endpoint are fetched inside the cluster. With both set, Spring Boot checks `iss` and reads the keys from here.
+- {name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI, value: "{{ $keycloak }}/certs"}
+- {name: CRYPTOTRADING_INTERNALCLIENT_TOKENURI, value: "{{ $keycloak }}/token"}
+{{- else if eq . "alpaca-mock" }}
+# Profile `mock` (application-mock.yml points at localhost): the alpaca-mock Service of this namespace. The host
+# name alpaca-mock is in alpaca.mock-hosts; ALPACA_TARGET=paper ignores these (application-paper.yml).
+- {name: ALPACA_TARGET, value: mock}
+- {name: ALPACA_TRADINGURL, value: "http://alpaca-mock:8099"}
+- {name: ALPACA_DATAURL, value: "http://alpaca-mock:8099"}
+- {name: ALPACA_MARKETDATASTREAMURL, value: "ws://alpaca-mock:8098/v1beta3/crypto/us"}
+- {name: ALPACA_TRADEUPDATESSTREAMURL, value: "ws://alpaca-mock:8098/stream"}
+{{- else if eq . "otlp" }}
+- {name: OTEL_TRACES_ENDPOINT, value: "http://otel-collector.ct-obs:4318/v1/traces"}
+{{- else }}
+{{- fail (printf "unknown platform group %q" .) }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* Everything of one application. */}}
+{{- define "library.all" -}}
+{{- $v := include "library.values" . | fromYaml -}}
+{{- $ctx := dict "root" . "v" $v -}}
+{{- if not $v.image.tag }}{{ fail "image.tag is required (environment file or --set image.tag=...)" }}{{ end -}}
+{{- if not $v.ports }}{{ fail "ports must list at least the HTTP port" }}{{ end -}}
+{{ include "library.deployment" $ctx }}
+---
+{{ include "library.service" $ctx }}
+{{- if and $v.metrics.enabled (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor") }}
+---
+{{ include "library.serviceMonitor" $ctx }}
+{{- end }}
+{{- if ge (int $v.autoscaling.minReplicas) 2 }}
+---
+{{ include "library.pdb" $ctx }}
+{{- end }}
+{{- if include "library.kedaActive" $ctx }}
+---
+{{ include "library.scaledObject" $ctx }}
+{{- end }}
+{{- if $v.networkPolicy.enabled }}
+---
+{{ include "library.networkPolicy" $ctx }}
+{{- end }}
+{{- end -}}

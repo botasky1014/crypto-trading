@@ -1,0 +1,10 @@
+apiVersion: v2
+name: market-data
+description: >-
+  Market data: Alpaca streams (leader), order books, bars, browser push (WebSocket).
+type: application
+version: 0.1.0
+dependencies:
+  - name: library
+    version: 0.1.0
+    repository: file://../../library

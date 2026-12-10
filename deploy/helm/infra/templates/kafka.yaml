@@ -1,0 +1,81 @@
+{{- $k := .Values.infra.kafka }}
+# Kafka, one node in KRaft mode (broker + controller), Strimzi (design.md 10.3): kafka-kafka-bootstrap.ct-infra:9092,
+# plaintext. Broker settings as in Compose (deploy/compose/docker-compose.yml): no automatic topics, 6 partitions,
+# one replica everywhere, heap 512 MB.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: dual
+  labels:
+    strimzi.io/cluster: kafka
+    {{- include "infra.labels" (dict "component" "kafka") | nindent 4 }}
+spec:
+  replicas: 1
+  roles: [controller, broker]
+  storage:
+    type: persistent-claim
+    size: {{ $k.storage }}
+    deleteClaim: false
+  jvmOptions:
+    -Xms: {{ $k.heap }}
+    -Xmx: {{ $k.heap }}
+  resources:
+    {{- toYaml $k.resources | nindent 4 }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: kafka
+  labels:
+    {{- include "infra.labels" (dict "component" "kafka") | nindent 4 }}
+spec:
+  kafka:
+    version: {{ $k.version }}
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+    config:
+      # Topics are created only from deploy/kafka/topics.txt (KafkaTopic below), never implicitly.
+      auto.create.topics.enable: false
+      num.partitions: 6
+      default.replication.factor: 1
+      min.insync.replicas: 1
+      offsets.topic.replication.factor: 1
+      transaction.state.log.replication.factor: 1
+      transaction.state.log.min.isr: 1
+      share.coordinator.state.topic.replication.factor: 1
+      share.coordinator.state.topic.min.isr: 1
+      # Consumer groups start at once instead of waiting 3 s for more members.
+      group.initial.rebalance.delay.ms: 0
+  entityOperator:
+    # Only the Topic Operator (KafkaTopic resources); no users.
+    topicOperator:
+      resources:
+        {{- toYaml $k.topicOperator.resources | nindent 8 }}
+{{- /* deploy/kafka/topics.txt: "<topic> <retention.ms>"; every topic also gets <topic>.DLT (14 days). */}}
+{{- range $line := splitList "\n" (.Files.Get "files/kafka-topics.txt") }}
+{{- $line = trim $line }}
+{{- if and $line (not (hasPrefix "#" $line)) }}
+{{- $parts := splitList " " $line }}
+{{- $topic := index $parts 0 }}
+{{- range $t := list (list $topic (index $parts 1)) (list (printf "%s.DLT" $topic) "1209600000") }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: {{ index $t 0 | lower | replace "." "-" }}
+  labels:
+    strimzi.io/cluster: kafka
+    {{- include "infra.labels" (dict "component" "kafka") | nindent 4 }}
+spec:
+  topicName: {{ index $t 0 }}
+  partitions: 6
+  replicas: 1
+  config:
+    retention.ms: {{ index $t 1 | quote }}
+    cleanup.policy: delete
+{{- end }}
+{{- end }}
+{{- end }}

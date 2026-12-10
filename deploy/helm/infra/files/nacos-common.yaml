@@ -1,0 +1,19 @@
+# common.yaml for k3d (P9-T03): the same keys as deploy/nacos/dev/common.yaml, with the addresses of the middleware
+# in namespace ct-infra (and the OTel Collector of ct-obs, P9-T07). Published by the nacos-init Job instead of the
+# Compose file; the other Data IDs come unchanged from deploy/nacos/dev. Not refreshed at runtime.
+spring:
+  data:
+    redis:
+      host: redis.ct-infra
+      port: 6379
+  kafka:
+    bootstrap-servers: kafka-kafka-bootstrap.ct-infra:9092
+apicurio:
+  registry:
+    url: http://apicurio.ct-infra:8080/apis/registry/v3
+management:
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://otel-collector.ct-obs:4318/v1/traces

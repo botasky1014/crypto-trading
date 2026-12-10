@@ -614,3 +614,16 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **Keycloak 日志：** k3d 中不写文件，`KC_LOG_CONSOLE_OUTPUT=json` + `KC_LOG_CONSOLE_JSON_FORMAT=ecs` 输出到标准输出（P9-T07 由 Alloy 从 Pod 采集）。
 - **Nacos `common.yaml`：** k3d 中服务连的是集群内地址，所以 `nacos-init` 发布 `deploy/helm/infra/files/nacos-common.yaml`（Redis `redis.ct-infra`、Kafka `kafka-kafka-bootstrap.ct-infra:9092`、Apicurio `http://apicurio.ct-infra:8080/apis/registry/v3`、OTLP `http://otel-collector.ct-obs:4318/v1/traces`），其他 Data ID 原样使用 `deploy/nacos/dev`。`order.yaml` 的 `spring.grpc.client.channel.risk.target: static://localhost:9095` 和 `gateway.yaml` 的 CORS 来源仍是 Compose 的值，留给 P9-T04（服务的环境变量覆盖）和 P9-T06（入口地址）。
 - **镜像导入判断：** Docker Desktop 的 containerd 镜像存储里 `docker image inspect` 的 `Id` 是索引摘要，节点上 `crictl` 给的是配置摘要，二者不同；`install-infra.sh` 比较层的 diff ID 列表来判断节点上是否已经是同一次构建。
+
+## P9-T04：库 Chart 与应用 Chart（2026-12-10）
+
+- **Keycloak 地址：** realm 的 `KC_HOSTNAME` 仍是 `http://localhost:8180`（P9-T06 才改成 HTTPS 入口），令牌的 `iss` 是这个地址，Pod 里却连不上它。库 Chart 给服务加 `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI`（集群内的 `/certs`）和 `CRYPTOTRADING_INTERNALCLIENT_TOKENURI`（集群内的 `/token`）：issuer-uri 和 jwk-set-uri 同时存在时，Spring Boot 从后者取密钥、仍按前者检查 `iss`（servlet 和 WebFlux 的 gateway 都一样）。实测 `alice` 经 `web` client 登录后访问各服务正常，`svc-*` 的内部调用正常。Pod 里脚本登录时，Keycloak 登录页表单的 `action` 是 `localhost:8180`，要换成集群内地址。
+- **alpaca-mock：** `application-mock.yml` 写的是 `localhost:8099` / `8098`，库 Chart 的 `alpaca-mock` 地址组用环境变量（`ALPACA_TRADINGURL` 等）指向本命名空间的 Service `alpaca-mock`；这个主机名本来就在 `alpaca.mock-hosts` 默认值里，live 保护照常生效。`ALPACA_TARGET=paper` 时这些变量会盖掉 starter 的默认地址，所以地址组只用于 mock，要连模拟盘时去掉这一组。
+- **order → risk：** Nacos `order.yaml` 的 `static://localhost:9095` 由环境变量 `SPRING_GRPC_CLIENT_CHANNEL_RISK_TARGET=static://risk:9095` 覆盖（环境变量优先于 `spring.config.import` 导入的配置）。
+- **Jib 镜像默认以 root 运行**（Eclipse Temurin 基础镜像没有设置用户）。Pod 固定 `runAsUser: 1000`（镜像里的 `ubuntu` 用户），根文件系统只读：Spring Boot 的临时目录用 `/tmp` emptyDir；**Nacos 客户端把配置快照（Nacos 不可用时的兜底）写在 `~/nacos`、自己的日志写在 `~/logs/nacos`**，home 不可写时每次拉配置都报 `save snapshot error`（ERROR 级），所以 `/home/ubuntu` 也挂 emptyDir。
+- **preStop：** JRE 镜像没有 shell，用 Kubernetes 1.30 起 GA 的原生 `lifecycle.preStop.sleep`。删除 Pod 到进程退出约 21 秒（等待 10 秒 + Spring Boot 优雅停机约 11 秒：Kafka 消费者、Leader 锁、Nacos 注销）。
+- **标准输出里的非 JSON 行：** Spring Boot 的日志系统初始化之前，Nacos 客户端用自己的 logback 打几行纯文本，JDK 25 还打印 `sun.misc.Unsafe` 的弃用警告（Nacos 客户端打包的 Guava）。之后全部是 ECS JSON。P9-T07 的 Alloy 要能容忍这些行（按 JSON 解析失败时原样保留）。
+- **链路导出：** k3d 的 `common.yaml` 已指向 `otel-collector.ct-obs`，P9-T07 之前它不存在，服务每批 span 记一条 `Failed to export spans` WARN，不影响业务。
+- **本地镜像标签：** 同一个 `:dev` 标签重新导入后，已运行的 Pod 不会换镜像。`install-apps.sh` 用镜像层 diff ID 的哈希打 `dev-<哈希>` 标签导入：重新构建且内容变了才滚动，没变就什么都不做（Jib 的 `creationTime` 每次不同，但层相同）。
+- **按集群能力输出 CRD 资源：** `ServiceMonitor`、`ScaledObject` 只有在集群有对应 API 时才渲染（`.Capabilities.APIVersions.Has`），所以 Prometheus Operator（P9-T07）、KEDA（P9-T09）装好之前 Chart 也能安装；Argo CD 渲染时传入集群的 API 版本，行为一致。离线校验时用 `helm template --api-versions ...` 打开（`deploy/helm/check-charts.sh`）。
+- **kubeconform 0.8.0：** 默认 schema 已有 Kubernetes 1.37.3；datreeio/CRDs-catalog 有 `ServiceMonitor`（monitoring.coreos.com/v1）、`ScaledObject`（keda.sh/v1alpha1）、CNPG `Cluster` 和 Strimzi 1.x 的 `kafka.strimzi.io/v1`。

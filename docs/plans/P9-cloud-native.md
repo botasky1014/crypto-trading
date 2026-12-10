@@ -96,9 +96,18 @@
 
 **验证：** `helm template` 输出通过 `kubeconform` 校验；手动 `helm install` 一个服务能运行。
 
+**实现记录（2026-12-10）：**
+- 库 Chart `deploy/helm/library`（`type: library`）：`library.all` 输出 Deployment、Service，以及按条件输出的 ServiceMonitor（集群有 `monitoring.coreos.com/v1` 时）、PodDisruptionBudget（`minReplicas ≥ 2`）、ScaledObject（应用有 KEDA 触发器且集群有 `keda.sh/v1alpha1` 时；此时 Deployment 不写 `replicas`，交给 KEDA）、NetworkPolicy（`networkPolicy.enabled`，P9-T11）。按集群能力输出，Operator 装好之前也能安装，Argo CD 渲染时同样带集群的 API 版本。默认值在 `templates/_defaults.yaml`，生效顺序：库默认值 ← 应用 Chart 的 `values.yaml` ← 环境文件（顶层 `image`、`secretsChecksum`，以及 `services.<应用名>` 一节）。
+- Deployment：滚动升级固定 `maxSurge: 1, maxUnavailable: 0`（单副本时就是 design.md 10.5 的要求，多副本时同样安全）；startup / readiness / liveness 探针用 Spring Boot 的 `/actuator/health/readiness`、`/liveness`（web 用 `/healthz`）；`preStop` 用 Kubernetes 原生的 `sleep` 10 秒（JRE 镜像里没有 shell），之后 Spring Boot 优雅停机；requests / limits 默认 100m / 384Mi、1 CPU / 640Mi（`-XX:MaxRAMPercentage=75` 即堆上限 480 MiB）；非 root（Jib 镜像默认 root，固定 uid 1000，web 是 101）、只读根文件系统（`/tmp` 和 Spring 服务的 home 用 emptyDir）、丢弃全部 capability、不挂载 ServiceAccount 令牌。
+- 应用 Chart `deploy/helm/apps/<名称>`（8 个服务、`alpaca-mock`、`observability-probe`、`web`）只写端口、平台地址组（`platform`：`nacos`、`vault`、`database`、`keycloak`、`alpaca-mock`、`otlp`）、要用的密钥键（`secretEnv`，Secret `app-secrets`）和个别环境变量（order 的 risk 地址 `static://risk:9095`）。名字 = Release = Deployment = Service = `spring.application.name`。`observability-probe` 加了 Jib（之前没有镜像），CI 的 `images` 作业因此也推送它。
+- ServiceMonitor 抓 `/actuator/prometheus`，`honorLabels: true`，relabel 把 Pod 标签 `app.kubernetes.io/name` 写成 `application`（P9-T07 起生效）。
+- 日志：k3d 中没有 `dev` profile，服务只往标准输出写 ECS JSON（P9-T07 由 Alloy 采集）。
+- `deploy/k3d/install-apps.sh [--env] [--tag <SHA>] [应用...]`：建 `ct-app` 和 Secret `app-secrets`（各 Chart `secretEnv` 的并集，值来自 `.env.local`），本地镜像按层哈希打成 `dev-<哈希>` 再导入（重新构建才滚动），`helm upgrade --install` 后等待就绪。`--tag` 用 GHCR 的镜像。P9-T05 起由 Argo CD 取代。
+- `deploy/helm/check-charts.sh [--env]`：渲染全部 Chart（应用 Chart 再加一遍"可选资源全开"），用 kubeconform 按 `cluster.yaml` 的 Kubernetes 版本和 datreeio CRD 目录校验。
+
 **Checklist：**
-- [ ] 全部服务都有 Chart
-- [ ] 模板校验通过
+- [x] 全部服务都有 Chart：8 个服务 + `alpaca-mock`、`observability-probe`、`web`，都由库 Chart 渲染；`install-apps.sh` 把默认 10 个装进 `ct-app`，约 30 秒全部就绪。实测（`docs/verification/compatibility.md` P9-T04）：经 gateway 访问 6 个服务的 API 文档（Nacos 服务发现）；`alice` 走 `web` client 授权码 + PKCE 登录后 `GET /api/me` 开户为 `FUNDED`（account → ledger 内部接口，Keycloak 令牌端点在集群内）；市价买单经 risk（gRPC）、ledger 冻结、alpaca-mock、成交回报流（order Leader）、`order.events`、ledger 结算后为 `FILLED`，余额扣了手续费、冻结已释放；`/api/me/activity` 有对应审计记录。删除 Pod 到退出约 21 秒（`preStop` 10 秒 + 停机约 11 秒）
+- [x] 模板校验通过：`deploy/helm/check-charts.sh`，kubeconform（Kubernetes 1.37.3，`-strict`）local 125 个、ec2 132 个资源全部有效（含 `infra` Chart 的 CNPG、Strimzi 资源）
 
 ---
 

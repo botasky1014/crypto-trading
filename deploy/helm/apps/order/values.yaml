@@ -1,0 +1,14 @@
+# Values of order: only what differs from the library defaults (deploy/helm/library/templates/_defaults.yaml).
+# Environment differences (replicas, ...) are in deploy/helm/values-local.yaml / values-ec2.yaml, section services.order.
+ports:
+  - {name: http, port: 8083}
+platform: [nacos, vault, database, keycloak, alpaca-mock]
+secretEnv:
+  - NACOS_SERVICE_PASSWORD
+  - REDIS_PASSWORD
+  - DB_PASSWORD_ORDER
+  - VAULT_ROLE_ID_ORDER
+  - VAULT_SECRET_ID_ORDER
+env:
+  # The risk Service of this namespace (Nacos order.yaml has static://localhost:9095 for Compose).
+  SPRING_GRPC_CLIENT_CHANNEL_RISK_TARGET: static://risk:9095

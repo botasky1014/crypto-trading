@@ -1,0 +1,113 @@
+{{- define "library.deployment" -}}
+{{- $root := .root -}}
+{{- $v := .v -}}
+{{- $http := first $v.ports -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "library.name" $root }}
+  labels:
+    {{- include "library.labels" . | nindent 4 }}
+spec:
+  {{- if not (include "library.kedaActive" .) }}
+  replicas: {{ $v.autoscaling.minReplicas }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "library.selector" $root | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    # design.md 10.5: start the new Pod and wait for its readiness before stopping an old one.
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        {{- include "library.labels" . | nindent 8 }}
+      {{- with $v.secretsChecksum }}
+      annotations:
+        checksum/secrets: {{ . | quote }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ $v.terminationGracePeriodSeconds }}
+      securityContext:
+        runAsNonRoot: true
+        # The Jib images (Eclipse Temurin on Ubuntu) run as root by default; 1000 is the image's `ubuntu` user.
+        # nginx-unprivileged (web) is 101 already.
+        runAsUser: {{ eq $v.runtime "nginx" | ternary 101 1000 }}
+        runAsGroup: {{ eq $v.runtime "nginx" | ternary 101 1000 }}
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: {{ include "library.name" $root }}
+          image: "{{ $v.image.registry }}/{{ include "library.name" $root }}:{{ $v.image.tag }}"
+          imagePullPolicy: {{ $v.image.pullPolicy }}
+          ports:
+            {{- range $v.ports }}
+            - {name: {{ .name }}, containerPort: {{ .port }}, protocol: TCP}
+            {{- end }}
+          {{- $env := include "library.platformEnv" . | trim }}
+          {{- if or $env $v.secretEnv $v.env }}
+          env:
+            {{- with $env }}
+            {{- . | nindent 12 }}
+            {{- end }}
+            {{- range $v.secretEnv }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef: {name: app-secrets, key: {{ . }}}
+            {{- end }}
+            {{- range $name, $value := $v.env }}
+            - {name: {{ $name }}, value: {{ $value | quote }}}
+            {{- end }}
+          {{- end }}
+          {{- if eq $v.runtime "spring" }}
+          # Spring Boot's probe groups (management.endpoint.health.probes.enabled, libs/common-observability).
+          startupProbe:
+            httpGet: {path: /actuator/health/readiness, port: {{ $http.name }}}
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: {{ $http.name }}}
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /actuator/health/liveness, port: {{ $http.name }}}
+            periodSeconds: 10
+            failureThreshold: 3
+          {{- else }}
+          readinessProbe:
+            httpGet: {path: /healthz, port: {{ $http.name }}}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: {{ $http.name }}}
+            periodSeconds: 10
+          {{- end }}
+          lifecycle:
+            preStop:
+              sleep: {seconds: {{ $v.preStopSeconds }}}
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if eq $v.runtime "spring" }}
+            - {name: home, mountPath: /home/ubuntu}
+            {{- end }}
+      volumes:
+        # Read-only root file system: Tomcat / Netty / nginx write their temporary files here.
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+        {{- if eq $v.runtime "spring" }}
+        # The Nacos client keeps its config snapshots (~/nacos, its fallback when Nacos is down) and its own log files
+        # (~/logs/nacos) in the home directory of user 1000.
+        - name: home
+          emptyDir: {sizeLimit: 64Mi}
+        {{- end }}
+{{- end -}}

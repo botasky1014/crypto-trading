@@ -1,0 +1,12 @@
+# Values of web: only what differs from the library defaults (deploy/helm/library/templates/_defaults.yaml).
+# Environment differences (replicas, ...) are in deploy/helm/values-local.yaml / values-ec2.yaml, section services.web.
+ports:
+  - {name: http, port: 8080}
+runtime: nginx
+metrics:
+  enabled: false
+preStopSeconds: 5
+terminationGracePeriodSeconds: 20
+resources:
+  requests: {cpu: 10m, memory: 16Mi}
+  limits: {cpu: 500m, memory: 64Mi}

@@ -1,0 +1,83 @@
+{{- $pg := .Values.infra.postgres }}
+# PostgreSQL 18 + TimescaleDB, one instance (design.md 10.3). Services connect to postgres-rw.ct-infra:5432,
+# database crypto, each with its own role and schema (postgres-init Job below). Settings as in Compose (design.md 10.1).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres
+  labels:
+    {{- include "infra.labels" (dict "component" "postgres") | nindent 4 }}
+spec:
+  instances: 1
+  imageName: {{ $pg.image }}
+  imagePullPolicy: {{ $pg.imagePullPolicy }}
+  # Superuser `postgres` with POSTGRES_PASSWORD (Secret postgres-superuser, created by install-infra.sh) for the
+  # init Job and for maintenance; services never use it.
+  enableSuperuserAccess: true
+  superuserSecret:
+    name: postgres-superuser
+  bootstrap:
+    initdb:
+      database: crypto
+      # CNPG requires an owner role; the services use their own roles (postgres-init.sh).
+      owner: crypto
+  postgresql:
+    # pg_stat_statements is added by CNPG because of the pg_stat_statements.* parameter.
+    shared_preload_libraries: [timescaledb]
+    parameters:
+      shared_buffers: 128MB
+      effective_cache_size: 256MB
+      work_mem: 4MB
+      maintenance_work_mem: 32MB
+      max_connections: "200"
+      # Only plain statements: utility statements keep their text, e.g. ALTER ROLE ... PASSWORD (P8-T06).
+      pg_stat_statements.track_utility: "off"
+      timescaledb.max_background_workers: "4"
+      timescaledb.telemetry_level: "off"
+  storage:
+    size: {{ $pg.storage }}
+  resources:
+    {{- toYaml $pg.resources | nindent 4 }}
+---
+# Roles, schemas and extensions (files/postgres-init.sh, idempotent).
+{{- $jobSpec := include "infra.postgresInitJob" (dict "root" $) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "infra.jobName" (dict "root" $ "name" "postgres-init" "content" $jobSpec) }}
+  labels:
+    {{- include "infra.labels" (dict "component" "postgres-init") | nindent 4 }}
+spec:
+  {{- $jobSpec | nindent 2 }}
+
+{{- define "infra.postgresInitJob" }}
+{{- $root := .root }}
+{{- $pg := $root.Values.infra.postgres }}
+{{- $script := $root.Files.Get "files/postgres-init.sh" }}
+backoffLimit: 10
+template:
+  metadata:
+    labels:
+      {{- include "infra.labels" (dict "component" "postgres-init") | nindent 6 }}
+  spec:
+    restartPolicy: OnFailure
+    containers:
+      - name: init
+        image: {{ $pg.image }}
+        imagePullPolicy: {{ $pg.imagePullPolicy }}
+        command: [bash, -c, {{ $script | quote }}]
+        env:
+          - name: PGPASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: postgres-superuser
+                key: password
+          {{- include "infra.secretEnv" (dict "root" $root "keys" (list
+              "DB_PASSWORD_ACCOUNT" "DB_PASSWORD_MARKET" "DB_PASSWORD_ORDER" "DB_PASSWORD_LEDGER"
+              "DB_PASSWORD_STRATEGY" "DB_PASSWORD_AUDIT" "DB_PASSWORD_KEYCLOAK" "DB_PASSWORD_APICURIO"
+              "DB_PASSWORD_AUDIT_APP" "DB_PASSWORD_GRAFANA_AUDIT" "DB_PASSWORD_PG_EXPORTER")) | nindent 10 }}
+        resources:
+          limits: {memory: 64Mi}
+        securityContext:
+          {{- include "infra.restricted" . | nindent 10 }}
+{{- end }}

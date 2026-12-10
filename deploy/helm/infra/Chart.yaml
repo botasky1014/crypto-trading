@@ -1,0 +1,8 @@
+apiVersion: v2
+name: infra
+description: >-
+  Middleware of crypto-trading in namespace ct-infra (P9-T03, design.md 10.3): PostgreSQL (CloudNativePG), Kafka
+  (Strimzi, KRaft), Redis, Nacos, Keycloak, Vault (dev mode), Apicurio Registry, and the initialization that
+  scripts/dev.sh and friends do for Compose. The operators are installed separately (deploy/k3d/install-infra.sh).
+type: application
+version: 0.1.0

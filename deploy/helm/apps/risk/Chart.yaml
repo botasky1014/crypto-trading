@@ -1,0 +1,10 @@
+apiVersion: v2
+name: risk
+description: >-
+  Pre-trade risk checks over gRPC; HTTP only for Actuator.
+type: application
+version: 0.1.0
+dependencies:
+  - name: library
+    version: 0.1.0
+    repository: file://../../library

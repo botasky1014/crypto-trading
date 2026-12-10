@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T03 基础设施进入 k3d 已完成） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T04 Helm Chart 已完成） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
@@ -153,7 +153,7 @@
 docker build -t crypto-trading/web:dev web
 ```
 
-本地构建只有本机架构（Apple 芯片上是 arm64），镜像名 `crypto-trading/<模块>:dev`，之后可以导入 k3d。推送到 GHCR 只由 CI 完成：main 分支的构建和 Schema 检查都通过后，`ci.yml` 的 `images` 作业推送 `ghcr.io/<owner>/crypto-trading/<模块>:<提交 SHA>`（`linux/arm64` + `linux/amd64`，8 个服务、alpaca-mock 和 `web`）。前端的 `VITE_*` 在构建时确定，不传 `--build-arg` 时用 `web/.env` 的本地地址。
+本地构建只有本机架构（Apple 芯片上是 arm64），镜像名 `crypto-trading/<模块>:dev`，之后可以导入 k3d。推送到 GHCR 只由 CI 完成：main 分支的构建和 Schema 检查都通过后，`ci.yml` 的 `images` 作业推送 `ghcr.io/<owner>/crypto-trading/<模块>:<提交 SHA>`（`linux/arm64` + `linux/amd64`，8 个服务、alpaca-mock、observability-probe 和 `web`）。前端的 `VITE_*` 在构建时确定，不传 `--build-arg` 时用 `web/.env` 的本地地址。
 
 ## k3d 集群（P9 起）
 
@@ -175,7 +175,15 @@ deploy/k3d/delete-cluster.sh
 deploy/k3d/install-infra.sh
 ```
 
-密钥从 `.env.local` 读出后写成集群里的 Secret `infra-secrets`，不进 Git；改了 `.env.local` 再执行一次即可（相关的初始化 Job 会重跑）。PostgreSQL 镜像（`deploy/postgres/Dockerfile`）由脚本在本机构建后导入节点。调试时用 `kubectl -n ct-infra port-forward svc/<名称> <端口>`；看 Vault 日志时注意 dev 模式会打印根令牌。
+然后安装应用（命名空间 `ct-app`：8 个服务、alpaca-mock、web），默认用本地镜像（先 `./gradlew jibDockerBuild` 和 `docker build -t crypto-trading/web:dev web`），`--tag <提交 SHA>` 改用 GHCR 上 CI 推送的镜像：
+
+```bash
+deploy/k3d/install-apps.sh
+```
+
+Chart 在 `deploy/helm/library`（共用模板）和 `deploy/helm/apps/<名称>`（每个应用只写差异），改了以后用 `deploy/helm/check-charts.sh` 校验（需要 `brew install kubeconform`）。
+
+密钥从 `.env.local` 读出后写成集群里的 Secret `infra-secrets` / `app-secrets`，不进 Git；改了 `.env.local` 再执行一次即可（相关的初始化 Job 会重跑）。PostgreSQL 镜像（`deploy/postgres/Dockerfile`）由脚本在本机构建后导入节点。调试时用 `kubectl -n ct-infra port-forward svc/<名称> <端口>`；看 Vault 日志时注意 dev 模式会打印根令牌。
 
 ## Alpaca 工具
 
@@ -203,6 +211,7 @@ deploy/k3d/install-infra.sh
 | `deploy/compose/` | 本地 Docker Compose 中间件（`docker-compose.yml`，PostgreSQL 初始化脚本、Prometheus 抓取目标、Apicurio 配置，Loki / Tempo / Alloy / OTel Collector 配置） |
 | `deploy/k3d/` | k3d 集群配置与创建、删除、导入本地镜像、安装中间件的脚本（P9） |
 | `deploy/helm/infra/` | k3d 中间件 Chart（命名空间 `ct-infra`，P9-T03） |
+| `deploy/helm/library/`、`deploy/helm/apps/` | 应用的库 Chart 和每个应用的 Chart（命名空间 `ct-app`，P9-T04） |
 | `deploy/postgres/` | CloudNativePG 用的 PostgreSQL + TimescaleDB 镜像（P9-T03） |
 | `deploy/helm/` | Helm 环境配置 `values-local.yaml` / `values-ec2.yaml`（P9；Chart 在 P9-T04 加入） |
 | `deploy/keycloak/` | Keycloak realm 配置（启动时自动导入） |

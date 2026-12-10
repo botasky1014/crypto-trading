@@ -32,7 +32,7 @@
 - 本机是 Apple 芯片 Mac，16GB 内存。只启动当前任务需要的 Compose profile，所有镜像都要支持 `linux/arm64`。
 - 内存实测记在 `docs/verification/memory.md`，以 cgroup `memory.stat` 的 `anon` 为准（`docker stats` 含页缓存，偏高），两种读数都记录；Java 服务在宿主机运行时看 RSS。和 design.md 10.1 对比。
 - JDK 25（Temurin，由 Gradle Toolchain 管理；Gradle Daemon 也固定为 Temurin 25，见 `gradle/gradle-daemon-jvm.properties`）；Gradle 9.x，Groovy DSL；Node LTS + pnpm。
-- 版本只在 `gradle/libs.versions.toml` 里定义，每个版本都要注明来源；子项目依赖不写版本，统一由 `platform` 管理。模块通过 `build-logic` 的约定插件构建：服务用 `crypto-trading.spring-service`，库用 `crypto-trading.java-conventions`（需要测试时再加 `crypto-trading.test-conventions`），gRPC 契约库用 `crypto-trading.grpc-proto`（`.proto` 放 `src/main/proto`，Java 包 `com.cryptotrading.api.<服务>`），要出镜像的再加 `crypto-trading.container-image`（Jib，P9-T01 起 8 个服务和 alpaca-mock 都有：`jibDockerBuild` → 本机架构的 `crypto-trading/<模块>:dev`；`jib` 推送 `linux/arm64` + `linux/amd64`，必须传 `-Pimage.registry`，另有 `-Pimage.tag` / `-Pimage.source`；镜像名里总带标签，否则 Jib 多打一个 `latest`；默认 JVM 参数 `-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -Xss512k`，模块可以整体替换；服务在自己的 `jib.container.ports` 里列端口），有契约测试的再加 `crypto-trading.contract-test`（见下文"契约测试"）。第三方 Gradle 插件加到 build-logic 的依赖里、由约定插件应用，不要在模块里用版本目录 alias 单独加载（会和 Spotless 的类加载器冲突）。
+- 版本只在 `gradle/libs.versions.toml` 里定义，每个版本都要注明来源；子项目依赖不写版本，统一由 `platform` 管理。模块通过 `build-logic` 的约定插件构建：服务用 `crypto-trading.spring-service`，库用 `crypto-trading.java-conventions`（需要测试时再加 `crypto-trading.test-conventions`），gRPC 契约库用 `crypto-trading.grpc-proto`（`.proto` 放 `src/main/proto`，Java 包 `com.cryptotrading.api.<服务>`），要出镜像的再加 `crypto-trading.container-image`（Jib，P9-T01 起 8 个服务和 alpaca-mock 都有，P9-T04 起还有 observability-probe：`jibDockerBuild` → 本机架构的 `crypto-trading/<模块>:dev`；`jib` 推送 `linux/arm64` + `linux/amd64`，必须传 `-Pimage.registry`，另有 `-Pimage.tag` / `-Pimage.source`；镜像名里总带标签，否则 Jib 多打一个 `latest`；默认 JVM 参数 `-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -Xss512k`，模块可以整体替换；服务在自己的 `jib.container.ports` 里列端口），有契约测试的再加 `crypto-trading.contract-test`（见下文"契约测试"）。第三方 Gradle 插件加到 build-logic 的依赖里、由约定插件应用，不要在模块里用版本目录 alias 单独加载（会和 Spotless 的类加载器冲突）。
 
 ## 常用命令
 
@@ -58,11 +58,13 @@
 | Arthas（P8-T10） | `scripts/arthas.sh <服务名或 pid> [-c '命令;stop']`（首次下载到 `~/.arthas`；`thread` 看不到虚拟线程，用 `stack` / `trace` 或 `jcmd <pid> Thread.dump_to_file -format=json`，见 `docs/operations/diagnostics.md`） |
 | k3d 集群（P9-T02） | `deploy/k3d/create-cluster.sh` / `deploy/k3d/delete-cluster.sh [--yes]`（先 `scripts/dev.sh down`）；本地镜像导入 `deploy/k3d/import-images.sh [模块...]` |
 | k3d 中间件（P9-T03） | `deploy/k3d/install-infra.sh [--env local\|ec2]`（可重复执行；Operator + `deploy/helm/infra` + 初始化 Job，等待全部就绪） |
+| k3d 应用（P9-T04） | `deploy/k3d/install-apps.sh [--env local\|ec2] [--tag <SHA>] [应用...]`（默认 8 个服务 + alpaca-mock + web，本地镜像先 `./gradlew jibDockerBuild`；先装中间件） |
+| 校验 Helm Chart（P9-T04） | `deploy/helm/check-charts.sh [--env local\|ec2]`（helm template + kubeconform，需要 `brew install kubeconform` 和网络） |
 | 构建镜像（P9-T01） | `./gradlew jibDockerBuild`（全部服务和 alpaca-mock）；前端 `docker build -t crypto-trading/web:dev web`（`web/Dockerfile`，Nginx 非 root 8080，`/healthz`；`VITE_*` 在构建时确定，用 `--build-arg` 覆盖 `web/.env`） |
 | E2E 冒烟测试 | `pnpm -C web e2e`（需要 `core mq mock` 与 account、ledger、gateway、market-data、order、risk、audit-service、strategy 在运行；失败时截图、录像在 `web/test-results/`） |
 | 一次启动全部服务（P8-T11） | `scripts/e2e-stack.sh up\|status\|down`（先 `up core mq mock` + Topic + Schema；8 个服务以 bootJar 进程运行（从 `build/e2e-stack/` 的副本启动，重新构建不影响运行中的进程），环境同 `bootRun`，控制台在 `logs/<服务>.log`；已在运行的服务不动）。每日 E2E 工作流 `.github/workflows/e2e.yml` 用它，每天 18:00 UTC 和手动触发 |
 
-新增服务时，在 `deploy/compose/prometheus/targets/*.json` 里加一条抓取目标（`host.docker.internal:<端口>`，带标签 `"labels": {"application": "<spring.application.name>"}`，`up` 才有服务名），并依赖 `libs:common-observability`（Actuator、Prometheus 指标、公共标签、ECS JSON 日志，零配置）。Grafana 大盘只改 `deploy/grafana/dashboards/*.json`，标题和面板名用英文。
+新增服务时，加一个应用 Chart `deploy/helm/apps/<服务名>`（复制一个现有的，只写端口、`platform`、`secretEnv`），在 `deploy/helm/values-*.yaml` 的 `services` 里加副本范围，并在 `deploy/compose/prometheus/targets/*.json` 里加一条抓取目标（`host.docker.internal:<端口>`，带标签 `"labels": {"application": "<spring.application.name>"}`，`up` 才有服务名），并依赖 `libs:common-observability`（Actuator、Prometheus 指标、公共标签、ECS JSON 日志，零配置）。Grafana 大盘只改 `deploy/grafana/dashboards/*.json`，标题和面板名用英文。
 
 - `bootRun` 会把根目录 `.env.local` 读成环境变量（`crypto-trading.spring-service` 插件），服务配置里用 `${KEY}` 引用密钥；IntelliJ 运行配置（`.run/*.run.xml`）用 Gradle 类型执行 `bootRun`。
 - Nacos 初始配置放在 `deploy/nacos/<命名空间>/<Data ID>`（分组 `DEFAULT_GROUP`），`scripts/dev.sh up core` 只发布 Nacos 中还不存在的配置，不覆盖已有修改。服务用 `spring.config.import: nacos:<服务名>.yaml`（命名空间 `dev`）。
@@ -173,7 +175,13 @@
   - 密钥：脚本把 `.env.local` 中 `.env.example` 的全部键（GHCR 除外）写成 Secret `infra-secrets`，Pod 按同名环境变量引用，Chart 和 values 里不写密钥。新增密钥照常加到 `.env.example`。
   - 初始化与 Compose 共用：`deploy/helm/infra/files/` 下是指向仓库文件的符号链接（realm、Nacos 初始配置、Avro Schema、`deploy/kafka/topics.txt`、`deploy/nacos/init.sh`、`deploy/keycloak/service-clients.sh`、`scripts/vault-init.sh`、`scripts/schema-register.sh`），改这些文件两边一起生效。数据库角色在 `files/postgres-init.sh`，改 `scripts/dev.sh` 的 `DB_ROLES` 或 Compose 的 `10-service-schemas.sh` 时同步修改。Nacos 的 `common.yaml` 在 k3d 中换成 `files/nacos-common.yaml`（集群内地址），`common.yaml` 加键时两份一起改。
   - 初始化 Job 的名字带整个 Job spec 和密钥值的哈希（`infra.jobName`，Job 不可变）：新增 Job 照此写成命名模板，挂载的 ConfigMap 内容放进 `checksum/inputs` 注解；不要用 Helm hook。工具镜像 `alpine:3.25.0` 启动时 `apk add bash curl jq`（内存上限至少 128 MiB），等待对方用 `curl -m 5`。
-  - Vault dev 模式重启丢数据，Pod 里的 `init` 容器发现缺了就重新执行 `vault-init.sh`。**Vault 的日志和 `ps` 里有根令牌**：不要输出 Vault 容器的原始日志，P9-T07 采集 Pod 日志时排除它。
+  - Vault dev 模式重启丢数据，Pod 里的 `init` 容器发现缺了就重新执行 `vault-init.sh`。
+- k3d 应用（P9-T04，命名空间 `ct-app`，`deploy/k3d/install-apps.sh`）：
+  - 库 Chart `deploy/helm/library` 出全部资源（`library.all`），默认值在 `templates/_defaults.yaml`；应用 Chart `deploy/helm/apps/<名称>` 的 `values.yaml` 只写差异：`ports`（第一个是 HTTP 端口，探针和指标都用它）、`platform`（平台地址组，见 `_helpers.tpl` 的 `library.platformEnv`）、`secretEnv`（Secret `app-secrets` 中的键，名称同 `.env.local`；`install-apps.sh` 按所有 Chart 的并集生成 Secret）、`env`。环境文件的 `services.<名称>` 一节可以覆盖任何值。名称 = Release = Deployment = Service = `spring.application.name`。
+  - 服务在 Compose 里靠 `localhost` 的地址（`application*.yml`、Nacos 的 `order.yaml`）在 k3d 中用环境变量覆盖（环境变量优先于 Nacos 导入），不改 Compose 的配置文件。Keycloak 令牌的 `iss` 仍是 `http://localhost:8180`，服务从集群内取密钥（jwk-set-uri）和令牌（`crypto-trading.internal-client.token-uri`）。
+  - ServiceMonitor（有 Prometheus Operator 时）和 ScaledObject（有 KEDA 且应用有 `autoscaling.triggers` 时，Deployment 不再写 `replicas`）按集群能力渲染；PDB 在 `minReplicas ≥ 2` 时生成；NetworkPolicy 由 `networkPolicy.enabled` 打开（P9-T11）。
+  - Pod 以 uid 1000 运行、根文件系统只读：要写文件的路径挂 emptyDir（现在是 `/tmp` 和 `/home/ubuntu`，后者给 Nacos 客户端的配置快照）。`preStop` 用原生 `sleep`（镜像没有 shell）。
+  - k3d 中没有 `dev` profile，日志只写标准输出（ECS JSON，开头几行 Nacos 客户端的纯文本）。**Vault 的日志和 `ps` 里有根令牌**：不要输出 Vault 容器的原始日志，P9-T07 采集 Pod 日志时排除它。
 - `http/*.http` 调用需要登录的接口时用 `Authorization: Bearer {{$auth.token("keycloak")}}`（`http/http-client.env.json` 环境 `dev`，client `web` + PKCE）。
 
 ## 代码约定
