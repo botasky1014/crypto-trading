@@ -16,7 +16,6 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 ENV_FILE="$ROOT_DIR/.env.local"
-ENV_EXAMPLE="$ROOT_DIR/.env.example"
 CONTEXT=k3d-crypto-trading
 CLUSTER=crypto-trading
 NAMESPACE=ct-infra
@@ -47,8 +46,9 @@ done
 [ -f "$ENV_FILE" ] || die ".env.local not found (scripts/dev.sh up core creates it)"
 kubectl config get-contexts "$CONTEXT" >/dev/null 2>&1 || die "no kubectl context $CONTEXT (deploy/k3d/create-cluster.sh)"
 kc() { kubectl --context "$CONTEXT" "$@"; }
-
-env_value() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; }
+# shellcheck source=deploy/k3d/lib/secrets.sh
+. "$ROOT_DIR/deploy/k3d/lib/secrets.sh"
+refuse_under_argocd
 
 echo "==> Operators"
 helm --kube-context "$CONTEXT" upgrade --install cnpg cloudnative-pg \
@@ -60,28 +60,8 @@ helm --kube-context "$CONTEXT" upgrade --install strimzi oci://quay.io/strimzi-h
 echo "CloudNativePG $CNPG_CHART_VERSION (chart), Strimzi $STRIMZI_CHART_VERSION ready"
 
 echo "==> Secrets"
-secrets_file="$(umask 077; mktemp)"
-trap 'rm -f "$secrets_file"' EXIT
-missing=()
-while IFS= read -r key; do
-  case "$key" in GHCR_*) continue ;; esac
-  value="$(env_value "$key")"
-  # Alpaca keys may be empty (Vault then has no Alpaca secret, as in Compose); everything else is required.
-  if [ -z "$value" ]; then
-    case "$key" in ALPACA_*) ;; *) missing+=("$key") ;; esac
-  fi
-  printf '%s=%s\n' "$key" "$value" >>"$secrets_file"
-done < <(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' "$ENV_EXAMPLE")
-[ "${#missing[@]}" -eq 0 ] || die "empty in .env.local (run scripts/dev.sh up core once to generate): ${missing[*]}"
-kc -n "$NAMESPACE" create secret generic infra-secrets --from-env-file="$secrets_file" \
-  --dry-run=client -o yaml | kc apply -f - >/dev/null
-# The values go through a file, never through command-line arguments.
-printf 'username=postgres\npassword=%s\n' "$(env_value POSTGRES_PASSWORD)" >"$secrets_file.pg"
-kc -n "$NAMESPACE" create secret generic postgres-superuser --type=kubernetes.io/basic-auth \
-  --from-env-file="$secrets_file.pg" --dry-run=client -o yaml | kc apply -f - >/dev/null
-rm -f "$secrets_file.pg"
-secrets_checksum="$(shasum -a 256 <"$secrets_file" | cut -c1-16)"
-echo "infra-secrets ($(wc -l <"$secrets_file" | tr -d ' ') keys) and postgres-superuser applied"
+secrets_checksum="$(apply_infra_secrets)"
+echo "infra-secrets and postgres-superuser applied"
 
 echo "==> PostgreSQL image"
 docker build -q -t "$POSTGRES_IMAGE" "$ROOT_DIR/deploy/postgres" >/dev/null

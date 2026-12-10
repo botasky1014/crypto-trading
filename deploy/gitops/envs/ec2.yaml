@@ -1,0 +1,15 @@
+# Environment `ec2`: the 64GB EC2 instance (design.md 10.6, P9-T13). Read by the root Application
+# (bootstrap/root-ec2.yaml) as the values of the App of Apps chart (apps/).
+environment: ec2
+
+# Commit of the main repository that every chart and every image (tag = commit SHA) comes from. Set by CI after
+# it pushed the images of a commit of main (.github/workflows/ci.yml, job images); empty = nothing deployed yet.
+revision: ""
+# Tag of ghcr.io/<owner>/crypto-trading/postgres; CI changes it only when deploy/postgres/VERSION changes.
+postgresTag: ""
+
+# Applications that are not deployed by default (apps/values.yaml `optional`), e.g. [observability-probe].
+optionalApps: []
+
+# Overrides per application, over deploy/helm/values-ec2.yaml (same keys, e.g. autoscaling.minReplicas).
+services: {}

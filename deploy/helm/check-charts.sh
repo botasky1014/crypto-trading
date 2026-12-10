@@ -68,6 +68,13 @@ for chart in "$HELM_DIR"/apps/*/; do
     >>"$rendered" || die "helm template failed: $app (all optional resources)"
 done
 
+# The App of Apps (initial content of the GitOps repository, deploy/gitops), with a revision so it renders children.
+gitops="$ROOT_DIR/deploy/gitops"
+helm template root "$gitops/apps" --namespace argocd --values "$gitops/envs/$environment.yaml" \
+  --set revision=0000000000000000000000000000000000000000 --set postgresTag=check-0 \
+  --set 'optionalApps={observability-probe}' >>"$rendered" || die "helm template failed: deploy/gitops/apps"
+{ echo "---"; cat "$gitops/bootstrap/root-$environment.yaml"; } >>"$rendered"
+
 echo "Kubernetes $K8S_VERSION, environment $environment:"
 grep '^kind:' "$rendered" | sort | uniq -c
 kubeconform -strict -summary -kubernetes-version "$K8S_VERSION" \

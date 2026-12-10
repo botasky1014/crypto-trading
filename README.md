@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T04 Helm Chart 已完成） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T05 GitOps 已完成） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
@@ -181,6 +181,14 @@ deploy/k3d/install-infra.sh
 deploy/k3d/install-apps.sh
 ```
 
+日常用 Argo CD 部署（P9-T05）：它从 GitOps 仓库 [crypto-trading-gitops](https://github.com/botasky1014/crypto-trading-gitops) 同步全部组件，main 分支的每个提交在 CI 推送镜像后自动部署。在空集群或上面两个脚本装好的集群上执行一次：
+
+```bash
+deploy/k3d/bootstrap-argocd.sh
+```
+
+之后改副本数等写在 GitOps 仓库的 `envs/local.yaml`；改了 `.env.local` 就再执行一次这个脚本。Argo CD 界面：`kubectl -n argocd port-forward svc/argocd-server 8080:80`，用户 `admin`，密码 `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d`。
+
 Chart 在 `deploy/helm/library`（共用模板）和 `deploy/helm/apps/<名称>`（每个应用只写差异），改了以后用 `deploy/helm/check-charts.sh` 校验（需要 `brew install kubeconform`）。
 
 密钥从 `.env.local` 读出后写成集群里的 Secret `infra-secrets` / `app-secrets`，不进 Git；改了 `.env.local` 再执行一次即可（相关的初始化 Job 会重跑）。PostgreSQL 镜像（`deploy/postgres/Dockerfile`）由脚本在本机构建后导入节点。调试时用 `kubectl -n ct-infra port-forward svc/<名称> <端口>`；看 Vault 日志时注意 dev 模式会打印根令牌。
@@ -212,6 +220,7 @@ Chart 在 `deploy/helm/library`（共用模板）和 `deploy/helm/apps/<名称>`
 | `deploy/k3d/` | k3d 集群配置与创建、删除、导入本地镜像、安装中间件的脚本（P9） |
 | `deploy/helm/infra/` | k3d 中间件 Chart（命名空间 `ct-infra`，P9-T03） |
 | `deploy/helm/library/`、`deploy/helm/apps/` | 应用的库 Chart 和每个应用的 Chart（命名空间 `ct-app`，P9-T04） |
+| `deploy/argocd/`、`deploy/gitops/` | Argo CD 的安装值；GitOps 仓库的初始内容和 CI 用的 `update-revision.sh`（P9-T05） |
 | `deploy/postgres/` | CloudNativePG 用的 PostgreSQL + TimescaleDB 镜像（P9-T03） |
 | `deploy/helm/` | Helm 环境配置 `values-local.yaml` / `values-ec2.yaml`（P9；Chart 在 P9-T04 加入） |
 | `deploy/keycloak/` | Keycloak realm 配置（启动时自动导入） |

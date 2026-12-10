@@ -54,26 +54,13 @@ done
 kubectl config get-contexts "$CONTEXT" >/dev/null 2>&1 || die "no kubectl context $CONTEXT (deploy/k3d/create-cluster.sh)"
 kc() { kubectl --context "$CONTEXT" "$@"; }
 kc get namespace ct-infra >/dev/null 2>&1 || die "namespace ct-infra is missing (deploy/k3d/install-infra.sh)"
-
-env_value() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; }
+# shellcheck source=deploy/k3d/lib/secrets.sh
+. "$ROOT_DIR/deploy/k3d/lib/secrets.sh"
+refuse_under_argocd
 
 echo "==> Secret app-secrets"
-kc create namespace "$NAMESPACE" --dry-run=client -o yaml | kc apply -f - >/dev/null
-secrets_file="$(umask 077; mktemp)"
-trap 'rm -f "$secrets_file"' EXIT
-# Every key listed under secretEnv in any application chart (lines "  - KEY" of that block).
-keys="$(awk '/^secretEnv:/ { s = 1; next } s && /^  - / { print $2; next } { s = 0 }' "$APPS_DIR"/*/values.yaml | sort -u)"
-missing=()
-for key in $keys; do
-  value="$(env_value "$key")"
-  [ -n "$value" ] || missing+=("$key")
-  printf '%s=%s\n' "$key" "$value" >>"$secrets_file"
-done
-[ "${#missing[@]}" -eq 0 ] || die "empty in .env.local (run scripts/dev.sh up core once to generate): ${missing[*]}"
-kc -n "$NAMESPACE" create secret generic app-secrets --from-env-file="$secrets_file" \
-  --dry-run=client -o yaml | kc apply -f - >/dev/null
-secrets_checksum="$(shasum -a 256 <"$secrets_file" | cut -c1-16)"
-echo "app-secrets ($(wc -l <"$secrets_file" | tr -d ' ') keys) applied"
+secrets_checksum="$(apply_app_secrets)"
+echo "app-secrets applied"
 
 image_args=()
 if [ -n "$tag" ]; then

@@ -1,0 +1,32 @@
+# Fixed settings of the App of Apps; what changes per environment or per release is in envs/<env>.yaml.
+
+# The main repository (charts, environment files deploy/helm/values-<env>.yaml) and its images.
+mainRepo: https://github.com/botasky1014/crypto-trading.git
+imageRegistry: ghcr.io/botasky1014/crypto-trading
+
+# Operators, from their official charts (versions as in deploy/k3d/install-infra.sh; sources there).
+operators:
+  cnpg:
+    repoURL: https://cloudnative-pg.github.io/charts
+    chart: cloudnative-pg
+    version: 0.29.2
+    namespace: cnpg-system
+  strimzi:
+    # OCI chart (Argo CD 3.1+: oci:// source).
+    repoURL: oci://quay.io/strimzi-helm/strimzi-kafka-operator
+    version: 1.3.1
+    namespace: ct-infra
+
+# Applications of namespace ct-app, in the order of their sync wave (same wave: in parallel).
+apps:
+  - {name: alpaca-mock, wave: 0}
+  - {name: risk, wave: 0}
+  - {name: ledger, wave: 0}
+  - {name: market-data, wave: 0}
+  - {name: order, wave: 0}
+  - {name: account, wave: 0}
+  - {name: strategy, wave: 0}
+  - {name: audit-service, wave: 0}
+  - {name: gateway, wave: 0}
+  - {name: web, wave: 0}
+  - {name: observability-probe, wave: 0, optional: true}

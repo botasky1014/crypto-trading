@@ -1,0 +1,25 @@
+# Root Application of environment `ec2` (App of Apps, P9-T05). Applied once by
+# deploy/k3d/bootstrap-argocd.sh --env ec2 of the main repository; everything else comes from this repository.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: crypto-trading
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/botasky1014/crypto-trading-gitops.git
+    targetRevision: main
+    path: apps
+    helm:
+      valueFiles:
+        - ../envs/ec2.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

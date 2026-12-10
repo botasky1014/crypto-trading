@@ -1,0 +1,42 @@
+{{- if .Values.revision }}
+{{- with .Values.operators.cnpg }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  {{- include "apps.metadata" (dict "name" "cnpg" "wave" -2) | nindent 2 }}
+spec:
+  project: default
+  source:
+    repoURL: {{ .repoURL }}
+    chart: {{ .chart }}
+    targetRevision: {{ .version | quote }}
+    helm:
+      releaseName: cnpg
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .namespace }}
+  syncPolicy:
+    {{- include "apps.syncPolicy" . | nindent 4 }}
+{{- end }}
+---
+{{- with .Values.operators.strimzi }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  {{- include "apps.metadata" (dict "name" "strimzi" "wave" -2) | nindent 2 }}
+spec:
+  project: default
+  source:
+    repoURL: {{ .repoURL }}
+    targetRevision: {{ .version | quote }}
+    # An oci:// source needs a path; the Helm chart is at the root of the artifact.
+    path: .
+    helm:
+      releaseName: strimzi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .namespace }}
+  syncPolicy:
+    {{- include "apps.syncPolicy" . | nindent 4 }}
+{{- end }}
+{{- end }}

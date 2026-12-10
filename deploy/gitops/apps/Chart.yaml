@@ -1,0 +1,8 @@
+apiVersion: v2
+name: apps
+description: >-
+  App of Apps of crypto-trading (P9-T05, design.md 10.3): one Argo CD Application per operator, for the middleware
+  chart (deploy/helm/infra) and for every application chart (deploy/helm/apps/<name>) of the main repository, all at
+  the commit `revision` of the environment file (envs/<env>.yaml).
+type: application
+version: 0.1.0

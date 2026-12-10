@@ -60,6 +60,7 @@
 | k3d 中间件（P9-T03） | `deploy/k3d/install-infra.sh [--env local\|ec2]`（可重复执行；Operator + `deploy/helm/infra` + 初始化 Job，等待全部就绪） |
 | k3d 应用（P9-T04） | `deploy/k3d/install-apps.sh [--env local\|ec2] [--tag <SHA>] [应用...]`（默认 8 个服务 + alpaca-mock + web，本地镜像先 `./gradlew jibDockerBuild`；先装中间件） |
 | 校验 Helm Chart（P9-T04） | `deploy/helm/check-charts.sh [--env local\|ec2]`（helm template + kubeconform，需要 `brew install kubeconform` 和网络） |
+| 交给 Argo CD（P9-T05） | `deploy/k3d/bootstrap-argocd.sh [--env local\|ec2]`（装 Argo CD、写 Secret、应用 GitOps 仓库的根 Application；改了 `.env.local` 后重新执行；之后 `install-infra.sh` / `install-apps.sh` 拒绝执行） |
 | 构建镜像（P9-T01） | `./gradlew jibDockerBuild`（全部服务和 alpaca-mock）；前端 `docker build -t crypto-trading/web:dev web`（`web/Dockerfile`，Nginx 非 root 8080，`/healthz`；`VITE_*` 在构建时确定，用 `--build-arg` 覆盖 `web/.env`） |
 | E2E 冒烟测试 | `pnpm -C web e2e`（需要 `core mq mock` 与 account、ledger、gateway、market-data、order、risk、audit-service、strategy 在运行；失败时截图、录像在 `web/test-results/`） |
 | 一次启动全部服务（P8-T11） | `scripts/e2e-stack.sh up\|status\|down`（先 `up core mq mock` + Topic + Schema；8 个服务以 bootJar 进程运行（从 `build/e2e-stack/` 的副本启动，重新构建不影响运行中的进程），环境同 `bootRun`，控制台在 `logs/<服务>.log`；已在运行的服务不动）。每日 E2E 工作流 `.github/workflows/e2e.yml` 用它，每天 18:00 UTC 和手动触发 |
@@ -181,7 +182,13 @@
   - 服务在 Compose 里靠 `localhost` 的地址（`application*.yml`、Nacos 的 `order.yaml`）在 k3d 中用环境变量覆盖（环境变量优先于 Nacos 导入），不改 Compose 的配置文件。Keycloak 令牌的 `iss` 仍是 `http://localhost:8180`，服务从集群内取密钥（jwk-set-uri）和令牌（`crypto-trading.internal-client.token-uri`）。
   - ServiceMonitor（有 Prometheus Operator 时）和 ScaledObject（有 KEDA 且应用有 `autoscaling.triggers` 时，Deployment 不再写 `replicas`）按集群能力渲染；PDB 在 `minReplicas ≥ 2` 时生成；NetworkPolicy 由 `networkPolicy.enabled` 打开（P9-T11）。
   - Pod 以 uid 1000 运行、根文件系统只读：要写文件的路径挂 emptyDir（现在是 `/tmp` 和 `/home/ubuntu`，后者给 Nacos 客户端的配置快照）。`preStop` 用原生 `sleep`（镜像没有 shell）。
-  - k3d 中没有 `dev` profile，日志只写标准输出（ECS JSON，开头几行 Nacos 客户端的纯文本）。**Vault 的日志和 `ps` 里有根令牌**：不要输出 Vault 容器的原始日志，P9-T07 采集 Pod 日志时排除它。
+  - k3d 中没有 `dev` profile，日志只写标准输出（ECS JSON，开头几行 Nacos 客户端的纯文本）。
+- Argo CD（P9-T05，命名空间 `argocd`，`deploy/k3d/bootstrap-argocd.sh`）：
+  - GitOps 仓库 `botasky1014/crypto-trading-gitops`（公开）放 App of Apps：根 Application `bootstrap/root-<env>.yaml`、生成子 Application 的 Chart `apps/`、环境值 `envs/<env>.yaml`（`revision` = 主仓库提交，Chart 和镜像标签都用它；`services` 覆盖副本数等）。主仓库 `deploy/gitops/` 是它的初始内容和 CI 脚本，**改 App of Apps 时以 GitOps 仓库为准**，再同步回 `deploy/gitops/`（`check-charts.sh` 校验的是这份）。
+  - 新增应用：主仓库加 Chart 后，在 GitOps 仓库 `apps/values.yaml` 的 `apps` 里加一行（`deploy/gitops/apps/values.yaml` 同步）。
+  - CI 的 `gitops` 作业在镜像推送后改 `revision`（部署密钥 `GITOPS_DEPLOY_KEY`），所以 main 上的每个提交都会自动部署到 k3d；`postgresTag` 只在 `deploy/postgres/VERSION` 变化时换（换镜像会重启 PostgreSQL），改了 `deploy/postgres/Dockerfile` 要同时改 `VERSION`。
+  - 全部自动同步、`selfHeal`：在集群里手动改的东西会被还原。要临时手动改（调试）就先在 Argo CD 里关掉该 Application 的自动同步。密钥不进 Git，`bootstrap-argocd.sh` 写成 Secret。
+  - Argo CD 的配置在 `deploy/argocd/values.yaml`（由脚本安装，不自管理）；资源跟踪用注解。**Vault 的日志和 `ps` 里有根令牌**：不要输出 Vault 容器的原始日志，P9-T07 采集 Pod 日志时排除它。
 - `http/*.http` 调用需要登录的接口时用 `Authorization: Bearer {{$auth.token("keycloak")}}`（`http/http-client.env.json` 环境 `dev`，client `web` + PKCE）。
 
 ## 代码约定

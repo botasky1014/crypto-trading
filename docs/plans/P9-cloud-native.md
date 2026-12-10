@@ -117,9 +117,19 @@
 
 **验证：** 修改 GitOps 仓库中某服务的副本数，Argo CD 自动同步；CI 推送新镜像后自动部署（由用户推送后确认）。
 
+**用户决定（2026-12-10）：** App of Apps（根 Application、生成子 Application 的 Chart、各环境的版本与覆盖值）全部放在 GitOps 仓库，主仓库 `deploy/gitops/` 只作初始内容；GitOps 仓库公开（Argo CD 不需要凭据）；CI 用 GitOps 仓库的部署密钥（写权限，Actions Secret `GITOPS_DEPLOY_KEY`）。
+
+**实现记录（2026-12-10）：**
+- GitOps 仓库 `botasky1014/crypto-trading-gitops`，初始内容 `deploy/gitops/`（见其 README）：`bootstrap/root-<env>.yaml`（根 Application `root`）、`apps/`（App of Apps 的 Helm Chart）、`envs/<env>.yaml`（`revision`、`postgresTag`、`optionalApps`、`services` 覆盖）。子 Application：Operator（CloudNativePG 官方 Helm 仓库、Strimzi OCI Chart，wave -2）→ `infra`（wave -1）→ 11 个应用中默认的 10 个（wave 0，`observability-probe` 写进 `optionalApps` 才部署）。Chart 和镜像都取主仓库同一个提交 `revision`（镜像标签 = 提交 SHA）；环境文件仍是主仓库的 `deploy/helm/values-<env>.yaml`，GitOps 仓库的 `services` 在它之上覆盖。全部自动同步、`prune` + `selfHeal`、`ServerSideApply`、`CreateNamespace`。
+- PostgreSQL 镜像标签单独管理（`postgresTag`）：CloudNativePG 换镜像会重启 PostgreSQL，所以只在 `deploy/postgres/VERSION` 变化时换。
+- Argo CD：官方 Chart 10.20.9（v3.6.6），`deploy/argocd/values.yaml`：不装 Dex、通知，ApplicationSet 副本 0，`server.insecure`（P9-T06 由 Envoy 终止 TLS），资源跟踪用注解（Deployment 选择器里的 `app.kubernetes.io/instance` 留给 Helm），给 `Application` 加健康检查（App of Apps 的 wave 才会等待），每分钟检查一次仓库。Argo CD 本身由脚本安装，不自管理。
+- `deploy/k3d/bootstrap-argocd.sh [--env]`：装 Argo CD、写 Secret（`deploy/k3d/lib/secrets.sh`，与两个安装脚本共用，Secret 上有值的哈希注解）、删掉 `install-infra.sh` / `install-apps.sh` 留下的 Helm 发布记录（资源保留给 Argo CD 接管）、应用 GitOps 仓库的根 Application 并等全部子 Application 健康。之后改了 `.env.local` 再执行它：哈希变了就删除 `ct-infra` 的初始化 Job（Argo CD 重建并重跑）并重启读这些 Secret 的 Pod。Argo CD 接管后两个安装脚本拒绝执行。
+- CI：`ci.yml` 新作业 `gitops`（`images` 之后，`concurrency: gitops`）用部署密钥检出 GitOps 仓库，`deploy/gitops/update-revision.sh` 把各环境的 `revision` 改成本次提交（已有更新的提交时不动），`VERSION` 变化时改 `postgresTag`，提交并推送（被拒时 rebase 重试）。没有配置 `GITOPS_DEPLOY_KEY` 时作业只打一条 notice。
+- `deploy/helm/check-charts.sh` 同时渲染、校验 App of Apps 和根 Application（发现并修正了 `targetRevision` 没加引号的问题：全是数字或形如 `12e4…` 的 SHA 会被 YAML 当成数字）。
+
 **Checklist：**
-- [ ] App of Apps 结构
-- [ ] 漂移检测可见（手动改动被还原）
+- [x] App of Apps 结构：用户创建 GitOps 仓库并推送初始内容、配置部署密钥后推送 main（`a10783f`），CI 的 `gitops` 作业把 `revision` / `postgresTag` 改成该提交；`bootstrap-argocd.sh` 在 P9-T04 装好的集群上接管（删除 47 条 Helm 发布记录），根 Application + 13 个子 Application 全部 `Synced` / `Healthy`，应用改用 GHCR 镜像 `:<提交 SHA>`。修改 GitOps 仓库 `envs/local.yaml` 的 `services.order.autoscaling.minReplicas: 2` 推送后约 26 秒 order 变成 2 副本（PDB 随之生成），改回后缩回 1 副本。第一次同步发现 Strimzi 的 `oci://` 来源缺 `path`，修正后推送到 GitOps 仓库（见 `docs/verification/compatibility.md` P9-T05）
+- [x] 漂移检测可见（手动改动被还原）：`kubectl scale deploy/order --replicas=2` 后 2 秒内 Argo CD 自动同步回 1 副本（事件 `Partial sync operation ... succeeded`）
 
 ---
 

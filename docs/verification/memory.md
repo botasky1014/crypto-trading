@@ -353,3 +353,20 @@ k3d 单节点集群（Docker Desktop 分配 10.16 GiB），命名空间 `ct-infr
 - 和 P9-T03 的预计（约 7 GiB）一致，没有触发停止条件。
 - 容器里的服务比宿主机 RSS 高 100–180 MiB：macOS 会压缩不常用的页，RSS 偏低（P3-T03 记过）；容器里 anon 是实际申请的量，读数更可信。8 个服务平均约 392 MiB，在 design.md 10.1 的估算（约 0.4 GB）之内。
 - 剩余约 2.2 GiB 给 P9-T05（Argo CD）、P9-T06（Envoy Gateway、cert-manager）、P9-T07（可观测性，Compose 实测约 0.73 GiB）和 P9-T09（KEDA）。按各组件官方默认值估计会用完大部分余量，这几个任务各自复测；不够时先关 Tempo、调低服务的内存上限（堆用量实测只有 90 MiB 左右），再考虑 P9-T13 的 EC2。
+
+## P9-T05：Argo CD（2026-12-10）
+
+Argo CD 接管后、全部 Application 健康约 10 分钟时读数（读法同 P9-T03）：
+
+| 组件 | anon |
+| --- | --- |
+| argocd-application-controller | 179 MiB |
+| argocd-repo-server | 44 MiB |
+| argocd-server | 27 MiB |
+| argocd-redis | 6 MiB |
+| **`argocd` 合计**（不装 Dex、通知，ApplicationSet 副本 0） | **256 MiB** |
+| `ct-app` / `ct-infra` | 3,362 / 2,984 MiB |
+| **节点合计** | **8,011 MiB**（`docker stats` 8.32 GiB / 10.16 GiB） |
+
+- 比 P9-T04 多约 0.7 GiB：Argo CD 0.26 GiB，其余是 Pod 重启后服务、PostgreSQL 的工作集重新增长和 k3s 管理更多对象。
+- Docker 剩约 1.8 GiB。P9-T06（Envoy Gateway、cert-manager）和 P9-T07（可观测性，Compose 实测约 0.73 GiB）之后可能接近上限，届时先关 Tempo、把服务容器上限从 640 MiB 调到 512 MiB（堆实际只用约 90 MiB）。

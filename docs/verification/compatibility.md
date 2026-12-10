@@ -627,3 +627,15 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **本地镜像标签：** 同一个 `:dev` 标签重新导入后，已运行的 Pod 不会换镜像。`install-apps.sh` 用镜像层 diff ID 的哈希打 `dev-<哈希>` 标签导入：重新构建且内容变了才滚动，没变就什么都不做（Jib 的 `creationTime` 每次不同，但层相同）。
 - **按集群能力输出 CRD 资源：** `ServiceMonitor`、`ScaledObject` 只有在集群有对应 API 时才渲染（`.Capabilities.APIVersions.Has`），所以 Prometheus Operator（P9-T07）、KEDA（P9-T09）装好之前 Chart 也能安装；Argo CD 渲染时传入集群的 API 版本，行为一致。离线校验时用 `helm template --api-versions ...` 打开（`deploy/helm/check-charts.sh`）。
 - **kubeconform 0.8.0：** 默认 schema 已有 Kubernetes 1.37.3；datreeio/CRDs-catalog 有 `ServiceMonitor`（monitoring.coreos.com/v1）、`ScaledObject`（keda.sh/v1alpha1）、CNPG `Cluster` 和 Strimzi 1.x 的 `kafka.strimzi.io/v1`。
+
+## P9-T05：Argo CD 3.6.6 与 App of Apps（2026-12-10）
+
+- **资源跟踪：** Argo CD 3.x 默认用注解 `argocd.argoproj.io/tracking-id` 跟踪资源（2.x 默认用标签 `app.kubernetes.io/instance`，会覆盖 Helm 的同名标签）。库 Chart 的 Deployment 选择器含 `app.kubernetes.io/instance: <Release>`，选择器不可变，所以 `deploy/argocd/values.yaml` 显式写明 `application.resourceTrackingMethod: annotation`，子 Application 的 `releaseName` 与 `install-apps.sh` 的 Release 名相同，接管时选择器不变。
+- **App of Apps 的 wave：** Argo CD 1.8 起不再评估 `Application` 资源的健康状态，父 Application 的 sync wave 不会等子 Application 健康；按官方文档在 `argocd-cm` 加 `resource.customizations.health.argoproj.io_Application`。
+- **`targetRevision` 要加引号：** 提交 SHA 可能全是数字，或形如 `12e45…`（YAML 当成科学计数法），渲染成数字后 Application 无效。kubeconform 用 datreeio 的 `argoproj.io/application_v1alpha1` schema 发现了这个问题。
+- **Helm 发布记录：** `install-infra.sh` / `install-apps.sh` 装的是 Helm 发布，Argo CD 只用 `helm template` 渲染、不建发布记录。接管时删除 `owner=helm` 的发布 Secret（资源不动），避免之后有人用 `helm upgrade` 改出第二个来源。
+- **Secret 与 Argo CD：** 密钥值的哈希不能写进 Git（公开仓库），所以 Argo CD 渲染时 `secretsChecksum` 为空：接管时 `infra` 的初始化 Job 名、Vault 和应用 Pod 的注解各变一次（Job 重跑一次、Pod 滚动一次，都是幂等的）。之后密钥变化由 `bootstrap-argocd.sh` 按 Secret 上的哈希注解发现，删除 Job（Argo CD 重建）并重启 Pod。
+- **OCI Helm Chart 作为来源：** Argo CD 3.1 起可以直接写 `repoURL: oci://quay.io/strimzi-helm/strimzi-kafka-operator`（不用另建启用 OCI 的 Helm 仓库凭据），但必须同时写 `path: .`，否则 Application 报 `InvalidSpecError: spec.source.repoURL and either spec.source.path or spec.source.chart are required`。Argo CD 识别出这是 Helm Chart，照常按 `helm` 段渲染（实测 10 个 CRD、Operator 的 Deployment 和 RBAC）。
+- **卡住的同步不会换新提交：** App of Apps 的同步操作在等某个 wave 健康时一直是 `Running`，期间 GitOps 仓库的新提交不会被采用（操作锁定在开始时的 revision）。修正 Strimzi 后要终止这次操作（`argocd app terminate-op root`；没有 CLI 时 `kubectl -n argocd patch application root --type merge -p '{"status":{"operationState":{"phase":"Terminating"}}}'`），下一次自动同步才用新提交。
+- **接管时的一次性重启：** 接管让几处同时变化：PostgreSQL 镜像从本地导入的 `crypto-trading/postgres:<VERSION>` 换成 GHCR 的 `<VERSION>-<SHA>`（CloudNativePG 重启 PostgreSQL），Vault Pod 的注解变了（重启，dev 模式数据丢失后由 `init` 容器重新初始化），应用换成 GHCR 镜像。服务启动时连不上数据库或 Vault 就退出（`fail-fast`），各自重启约 5 次后在 3 分钟内全部就绪，之后稳定。`infra` 的 wave 先于应用，但 Argo CD 判断 `infra` 健康时 CloudNativePG 还没开始换镜像，所以 wave 挡不住这一次。日常（只换应用镜像）不会出现。
+- **生效时间：** 手动改动（`kubectl scale`）2 秒内被还原（`selfHeal` 由资源变化事件触发）；GitOps 仓库的提交在 `timeout.reconciliation: 60s`（+ 最多 15 秒抖动）内被发现，实测推送后约 26 秒生效。

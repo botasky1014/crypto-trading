@@ -1,5 +1,6 @@
 # Build and test on every push and pull request (P0-T09). On main, once both checks pass, the images are pushed to
 # GHCR (P9-T01): services, alpaca-mock and observability-probe (Jib), web, and PostgreSQL for CloudNativePG (P9-T03).
+# Then the job gitops points the GitOps repository (Argo CD) at the commit (P9-T05).
 #
 # Actions are pinned to a commit SHA (the tag is in the comment); versions checked on
 # https://github.com/<action>/releases (2026-11-24; setup-node 2026-11-30; docker/* 2026-12-10). Tests never reach Alpaca: integration tests use Testcontainers
@@ -216,3 +217,65 @@ jobs:
           # CNPG reads the PostgreSQL version from the start of the tag: <deploy/postgres/VERSION>-<commit SHA>.
           tags: ${{ steps.image.outputs.registry }}/postgres:${{ steps.postgres.outputs.version }}-${{ github.sha }}
           labels: org.opencontainers.image.source=${{ steps.image.outputs.source }}
+
+  # P9-T05: point the GitOps repository (Argo CD, App of Apps) at this commit once its images are in GHCR.
+  # Writes with a deploy key of that repository (Actions secret GITOPS_DEPLOY_KEY, write access); without the secret
+  # the job does nothing, so CI stays green before the repository exists.
+  gitops:
+    name: Update GitOps repository
+    needs: images
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    # Runs of different commits never write at the same time (update-revision.sh also keeps the newer revision).
+    concurrency:
+      group: gitops
+      cancel-in-progress: false
+    env:
+      GITOPS_DEPLOY_KEY: ${{ secrets.GITOPS_DEPLOY_KEY }}
+      GITOPS_REPOSITORY: ${{ github.repository }}-gitops
+    steps:
+      - name: Skip without deploy key
+        if: env.GITOPS_DEPLOY_KEY == ''
+        run: echo "::notice::GITOPS_DEPLOY_KEY is not set; the GitOps repository was not updated"
+
+      - name: Check out
+        if: env.GITOPS_DEPLOY_KEY != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # update-revision.sh compares commits.
+          fetch-depth: 0
+
+      - name: Check out GitOps repository
+        if: env.GITOPS_DEPLOY_KEY != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.GITOPS_REPOSITORY }}
+          ssh-key: ${{ secrets.GITOPS_DEPLOY_KEY }}
+          path: gitops
+
+      # A push rejected because the repository moved on (someone edited it meanwhile) is rebased and retried.
+      - name: Update revision
+        if: env.GITOPS_DEPLOY_KEY != ''
+        working-directory: gitops
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            changes="$("$GITHUB_WORKSPACE/deploy/gitops/update-revision.sh" . "$GITHUB_SHA")"
+            if [ -z "$changes" ] || git diff --quiet; then
+              echo "Nothing to update"
+              exit 0
+            fi
+            echo "$changes"
+            git commit -qam "deploy: ${GITHUB_SHA::12}" -m "$changes" -m "Source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA"
+            if git push -q origin HEAD:main; then
+              exit 0
+            fi
+            echo "::warning::push rejected (attempt $attempt), rebasing"
+            git fetch -q origin main
+            git reset -q --hard origin/main
+          done
+          exit 1
