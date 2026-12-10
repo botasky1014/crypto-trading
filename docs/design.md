@@ -1275,6 +1275,7 @@ Compose profile：
 | `argocd` | Argo CD、Argo Rollouts |
 | `keda` | KEDA |
 
+- `ct-infra` 的两处版本与 Compose 不同（用户决定，2026-12-10，P9-T03）：PostgreSQL 用自建镜像（CNPG 官方 PostgreSQL 18 镜像 + Timescale 官方完整版 TimescaleDB，`deploy/postgres/Dockerfile`），因为 CNPG 的 `timescaledb-oss` 扩展镜像没有连续聚合；Kafka 用 Strimzi 1.3.1 支持的 4.3.2（Compose 和测试仍是 4.4.0，客户端兼容），Strimzi 支持 4.4 的正式版发布后再升级。
 - 每个服务一个 Helm Chart，共用一个库 Chart；Argo CD 采用 App of Apps 从 GitOps 仓库同步。
 - 镜像仓库：GitHub Container Registry（GHCR）。GitHub Actions 在 main 分支构建通过后用 Jib 推送镜像（标签为提交 SHA），再更新 GitOps 仓库中的镜像标签；k3d 通过只读令牌拉取。
 - k3d 单节点，不需要节点自动扩容。

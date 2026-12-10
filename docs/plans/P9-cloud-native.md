@@ -32,7 +32,7 @@
 - [x] 多平台镜像（本地仓库验证 `jib` 推出 `linux/arm64` + `linux/amd64` 的清单列表）
 - [x] AOT 缓存结论已记录（用户决定放弃，2026-12-10）
 - [x] CI 推送步骤只在 main 分支执行
-- [ ] 用户推送后 GHCR 中出现镜像（第一次运行 `6a2da0c`：gateway、audit-service、ledger 推送成功，account、market-data 被拒（新包刚创建时的竞争，见 compatibility.md），其余没有执行；前端 Dockerfile 等三个文件不在该提交里。已给 Jib 步骤加 `--continue` 和一次重试，待下次推送复验）
+- [x] 用户推送后 GHCR 中出现镜像：CI 运行 48522236626（提交 `f9cb2f2`）推送了 9 个服务镜像和 web，匿名读取清单确认都是 `linux/amd64` + `linux/arm64`，标签为提交 SHA。之前一次运行（`6a2da0c`）有两个镜像在新包刚创建时被拒，加了重试后这次没有触发（见 compatibility.md）
 
 ---
 
@@ -64,9 +64,25 @@
 
 **停止条件：** 本机内存不足以运行基础设施加最小副本的全部服务，报告实测数据并询问是否转到备用 EC2（P9-T13）。
 
+**用户决定（2026-12-10）：** PostgreSQL 用自建镜像（CNPG 镜像 + 完整版 TimescaleDB，CNPG 的 `timescaledb-oss` 没有连续聚合）；Strimzi 1.3.1 + Kafka 4.3.2（Strimzi 正式版还不支持 4.4.0）；组织方式为 Operator 官方 Chart + 自己的 Chart `deploy/helm/infra` + 安装脚本（P9-T05 改由 Argo CD 同步）。design.md 10.3 已记录。
+
+**实现记录（2026-12-10）：**
+- `deploy/k3d/install-infra.sh [--env local|ec2]`：安装 CloudNativePG（Chart 0.29.2，命名空间 `cnpg-system`）和 Strimzi（1.3.1，`ct-infra`）；从 `.env.local` 生成 Secret `infra-secrets`（`.env.example` 的全部键，GHCR 除外）和 `postgres-superuser`，并把值的哈希传给 Chart；构建并导入 PostgreSQL 镜像（节点上已有同一构建时跳过）；`helm upgrade --install infra`；删除失败升级留下的旧 Job；等待 Cluster、Kafka、Job、Pod、KafkaTopic 就绪。可重复执行，第二次运行不重跑任何 Job。
+- `deploy/postgres/Dockerfile` + `VERSION`（`18.7-timescaledb-2.32.1`，CNPG 要求标签以 PostgreSQL 版本开头）；CI 的 `images` 作业多推送 `postgres:<VERSION>-<提交 SHA>`（QEMU 构建 arm64）。
+- `deploy/helm/infra`：CNPG `Cluster postgres`（服务连 `postgres-rw.ct-infra:5432`，库 `crypto`）、Strimzi `KafkaNodePool dual` + `Kafka kafka`（`kafka-kafka-bootstrap.ct-infra:9092`，只开 Topic Operator）+ 18 个 `KafkaTopic`、Redis（StatefulSet）、Nacos（StatefulSet）、Keycloak（开发模式，ECS JSON 到标准输出）、Vault（dev 模式）、Apicurio（只有 API，没有控制台和 Kafka UI，省内存）。内存上限沿用 Compose（design.md 10.1）。
+- 初始化与 Compose 共用同一份脚本或数据（`files/` 下是符号链接）：
+  - PostgreSQL：Job `postgres-init`（`files/postgres-init.sh`，Compose 的 `10-service-schemas.sh` + `DB_ROLES` 的幂等合集）；
+  - Kafka Topic：`deploy/kafka/topics.txt`（从 `scripts/kafka-topics.sh` 移出，两边都读）；
+  - Avro 注册：Job `schema-register` 运行 `scripts/schema-register.sh`；
+  - Keycloak：realm 文件导入 + Job `keycloak-clients` 运行 `deploy/keycloak/service-clients.sh`（从 `scripts/keycloak-service-clients.sh` 移出的容器内部分）；
+  - Nacos：Job `nacos-init` 运行 `deploy/nacos/init.sh`（从 `scripts/dev.sh` 移出：管理员密码、命名空间、初始配置、`svc-dev` / `config-admin` / `ops`），`common.yaml` 换成 k3d 地址版本 `files/nacos-common.yaml`；
+  - Vault：Pod 内的 `init` 容器运行 `scripts/vault-init.sh`（现在也能从环境变量读值），Vault 重启后自动重新初始化。
+- Job 名带整个 Job spec 和密钥值的哈希（Job 不可变，内容变了才重跑），原因和其他实测细节见 `docs/verification/compatibility.md` P9-T03。
+- 留给后续任务：服务的 Nacos 地址以外的差异（`order.yaml` 的 risk 地址由 P9-T04 的环境变量覆盖，gateway CORS 来源和 Keycloak `KC_HOSTNAME` 由 P9-T06 改）；Alloy 采集 Pod 输出时排除 Vault 的根令牌（P9-T07）；GitOps 改用 GHCR 的 PostgreSQL 镜像（P9-T05）。
+
 **Checklist：**
-- [ ] 初始化全部自动化
-- [ ] 内存实测已记录
+- [x] 初始化全部自动化：一条命令（`install-infra.sh`）从空集群到全部就绪约 4 分钟（含拉取镜像）；验证了角色 / schema / `search_path` / 只读默认值与 Compose 一致、TimescaleDB 许可为 `timescale` 且能建连续聚合、18 个 Topic 及保留时间、9 个 Schema 注册（BACKWARD）、Nacos 9 个 Data ID 与 4 个账号（`svc-dev` 能登录并读到 k3d 的 `common.yaml`）、Vault AppRole `order` 登录后能读自己的密钥、读别人的 403、Keycloak `svc-order` 拿到 `internal.ledger` 令牌（issuer 与 Compose 相同）、Redis 认证；Vault 进程被结束后自动重新初始化
+- [x] 内存实测已记录：节点 anon 3,793 MiB（Pod 合计 2,693 MiB），`docker stats` 4.67 GiB / 10.16 GiB；加全部服务预计约 7 GiB，未触发停止条件（`docs/verification/memory.md` P9-T03）
 
 ---
 

@@ -108,6 +108,7 @@ Prometheus 的抓取目标写在 `deploy/compose/prometheus/targets/*.json`（`f
 | 启动某个服务 | `./gradlew :services:<name>:bootRun`，或 IntelliJ 中对应的运行配置（`.run/*.run.xml`，随代码提交） |
 | 前端开发 | `pnpm -C web dev` |
 | k3d 集群（P9-T02） | `deploy/k3d/create-cluster.sh` / `deploy/k3d/delete-cluster.sh`（先 `scripts/dev.sh down`）；本地镜像 `deploy/k3d/import-images.sh [模块...]` |
+| k3d 中间件（P9-T03） | `deploy/k3d/install-infra.sh`（命名空间 `ct-infra`，可重复执行） |
 | 构建镜像（P9-T01） | `./gradlew jibDockerBuild`（全部服务和 alpaca-mock，本机架构，`crypto-trading/<模块>:dev`）；前端 `docker build -t crypto-trading/web:dev web`；推送 GHCR 只由 CI 在 main 上执行 |
 | 生成前端 API 类型 | `pnpm -C web gen:api`（gateway 和服务运行时） |
 | E2E 冒烟测试 | `pnpm -C web e2e`（`core mq mock` 和 8 个服务运行时，可用 `scripts/e2e-stack.sh up` 一次启动；首次先 `pnpm -C web exec playwright install chromium`）；每日工作流 `.github/workflows/e2e.yml`（P8-T11） |

@@ -306,3 +306,26 @@ Compose 全部停止，`deploy/k3d/create-cluster.sh` 创建后只有 k3s 自带
 | `k3d-crypto-trading-serverlb`（k3d 的 Nginx 负载均衡器） | 22 MiB | 17 MiB |
 
 `kubectl top node` 显示 936 Mi（含页缓存）。P9-T03 在此基础上加入中间件。
+
+## P9-T03：基础设施进入 k3d（2026-12-10）
+
+k3d 单节点集群（Docker Desktop 分配 10.16 GiB），命名空间 `ct-infra` 全部就绪、初始化 Job 全部完成后约 5 分钟读数。Pod 的 anon 取节点容器内每个 Pod cgroup 的 `memory.stat`，节点合计取节点容器的 cgroup；`kubectl top` 是工作集（含活跃页缓存）。
+
+| 组件 | 配置 | anon | `kubectl top` | 上限 | design.md 10.1 估算 / Compose 实测 |
+| --- | --- | --- | --- | --- | --- |
+| Keycloak | 堆 384 MiB，开发模式 | 687 MiB | 720 MiB | 1 GiB | 0.6 GB |
+| Nacos | 堆 384 MiB，非堆限制同 Compose | 657 MiB | 707 MiB | 1 GiB | 0.75 GB（Compose 712 MiB） |
+| Kafka（Strimzi，KRaft 单节点，4.3.2） | 堆 512 MiB | 437 MiB | 467 MiB | 1 GiB | 0.8 GB（Compose 428 MiB） |
+| Apicurio Registry（无控制台） | 堆 256 MiB | 297 MiB | 299 MiB | 640 MiB | 0.4 GB（Compose 289 MiB） |
+| Strimzi Cluster Operator | Chart 默认 | 239 MiB | 253 MiB | 384 MiB | **新增** |
+| Strimzi Entity Operator（只有 Topic Operator） | | 153 MiB | 180 MiB | 256 MiB | **新增** |
+| PostgreSQL（CNPG，TimescaleDB） | `shared_buffers=128MB` | 90 MiB | 166 MiB | 512 MiB | 0.4 GB |
+| Vault（dev 模式 + 初始化容器） | | 37 MiB | 39 MiB | 256 + 128 MiB | 0.1 GB |
+| CloudNativePG Operator | Chart 默认 | 32 MiB | 42 MiB | — | **新增** |
+| Redis | `maxmemory 128mb` | 8 MiB | 9 MiB | 256 MiB | 0.15 GB |
+| k3s 自带（metrics-server、CoreDNS、local-path） | | 56 MiB | 111 MiB | | P9-T02 已计入 |
+| **Pod 合计** | | **2,693 MiB** | | | |
+| **节点合计**（`k3d-crypto-trading-server-0`，含 k3s 本身） | | **3,793 MiB** | 4,801 MiB | | `docker stats` 4.67 GiB；负载均衡容器 19 MiB |
+
+- 中间件本身和 Compose 相当：Compose `core mq obs mock` 16 个容器 anon 约 3.8 GiB（P8-T01），k3d 的 `ct-infra`（不含可观测性、alpaca-mock、Kafka UI）加 k3s 也是约 3.8 GiB。多出来的是两个 Operator（Strimzi 约 0.39 GiB、CNPG 约 0.03 GiB）和 k3s 本身：空集群时节点约 0.6 GiB（P9-T02），现在扣掉 Pod 后约 1.1 GiB（更多对象和 CRD 的 watch）。
+- **停止条件判断：** 没有触发。按已实测的服务内存（每个 0.15–0.35 GiB，见上文 P1–P5），8 个服务各 1 副本约 2.5–3 GiB，加 alpaca-mock 和 web，节点合计预计约 7 GiB，低于 Docker 的 10.16 GiB。之后还要加入可观测性（P8-T01 实测约 0.73 GiB）、Argo CD、KEDA、Envoy Gateway、cert-manager，预计接近 9–9.5 GiB，余量不大，P9-T04 / P9-T05 / P9-T07 各自复测。

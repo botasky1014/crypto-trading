@@ -27,4 +27,4 @@
 | `svc-strategy` | `basic`、`internal.order`（策略下单，P7-T09）、`internal.market-data`（读取历史 K 线，P7-T05）、`internal.ledger`（卖出按可用余额截断，P7-T09） | `KEYCLOAK_CLIENT_SECRET_SVC_STRATEGY` |
 | `svc-risk` | `basic`、`internal.ledger`（读取持仓汇总，R06 / R07） | `KEYCLOAK_CLIENT_SECRET_SVC_RISK` |
 
-- realm 已存在时（文件不会重新导入），`scripts/keycloak-service-clients.sh` 在运行中的 Keycloak 里幂等地创建 / 更新这些 scope 和 client，并把密钥设为 `.env.local` 中的值；`scripts/dev.sh up core` 每次都会执行它。
+- realm 已存在时（文件不会重新导入），`scripts/keycloak-service-clients.sh` 在运行中的 Keycloak 里幂等地创建 / 更新这些 scope 和 client，并把密钥设为 `.env.local` 中的值；`scripts/dev.sh up core` 每次都会执行它。真正的步骤在 `deploy/keycloak/service-clients.sh`（`kcadm.sh`，P9-T03 移出）：Compose 中送进 Keycloak 容器执行，k3d 中由 `deploy/helm/infra` 的 `keycloak-clients` Job 执行（密钥来自 Secret `infra-secrets`）。

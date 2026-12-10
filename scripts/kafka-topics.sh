@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Creates the Kafka topics of design.md 6.2 and a dead letter topic (<topic>.DLT) for each one.
 # Safe to run again: missing topics are created, the retention of existing topics is set back to
-# the table below, and a topic with another partition count is reported (never changed: fewer
+# deploy/kafka/topics.txt, and a topic with another partition count is reported (never changed: fewer
 # partitions are impossible and more would move keys to other partitions).
 #
 #   scripts/kafka-topics.sh           create / update the topics (needs `scripts/dev.sh up mq`)
@@ -15,20 +15,12 @@ BOOTSTRAP=kafka:19092
 PARTITIONS=6
 DLT_RETENTION_MS=$((14 * 24 * 3600 * 1000))
 
-HOUR_MS=$((3600 * 1000))
-DAY_MS=$((24 * HOUR_MS))
-# topic|retention.ms (design.md 6.2)
-TOPICS=(
-  "md.trades|$((1 * DAY_MS))"
-  "md.quotes|$((1 * DAY_MS))"
-  "md.orderbook|$((1 * HOUR_MS))"
-  "md.bars.1m|$((7 * DAY_MS))"
-  "md.bars.agg|$((7 * DAY_MS))"
-  "order.events|$((7 * DAY_MS))"
-  "ledger.events|$((7 * DAY_MS))"
-  "strategy.signals|$((3 * DAY_MS))"
-  "audit.events|$((30 * DAY_MS))"
-)
+# "<topic> <retention.ms>" per line (design.md 6.2), shared with the k3d KafkaTopic resources (P9-T03).
+TOPICS_FILE="$(cd "$(dirname "$0")/.." && pwd)/deploy/kafka/topics.txt"
+TOPICS=()
+while read -r topic retention; do
+  TOPICS+=("$topic|$retention")
+done < <(grep -Ev '^[[:space:]]*(#|$)' "$TOPICS_FILE")
 
 die() { echo "error: $*" >&2; exit 1; }
 
