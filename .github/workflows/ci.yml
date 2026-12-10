@@ -168,15 +168,21 @@ jobs:
           echo "source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" >> "$GITHUB_OUTPUT"
 
       # Jib reads the credentials that docker/login-action wrote to ~/.docker/config.json.
+      # The first push of a new GHCR package can be denied while GHCR is still creating it
+      # (Jib uploads several blobs in parallel), so a failed run is retried once; Jib skips
+      # what is already in the registry.
       - name: Push service images (Jib)
         env:
           IMAGE_REGISTRY: ${{ steps.image.outputs.registry }}
           IMAGE_SOURCE: ${{ steps.image.outputs.source }}
-        run: >-
-          ./gradlew jib
-          -Pimage.registry="$IMAGE_REGISTRY"
-          -Pimage.tag="$GITHUB_SHA"
-          -Pimage.source="$IMAGE_SOURCE"
+        run: |
+          push() {
+            ./gradlew jib --continue \
+              -Pimage.registry="$IMAGE_REGISTRY" \
+              -Pimage.tag="$GITHUB_SHA" \
+              -Pimage.source="$IMAGE_SOURCE"
+          }
+          push || { echo "::warning::Jib push failed, retrying once"; sleep 15; push; }
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

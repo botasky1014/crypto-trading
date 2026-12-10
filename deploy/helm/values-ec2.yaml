@@ -1,0 +1,30 @@
+# Environment values: the spare 64GB EC2 (design.md 10.6, 10.4 "design replicas"; P9-T02). Same k3d cluster
+# script and Charts as local (deploy/k3d/create-cluster.sh, values-local.yaml); only these values differ.
+#
+# One section per service, keyed by the service name (= Helm release, Deployment and spring.application.name).
+environment: ec2
+
+services:
+  gateway:
+    autoscaling: { minReplicas: 2, maxReplicas: 10 }
+  account:
+    autoscaling: { minReplicas: 2, maxReplicas: 6 }
+  market-data:
+    autoscaling: { minReplicas: 2, maxReplicas: 6 }
+  order:
+    autoscaling: { minReplicas: 2, maxReplicas: 6 }
+  risk:
+    autoscaling: { minReplicas: 2, maxReplicas: 8 }
+  # Kafka consumers: never more replicas than partitions (6).
+  ledger:
+    autoscaling: { minReplicas: 2, maxReplicas: 6 }
+  strategy:
+    autoscaling: { minReplicas: 2, maxReplicas: 6 }
+  audit-service:
+    autoscaling: { minReplicas: 1, maxReplicas: 6 }
+
+# design.md 10.6: every observability component on. The longer retention periods are set with the observability
+# stack (P9-T07).
+observability:
+  tempo:
+    enabled: true

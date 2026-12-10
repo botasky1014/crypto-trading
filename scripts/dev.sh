@@ -26,7 +26,7 @@ ENV_FILE="$ROOT_DIR/.env.local"
 ENV_EXAMPLE="$ROOT_DIR/.env.example"
 ALL_PROFILES=(core mq obs obs-extra mock)
 # Keys of .env.example that you fill in yourself: never generated.
-USER_PROVIDED_KEYS=(ALPACA_KEY_ID ALPACA_SECRET_KEY)
+USER_PROVIDED_KEYS=(ALPACA_KEY_ID ALPACA_SECRET_KEY GHCR_USERNAME GHCR_READ_TOKEN)
 NACOS_API=http://127.0.0.1:8848/nacos
 # Nacos accounts with least privilege (namespace `dev`); the admin user `nacos` is for the console only.
 #   svc-dev       all services: read config, register / discover services
@@ -96,7 +96,7 @@ ensure_env() {
     echo "Generated random values in .env.local for: ${generated[*]}"
   fi
   if [ "${#missing[@]}" -gt 0 ]; then
-    echo "note: fill in .env.local yourself (needed from P2 on): ${missing[*]}"
+    echo "note: fill in .env.local yourself (Alpaca from P2, GHCR from P9; see .env.example): ${missing[*]}"
   fi
 }
 

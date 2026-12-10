@@ -57,6 +57,18 @@ pnpm -v
 
 不要再用 Homebrew 或 npm 单独安装一份 pnpm。项目会在 `web/package.json` 的 `packageManager` 字段固定 pnpm 版本，由 corepack 负责切换。
 
+## 3a. Kubernetes 工具（P9 起）
+
+P9 在本机 Docker 里运行 k3d 集群（`deploy/k3d/create-cluster.sh`），用 Helm 部署：
+
+```bash
+brew install k3d helm
+```
+
+- `kubectl` 不用另装：Docker Desktop 自带（`~/.docker/bin/kubectl`），版本与集群（k3s，`deploy/k3d/cluster.yaml` 固定）相差不超过一个小版本即可。
+- Homebrew 装的是当时的最新版，实际版本记录在 `docs/verification/compatibility.md`（P9-T02）。集群行为由 k3s 镜像版本决定，k3d 本身的版本影响不大。
+- 从 GHCR 拉取镜像要一个只读令牌：在 https://github.com/settings/tokens 创建 classic 令牌，只勾选 `read:packages`，把 GitHub 用户名和令牌填进 `.env.local` 的 `GHCR_USERNAME`、`GHCR_READ_TOKEN`（`scripts/dev.sh` 不会生成这两个键）。
+
 ## 4. IntelliJ IDEA
 
 | 位置 | 设置 |

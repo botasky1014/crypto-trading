@@ -56,6 +56,23 @@ for tool in git jq curl; do
   fi
 done
 
+# ---- Kubernetes CLIs (P9: k3d cluster, Helm Charts) ----
+# kubectl comes with Docker Desktop (~/.docker/bin); k3d and helm from Homebrew.
+for tool in k3d helm kubectl; do
+  if has "$tool"; then
+    case "$tool" in
+      k3d) version="$(k3d version 2>/dev/null | head -1)" ;;
+      helm) version="$(helm version --short 2>/dev/null)" ;;
+      kubectl) version="$(kubectl version --client 2>/dev/null | head -1)" ;;
+    esac
+    ok "$tool ${version:-}"
+  elif [ "$tool" = kubectl ]; then
+    warn "kubectl is not on the PATH (needed from P9)" "Docker Desktop installs it in ~/.docker/bin; or: brew install kubernetes-cli"
+  else
+    warn "$tool is not installed (needed from P9)" "Install: brew install $tool"
+  fi
+done
+
 # ---- Docker ----
 if ! has docker; then
   fail "docker is not installed" "Install Docker Desktop: https://docs.docker.com/desktop/setup/install/mac-install/"

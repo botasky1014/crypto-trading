@@ -56,6 +56,7 @@
 | 业务指标实测（P8-T04） | `./gradlew :libs:common-observability:metricsCheck`（需要服务在运行；抓取 Prometheus 目标中正在运行的服务，对照 design.md 9.3） |
 | 新服务自动接入（关键场景 11，P8-T07） | `scripts/check-observability.sh [服务名] [端口]`（默认 observability-probe 8090；需要 `core obs` 和 `./gradlew :tools:observability-probe:bootRun`） |
 | Arthas（P8-T10） | `scripts/arthas.sh <服务名或 pid> [-c '命令;stop']`（首次下载到 `~/.arthas`；`thread` 看不到虚拟线程，用 `stack` / `trace` 或 `jcmd <pid> Thread.dump_to_file -format=json`，见 `docs/operations/diagnostics.md`） |
+| k3d 集群（P9-T02） | `deploy/k3d/create-cluster.sh` / `deploy/k3d/delete-cluster.sh [--yes]`（先 `scripts/dev.sh down`）；本地镜像导入 `deploy/k3d/import-images.sh [模块...]` |
 | 构建镜像（P9-T01） | `./gradlew jibDockerBuild`（全部服务和 alpaca-mock）；前端 `docker build -t crypto-trading/web:dev web`（`web/Dockerfile`，Nginx 非 root 8080，`/healthz`；`VITE_*` 在构建时确定，用 `--build-arg` 覆盖 `web/.env`） |
 | E2E 冒烟测试 | `pnpm -C web e2e`（需要 `core mq mock` 与 account、ledger、gateway、market-data、order、risk、audit-service、strategy 在运行；失败时截图、录像在 `web/test-results/`） |
 | 一次启动全部服务（P8-T11） | `scripts/e2e-stack.sh up\|status\|down`（先 `up core mq mock` + Topic + Schema；8 个服务以 bootJar 进程运行（从 `build/e2e-stack/` 的副本启动，重新构建不影响运行中的进程），环境同 `bootRun`，控制台在 `logs/<服务>.log`；已在运行的服务不动）。每日 E2E 工作流 `.github/workflows/e2e.yml` 用它，每天 18:00 UTC 和手动触发 |
@@ -159,6 +160,12 @@
   - 现有契约：ledger 的内部接口（消费方 order、account、risk、strategy）；order 的内部接口（消费方 account、strategy；单笔撤单 P7-T08）；market-data 的历史 K 线内部接口（消费方 strategy，P7-T05）；strategy 的 `pause-all`（消费方 account，P7-T09）；`order.events`（order → ledger）。
   - 消息契约写的是 Avro 事件的 JSON 视图（`libs/events-schema` test fixtures 的 `EventJson`），不经过 Kafka。
   - 契约改动后，生产方和消费方的 `contractTest` 都要通过。
+- k3d（P9-T02）：
+  - 集群 `crypto-trading` 由 `deploy/k3d/cluster.yaml` 定义（单节点，k3s 版本固定在这里，注明来源）：`127.0.0.1:8443` → 集群 443（Envoy Gateway，P9-T06），API `127.0.0.1:6550`，kubectl 上下文 `k3d-crypto-trading`。关闭了 Traefik；metrics-server、servicelb 保留。k3s 1.37 自带 Gateway API CRD（HelmChart `gateway-api-crd`），装 Envoy Gateway 时注意（`--disable=gateway-api-crd` 可关）。
+  - GHCR 凭据在节点的 `registries.yaml`（`create-cluster.sh` 从 `.env.local` 的 `GHCR_USERNAME` / `GHCR_READ_TOKEN` 生成，令牌只有 `read:packages`，`dev.sh` 不生成这两个键），Chart **不写** `imagePullSecrets`；换令牌要重建集群。GHCR 上的镜像包保持公开（用户决定，2026-12-10），令牌可以不填，留着是为了以后改成私有时不用改脚本。
+  - 本地镜像 `crypto-trading/<模块>:dev` 用 `import-images.sh` 导入，Pod 要 `imagePullPolicy: IfNotPresent`。
+  - 环境差异只放 `deploy/helm/values-local.yaml` / `values-ec2.yaml`（按服务名分节：`services.<服务>.autoscaling.minReplicas/maxReplicas`，取 design.md 10.4；`observability.tempo.enabled`）。
+  - Alpine 镜像里 `localhost` 是 `::1`，web 的 Nginx 只监听 IPv4，在 Pod 里调试用 `127.0.0.1`。
 - `http/*.http` 调用需要登录的接口时用 `Authorization: Bearer {{$auth.token("keycloak")}}`（`http/http-client.env.json` 环境 `dev`，client `web` + PKCE）。
 
 ## 代码约定

@@ -1,0 +1,32 @@
+# Environment values: local k3d on the 16GB machine (design.md 10.2 mode C, 10.4 "local replicas"; P9-T02).
+# The goal here is to prove the autoscaling mechanism, not to reach the design capacity (values-ec2.yaml).
+#
+# One section per service, keyed by the service name (= Helm release, Deployment and spring.application.name).
+# The service Charts of P9-T04 read their own section; the scaling triggers and thresholds (design.md 10.4 table)
+# live in the Charts, the same in every environment.
+environment: local
+
+services:
+  gateway:
+    autoscaling: { minReplicas: 1, maxReplicas: 3 }
+  account:
+    autoscaling: { minReplicas: 1, maxReplicas: 2 }
+  # Leader failover tests (design.md 10.4): raise minReplicas of market-data and order to 2 for the duration.
+  market-data:
+    autoscaling: { minReplicas: 1, maxReplicas: 3 }
+  order:
+    autoscaling: { minReplicas: 1, maxReplicas: 3 }
+  risk:
+    autoscaling: { minReplicas: 1, maxReplicas: 3 }
+  # Kafka consumers: never more replicas than partitions (6).
+  ledger:
+    autoscaling: { minReplicas: 1, maxReplicas: 3 }
+  strategy:
+    autoscaling: { minReplicas: 1, maxReplicas: 3 }
+  audit-service:
+    autoscaling: { minReplicas: 1, maxReplicas: 2 }
+
+# design.md 10.2 mode C: Prometheus, Grafana and Loki only; Tempo when needed.
+observability:
+  tempo:
+    enabled: false

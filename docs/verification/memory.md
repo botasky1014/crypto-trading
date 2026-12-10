@@ -295,3 +295,14 @@ design.md 10.1 对可观测性 6 个组件的估算是 1.3 GB：实测 `docker s
 
 - 三个 exporter 合计约 40 MiB anon。Prometheus 比 P8-T01 的 89 MiB 多约 50 MiB：一半来自中间件的约 1.4 万条序列（PostgreSQL 每张表、每个超表分块一组，Kafka 每个分区、每个消费组一组），一半来自 P8-T01 之后接入的服务指标。离上限还有余量。
 - 内存紧张时不启动 `obs-extra` 即可，Nacos、Keycloak 的指标仍然有（它们自己提供端点）。
+
+## P9-T02：空的 k3d 集群（2026-12-10）
+
+Compose 全部停止，`deploy/k3d/create-cluster.sh` 创建后只有 k3s 自带组件（CoreDNS、local-path-provisioner、metrics-server）：
+
+| 容器 | cgroup `anon` | `docker stats` |
+| --- | --- | --- |
+| `k3d-crypto-trading-server-0`（k3s server + containerd + 自带组件） | 589 MiB | 731 MiB |
+| `k3d-crypto-trading-serverlb`（k3d 的 Nginx 负载均衡器） | 22 MiB | 17 MiB |
+
+`kubectl top node` 显示 936 Mi（含页缓存）。P9-T03 在此基础上加入中间件。

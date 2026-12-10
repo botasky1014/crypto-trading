@@ -1,0 +1,33 @@
+# k3d cluster of design.md 10.3 (P9-T02): one k3s server node, no agents (no node autoscaling). Created and
+# deleted by deploy/k3d/create-cluster.sh / delete-cluster.sh, which add the GHCR credentials.
+# Format: https://k3d.io/stable/usage/configfile/ (k3d 5.x, config v1alpha5).
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: crypto-trading
+servers: 1
+agents: 0
+# Kubernetes version. Source: https://update.k3s.io/v1-release/channels (stable channel, checked 2026-12-10);
+# the image has linux/arm64 and linux/amd64.
+image: rancher/k3s:v1.37.3-k3s1
+kubeAPI:
+  # Only this machine reaches the API server (on EC2 too: design.md 10.6 exposes nothing but SSH).
+  hostIP: 127.0.0.1
+  hostPort: "6550"
+ports:
+  # The ingress (Envoy Gateway, P9-T06) listens on 443 inside the cluster: https://localhost:8443 on this machine.
+  - port: 127.0.0.1:8443:443
+    nodeFilters:
+      - loadbalancer
+options:
+  k3s:
+    extraArgs:
+      # Envoy Gateway is the ingress (design.md 10.3); k3s' bundled Traefik would take port 443.
+      # metrics-server (HPA resource metrics, design.md 10.4) and the service load balancer stay on.
+      - arg: --disable=traefik
+        nodeFilters:
+          - server:*
+  kubeconfig:
+    # Adds context k3d-crypto-trading to ~/.kube/config and switches kubectl to it.
+    updateDefaultKubeconfig: true
+    switchCurrentContext: true

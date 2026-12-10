@@ -1,0 +1,13 @@
+# Build context of web/Dockerfile: sources only. Local overrides may hold personal settings.
+node_modules
+dist
+build
+coverage
+test-results
+playwright-report
+.gradle
+.env.local
+.env.*.local
+build.gradle
+Dockerfile
+.dockerignore

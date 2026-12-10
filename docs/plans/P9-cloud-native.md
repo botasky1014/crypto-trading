@@ -24,7 +24,7 @@
 
 **实现记录（2026-12-10）：**
 - 8 个服务各自应用 `crypto-trading.container-image`（和 alpaca-mock 一样，而不是放进 `crypto-trading.spring-service`：alpaca-probe、observability-probe 也用 `spring-service`，它们不需要镜像）。约定插件：`jibDockerBuild` 只构建本机架构（Docker 守护进程一个标签只能放一个平台），`jib` 推送 `linux/arm64` + `linux/amd64`；JVM 参数 `-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -Xss512k`；`-Pimage.registry` / `-Pimage.tag` / `-Pimage.source` 决定镜像名、标签、`org.opencontainers.image.source`，不传时是 `crypto-trading/<模块>:dev`。镜像名里总带标签（不带时 Jib 还会打 `latest`）。
-- 前端：`web/Dockerfile`（Node 构建阶段在构建机平台上运行一次，最终阶段 `nginxinc/nginx-unprivileged`，非 root、监听 8080，`/healthz` 给探针用，SPA 回退到 `index.html`）。`VITE_*` 在构建时读取，不传 `--build-arg` 时用 `web/.env`（本地开发地址）；k3d 的地址在 P9-T07 决定。
+- 前端：`web/Dockerfile`（Node 构建阶段在构建机平台上运行一次，最终阶段 `nginxinc/nginx-unprivileged`，非 root、监听 8080，`/healthz` 给探针用，SPA 回退到 `index.html`）。`VITE_*` 在构建时读取，不传 `--build-arg` 时用 `web/.env`（本地开发地址）；k3d 的地址在 P9-T06（入口）决定。
 - CI：`ci.yml` 新增 `images` 作业，只在推送到 main 且 `build`、`schema-compatibility` 都通过后运行，Jib 推送 8 个服务和 alpaca-mock，buildx 推送 `web`，都是 `ghcr.io/<owner>/crypto-trading/<模块>:<提交 SHA>`。
 - AOT 缓存（JEP 514/515）结论见 `docs/verification/compatibility.md` P9-T01：需要训练运行，Jib 做不到。**用户决定放弃**（2026-12-10），镜像保持 Jib 默认的分层布局，design.md 10.4 已同步修改。
 
@@ -32,7 +32,7 @@
 - [x] 多平台镜像（本地仓库验证 `jib` 推出 `linux/arm64` + `linux/amd64` 的清单列表）
 - [x] AOT 缓存结论已记录（用户决定放弃，2026-12-10）
 - [x] CI 推送步骤只在 main 分支执行
-- [x] 用户推送后 GHCR 中出现镜像（用户确认，2026-12-10）
+- [ ] 用户推送后 GHCR 中出现镜像（第一次运行 `6a2da0c`：gateway、audit-service、ledger 推送成功，account、market-data 被拒（新包刚创建时的竞争，见 compatibility.md），其余没有执行；前端 Dockerfile 等三个文件不在该提交里。已给 Jib 步骤加 `--continue` 和一次重试，待下次推送复验）
 
 ---
 
@@ -42,9 +42,17 @@
 
 **验证：** `kubectl get nodes` 正常；能拉取 GHCR 镜像。
 
+**实现记录（2026-12-10）：**
+- `deploy/k3d/cluster.yaml`（k3d 配置文件，k3s 固定为 `v1.37.3-k3s1`）：1 个 server、无 agent；`127.0.0.1:8443` → 负载均衡器 443；API `127.0.0.1:6550`；关闭 Traefik（入口用 Envoy Gateway，P9-T06），保留 metrics-server 和 servicelb。创建时把上下文 `k3d-crypto-trading` 写进 `~/.kube/config` 并切换过去。
+- `deploy/k3d/create-cluster.sh`（Compose 在运行、集群已存在时拒绝执行）、`delete-cluster.sh`（输入 `delete` 确认，`--yes` 跳过）、`import-images.sh`（把本地 `crypto-trading/<模块>:dev` 导入集群，Pod 用 `imagePullPolicy: IfNotPresent`）。
+- GHCR 只读令牌：`.env.local` 的 `GHCR_USERNAME` / `GHCR_READ_TOKEN`（classic 令牌，只有 `read:packages`；`dev.sh` 不生成），创建时写成临时的 k3s `registries.yaml` 交给 k3d 复制进节点，脚本退出时删除本地文件。节点的 containerd 统一带凭据拉取 ghcr.io，**Chart 不需要 `imagePullSecrets`**；令牌换了要重建集群。GHCR 上的镜像包保持公开（用户决定，2026-12-10），所以令牌是可选的，留着以便以后改为私有。
+- `deploy/helm/values-local.yaml` / `values-ec2.yaml`：按服务名分节，副本范围取 design.md 10.4 的本地值 / 设计值，另有 `observability.tempo.enabled`（本地关、EC2 开）。格式由 P9-T04 的 Chart 使用，可在那时调整；EC2 的保留期在 P9-T07 定。
+
 **Checklist：**
-- [ ] 一条命令创建与删除集群
-- [ ] 令牌不在仓库中
+- [x] 一条命令创建与删除集群（创建约 25 秒，删除约 1 秒）
+- [x] 令牌不在仓库中
+- [x] `kubectl get nodes`：`k3d-crypto-trading-server-0` Ready，`v1.37.3+k3s1`，arm64；`kubectl top` 可用
+- [x] 能拉取 GHCR 中本项目的镜像：节点内 `crictl pull ghcr.io/botasky1014/crypto-trading/gateway:6a2da0c…` 成功（arm64，190 MB）。注意 GHCR 给公开仓库建的包默认是公开的，所以这次拉取不依赖令牌；包改为私有后令牌才起作用
 
 ---
 

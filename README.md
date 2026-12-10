@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T01 镜像构建已完成） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T02 k3d 集群已完成） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
@@ -155,6 +155,20 @@ docker build -t crypto-trading/web:dev web
 
 本地构建只有本机架构（Apple 芯片上是 arm64），镜像名 `crypto-trading/<模块>:dev`，之后可以导入 k3d。推送到 GHCR 只由 CI 完成：main 分支的构建和 Schema 检查都通过后，`ci.yml` 的 `images` 作业推送 `ghcr.io/<owner>/crypto-trading/<模块>:<提交 SHA>`（`linux/arm64` + `linux/amd64`，8 个服务、alpaca-mock 和 `web`）。前端的 `VITE_*` 在构建时确定，不传 `--build-arg` 时用 `web/.env` 的本地地址。
 
+## k3d 集群（P9 起）
+
+先停掉 Compose（`scripts/dev.sh down`，本机内存不够同时运行），安装 `brew install k3d helm`（kubectl 用 Docker Desktop 自带的），可以在 `.env.local` 填 `GHCR_USERNAME`、`GHCR_READ_TOKEN`（只有 `read:packages` 的 classic 令牌，见 [docs/setup/macos.md](docs/setup/macos.md)；GHCR 上的镜像是公开的，不填也能拉取）：
+
+```bash
+deploy/k3d/create-cluster.sh
+```
+
+```bash
+deploy/k3d/delete-cluster.sh
+```
+
+单节点 k3s（版本固定在 `deploy/k3d/cluster.yaml`），kubectl 上下文 `k3d-crypto-trading`；入口 https://localhost:8443（P9-T06 起）。节点带着令牌从 GHCR 拉镜像；本地构建的镜像用 `deploy/k3d/import-images.sh` 导入。环境差异（副本范围等）在 `deploy/helm/values-local.yaml` / `values-ec2.yaml`。
+
 ## Alpaca 工具
 
 - **alpaca-mock**（`tools/alpaca-mock`，REST 8099 / WebSocket 8098）：在内存中模拟 Alpaca 的交易 API、行情 API 和两个 WebSocket 流，回放录制的行情并撮合订单；测试和本地开发默认连它。`/admin` 下有重置、故障注入（429、延迟、成交回报丢失 / 重复 / 乱序、拒单、断开连接）、设置订单簿等接口。启动：`scripts/dev.sh up mock` 或 `./gradlew :tools:alpaca-mock:bootRun`。详见 [docs/alpaca-mock/README.md](docs/alpaca-mock/README.md)。
@@ -179,6 +193,8 @@ docker build -t crypto-trading/web:dev web
 | `tools/` | `alpaca-mock`（Alpaca 模拟服务）、`alpaca-probe`（Alpaca 命令行）、`observability-probe`（只依赖 common-observability 的空服务，验证新服务自动接入） |
 | `web/` | Vue 前端（Vite、pnpm）；`src/modules/` 按页面分模块，`e2e/` 是 Playwright 测试；`Dockerfile` + `nginx.conf` 是前端镜像（Nginx） |
 | `deploy/compose/` | 本地 Docker Compose 中间件（`docker-compose.yml`，PostgreSQL 初始化脚本、Prometheus 抓取目标、Apicurio 配置，Loki / Tempo / Alloy / OTel Collector 配置） |
+| `deploy/k3d/` | k3d 集群配置与创建、删除、导入本地镜像的脚本（P9） |
+| `deploy/helm/` | Helm 环境配置 `values-local.yaml` / `values-ec2.yaml`（P9；Chart 在 P9-T04 加入） |
 | `deploy/keycloak/` | Keycloak realm 配置（启动时自动导入） |
 | `deploy/nacos/` | Nacos 初始配置（`<命名空间>/<Data ID>`，各服务一个 `<服务名>.yaml`，公共的 `common.yaml`） |
 | `deploy/grafana/` | Grafana 数据源（Prometheus、Tempo、Loki、审计库）、9 个大盘与告警规则（`provisioning/alerting/alerts.yml`，design.md 9.4，只在 Grafana 中查看；启动时自动导入） |

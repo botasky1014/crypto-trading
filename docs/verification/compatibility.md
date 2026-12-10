@@ -586,3 +586,12 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - `node:26.15.0-alpine3.24`（当前 LTS，`lts-alpine` 与 `lithium-alpine` 同一摘要）只在构建机平台运行（`--platform=$BUILDPLATFORM`），最终阶段 `nginxinc/nginx-unprivileged:1.30.6-alpine-slim` 只 COPY，所以 `docker buildx build --platform linux/amd64,linux/arm64` 不需要模拟。官方 `nginx` 镜像以 root 启动，改为非 root 需要在最终阶段 `RUN` 修改权限（跨平台时要模拟），所以用 unprivileged 版本（uid 101，监听 8080）。
 - Vite 在构建时读取 `VITE_*`，环境变量优先于 `web/.env`。为了不让空值覆盖 `web/.env`，Dockerfile 在构建前 `unset` 没有传值的构建参数；已验证不传参数时全部来自 `web/.env`，只传 `VITE_OIDC_AUTHORITY` 时只有它被替换。
 - Node 25 起不再附带 corepack，构建阶段 `npm install --global corepack@0.36.0` 后按 `packageManager` 使用 pnpm 12.21.0。
+- **GHCR 首次推送的竞争**（CI 运行 48516763855，提交 `6a2da0c`）：用 `GITHUB_TOKEN` 第一次推送某个镜像时，GHCR 由第一个请求创建包（自动关联到仓库，公开仓库的包默认公开），Jib 同时上传的其他层可能在包建好前到达而被拒（account、market-data 报 "perhaps you should make sure you have permissions"，包的创建时间与失败时间相差不到 1 秒；gateway、audit-service、ledger 同一次运行成功）。包建好以后不再出现。工作流的 Jib 步骤因此加了 `--continue`，失败后等 15 秒重试一次（已推送的层会跳过）。新增服务时第一次推送可能用到这次重试。
+
+## P9-T02：k3d 5.9.0、k3s v1.37.3、Helm 4.3.3（2026-12-10）
+
+- 工具：Homebrew 的 k3d 5.9.0（默认 k3s 是 v1.36.4，配置文件里固定为 `rancher/k3s:v1.37.3-k3s1`，stable 频道）、Helm 4.3.3；kubectl 用 Docker Desktop 自带的 v1.36.1（与 1.37 相差一个小版本，在支持范围内）。
+- 配置文件 `apiVersion: k3d.io/v1alpha5`；`--registry-config` 指向的文件被复制成节点的 `/etc/rancher/k3s/registries.yaml`，containerd 拉 ghcr.io 时带上其中的凭据。验证：节点内 `crictl pull ghcr.io/k3d-io/k3d-tools:5.9.0` 成功；本项目不存在的标签返回 `NotFound`（匿名请求在取令牌时就是 `DENIED` / 403）。
+- **k3s 1.37 自带 Gateway API CRD**：`kube-system` 下有 HelmChart `gateway-api-crd`（`gateway-api-crd-1.7.1.tgz`），创建集群后有 10 个 `gateway.networking.k8s.io` CRD。P9-T06 安装 Envoy Gateway 时要确认它和自带的 CRD 版本是否冲突，必要时用 `--disable=gateway-api-crd`（`k3s server --help` 列出的可选值：coredns、servicelb、traefik、local-storage、metrics-server、runtimes、gateway-api-crd）或让 Envoy Gateway 不装 CRD。
+- `k3d image import` 导入本地镜像后，Pod 设 `imagePullPolicy: IfNotPresent` 即可运行（alpaca-mock 启动 1.07 秒，web 的 `/healthz` 正常）。
+- Alpine 镜像里 `localhost` 解析为 `::1`，web 的 Nginx 只监听 IPv4 的 8080，所以在 Pod 里 `wget localhost:8080` 被拒绝；用 `127.0.0.1` 或 Pod IP（探针就是这样）正常。
