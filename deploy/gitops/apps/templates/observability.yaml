@@ -1,0 +1,26 @@
+{{- if .Values.revision }}
+{{- /*
+Observability (P9-T07, namespace ct-obs): the chart deploy/helm/observability of the main repository, which creates
+the Applications of the official charts (kube-prometheus-stack, Loki, Alloy, OTel Collector, Tempo, exporters) and
+their shared configuration. Before the applications, whose ServiceMonitors need its CRDs.
+*/}}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  {{- include "apps.metadata" (dict "name" "observability" "wave" .Values.observability.wave) | nindent 2 }}
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.mainRepo }}
+    targetRevision: {{ .Values.revision | quote }}
+    path: deploy/helm/observability
+    helm:
+      releaseName: observability
+      valueFiles:
+        - ../values-{{ .Values.environment }}.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ct-obs
+  syncPolicy:
+    {{- include "apps.syncPolicy" . | nindent 4 }}
+{{- end }}

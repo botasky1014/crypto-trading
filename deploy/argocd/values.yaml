@@ -13,6 +13,9 @@ configs:
     # Served at https://localhost:8443/argocd (route of deploy/helm/ingress, no rewrite).
     server.rootpath: /argocd
     server.basehref: /argocd
+    # At most two charts rendered at once (P9-T07): seven official charts of deploy/helm/observability rendered in
+    # parallel took the repo server past 512 Mi (OOMKilled).
+    reposerver.parallelism.limit: 2
   cm:
     url: https://localhost:8443/argocd
     # Default since Argo CD 3.0, stated here because the charts rely on it: tracking by annotation leaves the
@@ -51,8 +54,9 @@ controller:
     limits: {memory: 768Mi}
 repoServer:
   resources:
+    # Idle ~40 Mi; rendering kube-prometheus-stack (and pulling its chart) takes a few hundred Mi more for a while.
     requests: {cpu: 50m, memory: 128Mi}
-    limits: {memory: 512Mi}
+    limits: {memory: 1Gi}
 server:
   resources:
     requests: {cpu: 20m, memory: 64Mi}

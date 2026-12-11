@@ -1,0 +1,43 @@
+{{- /*
+Scrape jobs that are not ServiceMonitors (kube-prometheus-stack prometheusSpec.additionalScrapeConfigsSecret): the same
+jobs and labels as deploy/compose/prometheus/prometheus.yml with the cluster addresses. The services themselves are
+found through their ServiceMonitors (deploy/helm/library, key scenario 11), so there is no `services` job here.
+The dashboards exclude job `middleware` from the list of services (Nacos is a Spring Boot application too).
+No secret values; a Secret only because the Prometheus Operator reads additional scrape configs from one.
+*/}}
+{{- $o := .Values.observability }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: prometheus-scrape-configs
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+stringData:
+  scrape-configs.yaml: |
+    # Middleware (design.md 9.1, P8-T05): Nacos and Keycloak serve their own metrics; PostgreSQL, Redis and Kafka
+    # through the exporters (Compose profile obs-extra).
+    - job_name: middleware
+      static_configs:
+        - targets: ["nacos.ct-infra:8848"]
+          labels: {application: nacos, __metrics_path__: /nacos/actuator/prometheus}
+        - targets: ["keycloak.ct-infra:9000"]
+          labels: {application: keycloak}
+        - targets: ["postgres-exporter.{{ $o.namespace }}:9187"]
+          labels: {application: postgres}
+        - targets: ["redis-exporter.{{ $o.namespace }}:9121"]
+          labels: {application: redis}
+        - targets: ["kafka-exporter.{{ $o.namespace }}:9308"]
+          labels: {application: kafka}
+    # The log and trace components (P8-T01); Prometheus and Grafana come with their ServiceMonitors.
+    - job_name: observability
+      static_configs:
+        - targets: ["otel-collector.{{ $o.namespace }}:8888"]
+          labels: {application: otel-collector}
+        - targets: ["loki.{{ $o.namespace }}:3100"]
+          labels: {application: loki}
+        - targets: ["alloy.{{ $o.namespace }}:12345"]
+          labels: {application: alloy}
+        {{- if $o.tempo.enabled }}
+        - targets: ["tempo.{{ $o.namespace }}:3200"]
+          labels: {application: tempo}
+        {{- end }}

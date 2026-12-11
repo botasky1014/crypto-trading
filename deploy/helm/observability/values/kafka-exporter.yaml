@@ -1,0 +1,11 @@
+# Kafka exporter (P9-T07), as Compose profile obs-extra: topic offsets and consumer group lag (the broker has no
+# Prometheus endpoint).
+fullnameOverride: kafka-exporter
+image:
+  tag: v1.12.0
+kafkaServer:
+  - kafka-kafka-bootstrap.ct-infra:9092
+kafkaBrokerVersion: 3.9.0
+resources:
+  requests: {memory: 24Mi, cpu: 10m}
+  limits: {memory: 64Mi}

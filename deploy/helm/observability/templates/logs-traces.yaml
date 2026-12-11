@@ -1,0 +1,39 @@
+{{- /*
+Configuration of Alloy (files/config.alloy, reloaded by Alloy's config reloader) and of the OTel Collector: the
+Compose file deploy/compose/otel-collector/config.yml with the cluster address of Tempo, or, while Tempo is off, an
+exporter that drops the spans (the services export in any case, design.md 9.5). The Collector restarts when its
+configuration changes (checksum annotation, templates/applications.yaml).
+*/}}
+{{- $o := .Values.observability }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alloy-config
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+data:
+  config.alloy: |
+    {{- .Files.Get "files/config.alloy" | nindent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-collector-config
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+data:
+  # The key the chart expects (configMap.existingName).
+  relay: |
+    {{- include "observability.collectorConfig" . | nindent 4 }}
+
+{{- define "observability.collectorConfig" -}}
+{{- $o := .Values.observability }}
+{{- $config := fromYaml (.Files.Get "files/otel-collector.yml") }}
+{{- if $o.tempo.enabled }}
+{{- $_ := set (index $config.exporters "otlp_grpc/tempo") "endpoint" (printf "tempo.%s:4317" $o.namespace) }}
+{{- else }}
+{{- $_ := set $config "exporters" (dict "nop" dict) }}
+{{- $_ := set $config.service.pipelines.traces "exporters" (list "nop") }}
+{{- end }}
+{{- toYaml $config }}
+{{- end -}}

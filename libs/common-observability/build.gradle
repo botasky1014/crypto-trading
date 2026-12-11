@@ -51,9 +51,17 @@ dependencies {
 
 // The credential patterns shared with scripts/check-log-secrets.sh (P8-T03), for LogSecretPatternsTest.
 def logSecretPatterns = layout.settingsDirectory.file('scripts/log-secret-patterns.txt')
+// The Alloy configurations of Compose and k3d (P9-T07): both mask the Nacos client's access token.
+def alloyConfigs = [
+    layout.settingsDirectory.file('deploy/compose/alloy/config.alloy'),
+    layout.settingsDirectory.file('deploy/helm/observability/files/config.alloy'),
+]
 tasks.named('test') {
     inputs.file(logSecretPatterns).withPropertyName('logSecretPatterns').withPathSensitivity(PathSensitivity.NONE)
     systemProperty 'log-secret-patterns', logSecretPatterns.asFile.absolutePath
+    inputs.files(alloyConfigs).withPropertyName('alloyConfigs').withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty 'alloy-config-compose', alloyConfigs[0].asFile.absolutePath
+    systemProperty 'alloy-config-k3d', alloyConfigs[1].asFile.absolutePath
 }
 
 // design.md 9.3 against the running services (P8-T04): `./gradlew :libs:common-observability:metricsCheck` scrapes the

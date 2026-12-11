@@ -393,3 +393,32 @@ Docker 剩约 1.3 GiB 给 P9-T07（可观测性在 Compose 实测约 0.73 GiB）
 只调低 requests 会让调度器放进装不下的 Pod，内存紧张时由内核杀进程，所以按实测对齐（服务 480 Mi、alpaca-mock 192、Keycloak 768、Apicurio 320、Redis 32、实体 Operator 160、Strimzi Operator 256、Argo CD 控制器 320 Mi）。Docker 内存调到 12 GiB（原 10.16 GiB，用户在 Docker Desktop 中调整）。
 
 复测（2026-12-11，Docker 12.11 GiB，`b6f94a7` 由 Argo CD 部署）：节点内存 requests 8,460 Mi（68%，之前的 99% 含滚动中新旧两份 Pod），Pod 合计 anon 7,122 MiB，`docker stats` 9.88 GiB / 12.11 GiB；18 个 Application 健康，完整 E2E 6 个场景通过。剩约 3.8 GiB requests 给 P9-T07 的可观测性（约 0.9 GiB）和滚动更新时多出的 Pod。这比 design.md 10.1 假设留给系统、IDE、浏览器的 5–6 GB 少，k3d 运行时少开别的程序。
+
+## P9-T07：可观测性（2026-12-11）
+
+| 组件（`ct-obs`） | anon | requests |
+| --- | --- | --- |
+| Prometheus（2 天，服务 + 中间件 + cAdvisor / kube-state-metrics / node-exporter） | 283–351 MiB | 384 Mi |
+| Grafana | 299–306 MiB | 320 Mi |
+| Loki | 84–92 MiB | 128 Mi |
+| Alloy（含配置重载） | 61–63 MiB | 96 Mi |
+| OTel Collector | 43–46 MiB | 64 Mi |
+| Tempo（按需，验证时临时打开） | 53 MiB | 128 Mi |
+| kube-state-metrics / Operator / node-exporter | 21–25 / 21 / 9–10 MiB | 32 / 32 / 16 Mi |
+| postgres / redis / kafka exporter | 15 / 7 / 11 MiB | 24 / 16 / 24 Mi |
+| **合计（不含 Tempo）** | **931 MiB** | |
+
+- 比 Compose 的 726 MiB 多约 0.2 GiB：Prometheus 抓的序列多（cAdvisor、kube-state-metrics），另加 exporter、kube-state-metrics、node-exporter、Operator。Argo CD 的 repo-server 上限从 512 Mi 提到 1 Gi（requests 不变，渲染时才用）。
+- 节点（Tempo 关闭）：Pod 合计 anon 8,148 MiB（`ct-app` 3,423、`ct-infra` 3,102、`ct-obs` 931、`argocd` 410 MiB），requests 9,582 Mi（77%），`docker stats` 10.49 GiB / 12.11 GiB。
+- **负载叠加时的情况：** 验证中 E2E、kube-prometheus-stack 等 Application 同步、Grafana 滚动、临时的 Tempo 和 observability-probe 叠在一起时，Pod 合计 anon 到约 8.6 GiB，节点空闲内存只剩约 110 MB、I/O 等待 10%，6 个 CPU 打满约 10 分钟（Nodes & Cluster 大盘 22:28–22:40）：API Server 超时、account / ledger / strategy 被存活探针重启、Envoy 一度不就绪。关掉 Tempo、删掉 probe、负载过去后恢复，之后 E2E 和 9 个大盘都正常。12 GiB 能放下全部组件，但余量只够一件重活：按需打开 Tempo、跑关键场景时，避免同时做全量滚动或压测。
+
+### CPU：全量换镜像时的重启循环（2026-12-12，用户决定：Docker 改为 10 个 CPU）
+
+P9-T07 推送后，CI 部署 `5992e09`：全部服务同时换镜像，新旧 Pod 并存，又赶上 Argo CD 接管可观测性的 7 个 Application（对大 CRD 做服务端 diff）和 `keycloak-clients` Job 重新执行。Docker 6 个 CPU 时节点 CPU 600%（全满）、load average 64，内存还有余量（10.3 / 12.1 GiB）：
+
+- JVM 启动慢到超过探针的时间预算，被杀后重启又从头启动，循环了约 30 分钟没有恢复（P9-T06 那次约 15 分钟自行恢复）。order、risk 的新旧 Pod 都在 CrashLoopBackOff，CloudNativePG Operator 重启 22 次，API Server 一直超时。
+- 占 CPU 最多的：Argo CD 控制器约 0.8 核、`keycloak-clients` Job 约 0.5 核、market-data 约 0.5 核、ledger 约 0.3 核，其余是各服务的启动。
+
+处理：`k3d cluster stop crypto-trading`，Docker Desktop 把 CPU 从 6 改为 10，`k3d cluster start crypto-trading`。冷启动约 30 分钟内全部就绪，之后节点 CPU 约 48%，26 个 Application 全部健康，Redis 正常读取 AOF。
+
+结论：瓶颈是 CPU 而不是内存。k3d 运行时 Docker 至少 10 个 CPU、12 GiB 内存。全量换镜像（每个 main 提交都会触发）仍是最重的时刻，以后如果再卡住，先看节点 CPU，不必先加内存。

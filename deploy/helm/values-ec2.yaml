@@ -23,8 +23,31 @@ services:
   audit-service:
     autoscaling: { minReplicas: 1, maxReplicas: 6 }
 
-# design.md 10.6: every observability component on. The longer retention periods are set with the observability
-# stack (P9-T07).
+# design.md 10.6: every observability component on, longer retention (deploy/helm/observability; the values below
+# are merged over its values/<chart>.yaml).
 observability:
   tempo:
     enabled: true
+  values:
+    kube-prometheus-stack:
+      prometheus:
+        prometheusSpec:
+          retention: 7d
+          storageSpec:
+            volumeClaimTemplate:
+              spec:
+                resources:
+                  requests:
+                    storage: 20Gi
+    loki:
+      loki:
+        limits_config:
+          retention_period: 168h
+      singleBinary:
+        persistence:
+          size: 20Gi
+    tempo:
+      tempo:
+        retention: 72h
+      persistence:
+        size: 20Gi

@@ -653,3 +653,18 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **E2E 审计场景的等待：** `admin.spec.ts` 在审计页重复点"搜索"等记录出现，但条件不变时再点搜索不会重新请求（TanStack Query 用缓存），只有第一次搜索时记录已经到了才能通过。k3d 中 audit-service 刚重启、消费稍慢时第一次失败，重跑通过。
 - **GitOps 的顺序判断与改写历史（P9-T05 的脚本）：** `update-revision.sh` 原来只在"当前 revision 是新提交的祖先"时更新。用户 amend 并强制推送了已部署的提交后，旧 revision 不在历史里，脚本误以为它更新而跳过，CI 显示 "Nothing to update"。改为只在"新提交是当前 revision 的祖先"（即新提交更旧）时保留，其余情况都更新；乱序完成的旧 CI 仍然不会覆盖新提交。
 - **整体换镜像时的容量：** 接入入口后节点内存 requests 合计约 10.1 GiB（99%）。Argo CD 同步新提交时 10 个应用同时滚动（`maxSurge: 1`、`maxUnavailable: 0`），新 Pod 要等旧 Pod 释放 requests 才能调度（一度 Pending）；同时 Java 服务启动让 6 核 CPU 打满，存活探针超时，旧 Pod、CloudNativePG Operator（webhook 无端点时 `infra` 显示 `Unknown`）、Envoy Gateway 控制器都重启了几次，Gateway 一度没有地址。约 15 分钟后全部恢复，没有人工干预。P9-T07 加入可观测性前要先腾出 requests（如服务的 requests 从 384 MiB 降到实测工作集附近），P9-T09 处理同步节奏和探针。
+
+## P9-T07：k3d 可观测性（2026-12-11）
+
+版本（`helm search repo`，2026-12-11 最新）：kube-prometheus-stack 96.2.0、Loki 22.0.1、Tempo 3.2.2（这两个和 Grafana 的 Chart 已从 `grafana.github.io/helm-charts` 迁到 `grafana-community.github.io/helm-charts`，旧仓库停在 Loki 7.7.0 / Tempo 1.24.4）、Alloy 1.16.1、opentelemetry-collector 0.184.3、prometheus-postgres-exporter 8.4.0、prometheus-redis-exporter 6.39.0、prometheus-kafka-exporter 4.2.0。镜像固定为 Compose 的版本（Prometheus v3.16.0、Grafana 13.3.1、Loki 3.7.11、Tempo 3.1.1、Alloy v1.22.0、Collector contrib 0.166.0、三个 exporter 同 Compose），全部有 arm64。
+
+- **Argo CD repo-server OOMKilled：** 新的 7 个 Application 同时渲染（kube-prometheus-stack 的 Chart 很大）时 repo-server 超过 512 Mi 被杀，所有 Application 一度 `ComparisonError ... connection refused`。改为 `reposerver.parallelism.limit: 2`、上限 1 Gi（空闲约 40–60 MiB）。
+- **服务端 diff 超时：** API Server 忙的时候，Argo CD 对 kube-prometheus-stack 的大 CRD 做服务端 dry-run diff 超时（`serverSideDiff error ... Timeout`），Application 停在 `Unknown`、新值没有下发。负载下来后 `argocd.argoproj.io/refresh=hard` 注解触发重算即可。
+- **Grafana 子路径：** `serve_from_sub_path` 后 `/metrics` 也在 `/grafana/metrics` 下，ServiceMonitor 抓 `/metrics` 会被重定向到 `root_url`（`https://localhost:8443/...`，Pod 里连不上），要设 `grafana.serviceMonitor.path`。
+- **Grafana 内存：** 实测 anon 约 300 MiB，SQLite 数据库和大盘文件还占页缓存；512 Mi 上限下打开大盘一度超过 Envoy 的 15 秒超时（500 / `upstream request timeout`，日志里有 `database is locked`），上限改为 768 Mi 后每个大盘 1–4 秒。
+- **Collector 的已有 ConfigMap：** Chart 自己就有 `checksum/config` 注解（`configMap.existingName` 时也加），再加同名注解会让 Deployment 的 YAML 键重复（kubeconform 报错）；本项目的校验和用 `checksum/relay`。Tempo 关闭时导出器换成 contrib 的 `nop`，服务照常导出、Collector 丢弃。
+- **Nacos 客户端把访问令牌写进日志：** Nacos 不可用时（例如重启），`com.alibaba.nacos.common.remote.client` 的 ERROR 日志打印整个请求，里面有 `accessToken=<JWT>`（`svc-dev` 的 Nacos 令牌）。Compose 的日志文件里一样会有，只是之前没遇到；k3d 采集标准输出后它进了 Loki（`scripts/check-log-secrets.sh` 扫描导出的 Loki 日志时发现）。两份 Alloy 配置都在送进 Loki 之前用 `stage.replace` 把值换成 `***`（实测一条同样格式的测试日志进 Loki 后是 `accessToken=***`），`LogSecretPatternsTest` 检查两份配置的表达式。修改之前已进 Loki 的几行（13:11 Nacos 重启时）随 48 小时保留期删除，令牌本身 5 小时过期。
+- **Vault 不采集：** Alloy 只保留 `ct-app` 的 Pod 和 `ct-infra` 的 Keycloak，Loki 中 `ct-infra` 只有 `service_name="keycloak"`。导出 Loki 中 2 小时内全部日志（12 个服务、约 1.4 万行）用 `check-log-secrets.sh` 扫描，除上面的 Nacos 令牌外没有发现。
+- **Redis AOF 尾部损坏：** 节点非正常重启后 Redis 起不来（`Bad file format reading the append only file ... at offset 34984028`，尾部 3,396 字节是写了一半的命令），market-data、risk 因此不就绪。先把 `appendonlydir` 备份到同一个卷的 `aof-backup-p9t07/`，再用一个临时 Pod 执行 `redis-check-aof --fix`（截掉不完整的尾部）后恢复。
+- **过载后 Envoy 不就绪：** 节点 CPU 打满约 10 分钟后，Envoy 代理连上控制器却一直不就绪（Gateway `Programmed=False AddressNotAssigned`，入口 TLS 握手失败），删除代理 Pod 后几秒恢复。P9-T06 中的同一现象是自行恢复的。
+- **Pod 内诊断：** 见 `docs/operations/diagnostics.md` 2.2 / 3.4。要点：临时容器的内存算在 Pod 的限制里（实测 order 被 OOMKilled）；`kubectl patch pod --subresource resize` 原地改限制不重启（k3s 1.37）；Arthas 的 JVM 把 `/proc/1/root/tmp/...` 解析成 `/tmp/...`，所以 Arthas 要放在两个容器的同一路径。

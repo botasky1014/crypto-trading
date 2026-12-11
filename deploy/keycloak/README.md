@@ -15,7 +15,7 @@
 | Client | 类型 | 回调地址 |
 | --- | --- | --- |
 | `web` | public，授权码 + PKCE（S256） | `http://localhost:5173/*`（前端）、`http://localhost:8080/swagger-ui/*`（Swagger UI）、`http://localhost:12345/http-client/callback`（IntelliJ HTTP Client，P1-T03 的 `http-client.env.json` 使用同一地址） |
-| `grafana` | confidential | `http://localhost:3000/login/generic_oauth`；令牌（ID、访问、userinfo）带 `roles` 声明，供 P1-T08 判断 `admin` |
+| `grafana` | confidential | `http://localhost:3000/login/generic_oauth`、k3d 的 `https://localhost:8443/grafana/login/generic_oauth`（P9-T07）；令牌（ID、访问、userinfo）带 `roles` 声明，供 P1-T08 判断 `admin` |
 | `svc-account`、`svc-order`、`svc-strategy`、`svc-risk` | confidential，只开 client_credentials（P4-T04；`svc-risk` 在 P7-T02 加入） | 无；默认 scope 只有 `basic` 和授予的 internal scope，令牌没有 realm 角色 |
 
 服务 client 与 client scope（design.md 7.2、8.1）：

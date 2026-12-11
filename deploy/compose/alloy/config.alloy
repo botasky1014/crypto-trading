@@ -34,6 +34,14 @@ loki.source.file "service_logs" {
 }
 
 loki.process "service_logs" {
+  // The Nacos client logs its access token (a JWT of the account svc-dev) in the request it prints when a call to
+  // Nacos fails (logger com.alibaba.nacos.common.remote.client, e.g. while Nacos restarts). Masked before Loki
+  // (P9-T07; scripts/check-log-secrets.sh finds it in the files of logs/).
+  stage.replace {
+    expression = "accessToken=([^,}\\s]+)"
+    replace    = "***"
+  }
+
   // Event time from the ECS field @timestamp.
   stage.json {
     expressions = {timestamp = "\"@timestamp\""}

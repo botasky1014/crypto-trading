@@ -59,9 +59,11 @@ echo "Argo CD ready"
 echo "==> Secrets"
 old_infra="$(secret_checksum ct-infra infra-secrets)"
 old_app="$(secret_checksum ct-app app-secrets)"
+old_obs="$(secret_checksum ct-obs obs-secrets)"
 new_infra="$(apply_infra_secrets)"
 new_app="$(apply_app_secrets)"
-echo "infra-secrets, postgres-superuser, app-secrets applied"
+new_obs="$(apply_obs_secrets)"
+echo "infra-secrets, postgres-superuser, app-secrets, obs-secrets applied"
 if $managed; then
   if [ "$old_infra" != "$new_infra" ]; then
     echo "infra secrets changed: re-running the init Jobs, restarting the middleware"
@@ -71,6 +73,10 @@ if $managed; then
   if [ "$old_app" != "$new_app" ]; then
     echo "app secrets changed: restarting the applications"
     kc -n ct-app rollout restart deployment -l app.kubernetes.io/part-of=crypto-trading >/dev/null
+  fi
+  if [ "$old_obs" != "$new_obs" ] && [ -n "$old_obs" ]; then
+    echo "observability secrets changed: restarting Grafana and the exporters"
+    kc -n ct-obs rollout restart deployment grafana postgres-exporter redis-exporter >/dev/null 2>&1 || true
   fi
 fi
 
@@ -95,5 +101,6 @@ done
 echo
 kc -n argocd get applications.argoproj.io
 echo
+echo "Grafana: https://localhost:8443/grafana (Keycloak account with role admin, P9-T07)"
 echo "Argo CD UI: https://localhost:8443/argocd (Envoy Gateway, P9-T06), user admin, password:"
 echo "  kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"

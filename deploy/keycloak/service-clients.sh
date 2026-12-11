@@ -68,3 +68,11 @@ kc update clients/"$id" -r $R \
   -s 'webOrigins=["http://localhost:8080","http://localhost:5173","https://localhost:8443"]' \
   -s 'attributes."post.logout.redirect.uris"=http://localhost:5173/*##http://localhost:8080/*##https://localhost:8443/*'
 echo "client web ready: redirect URIs, web origins, post-logout redirect URIs"
+
+# The same for Grafana's client `grafana`: Compose (localhost:3000) and k3d (https://localhost:8443/grafana, P9-T07).
+id=$(kc get clients -r $R -q clientId=grafana --fields id --format csv --noquotes)
+kc update clients/"$id" -r $R \
+  -s 'redirectUris=["http://localhost:3000/login/generic_oauth","https://localhost:8443/grafana/login/generic_oauth"]' \
+  -s 'webOrigins=["http://localhost:3000","https://localhost:8443"]' \
+  -s 'attributes."post.logout.redirect.uris"=http://localhost:3000/*##https://localhost:8443/grafana/*'
+echo "client grafana ready: redirect URIs, web origins, post-logout redirect URIs"

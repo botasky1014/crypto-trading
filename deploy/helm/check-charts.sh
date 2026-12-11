@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Renders every chart of deploy/helm and validates the result with kubeconform (P9-T04): the Kubernetes version of
+# Renders every chart of deploy/helm and validates the result with kubeconform (P9-T04; P9-T07: also the official
+# charts of deploy/helm/observability with their values): the Kubernetes version of
 # deploy/k3d/cluster.yaml, CRDs (ServiceMonitor, ScaledObject, CloudNativePG, Strimzi) from datreeio/CRDs-catalog.
 # The application charts are rendered twice: with the environment file as it is, and with everything optional
 # switched on (ServiceMonitor, ScaledObject, PodDisruptionBudget, NetworkPolicy) so those templates are checked
@@ -70,6 +71,28 @@ for chart in "$HELM_DIR"/apps/*/; do
     --api-versions keda.sh/v1alpha1/ScaledObject --api-versions monitoring.coreos.com/v1/ServiceMonitor \
     >>"$rendered" || die "helm template failed: $app (all optional resources)"
 done
+
+# Observability (P9-T07): this chart's own resources and Applications, then each official chart with the values the
+# Application gives it (values/<name>.yaml of the chart, plus the environment's observability.values.<name>).
+obs="$HELM_DIR/observability"
+helm template observability "$obs" --namespace ct-obs --values "$VALUES_FILE" >"$work/observability.yaml" 2>/dev/null \
+  || die "helm template failed: observability"
+cat "$work/observability.yaml" >>"$rendered"
+# Each Application: name, repoURL, chart, version and its values (the valuesObject block) into one file per chart.
+awk -v dir="$work" '
+  /^kind: Application$/ { app = 1; name = ""; next }
+  app && /^  name: / && name == "" { name = $2 }
+  app && /^    repoURL: / { repo = $2 }
+  app && /^    chart: / { chart = $2 }
+  app && /^    targetRevision: / { version = $2; gsub(/"/, "", version) }
+  app && /^      valuesObject:$/ { file = dir "/values-" name ".yaml"; print name, repo, chart, version >> (dir "/charts.txt"); inv = 1; next }
+  inv && /^        / { sub(/^        /, ""); print > file; next }
+  inv { inv = 0; app = 0 }
+' "$work/observability.yaml"
+while read -r name repo chart version; do
+  helm template "$name" "$chart" --repo "$repo" --version "$version" --namespace ct-obs \
+    --values "$work/values-$name.yaml" >>"$rendered" 2>"$work/err" || { cat "$work/err" >&2; die "helm template failed: $chart"; }
+done <"$work/charts.txt"
 
 # The App of Apps (initial content of the GitOps repository, deploy/gitops), with a revision so it renders children.
 gitops="$ROOT_DIR/deploy/gitops"

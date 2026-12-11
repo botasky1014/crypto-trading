@@ -33,3 +33,9 @@ routes:
     enabled: true
     namespace: argocd
     path: /argocd
+  # Grafana (ct-obs, P9-T07) under /grafana (root_url + serve_from_sub_path, no rewrite;
+  # deploy/helm/observability/values/kube-prometheus-stack.yaml).
+  grafana:
+    enabled: true
+    namespace: ct-obs
+    path: /grafana

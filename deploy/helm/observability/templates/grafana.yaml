@@ -1,0 +1,55 @@
+{{- /*
+Grafana's provisioning, the same files as in Compose (deploy/grafana, P8): mounted by the Grafana of
+kube-prometheus-stack (values/kube-prometheus-stack.yaml grafana.extraConfigmapMounts) at the paths the Compose
+container uses. Only the addresses of the data sources differ; they are replaced here, so a data source added in
+Compose needs its address added below. Grafana reads data sources and alert rules only at startup: the checksum of
+everything here is a Pod annotation of Grafana (templates/applications.yaml), so any change restarts it.
+*/}}
+{{- $ns := .Values.observability.namespace }}
+{{- $addresses := dict
+    "http://prometheus:9090" (printf "http://prometheus-operated.%s:9090" $ns)
+    "http://loki:3100" (printf "http://loki.%s:3100" $ns)
+    "http://tempo:3200" (printf "http://tempo.%s:3200" $ns)
+    "url: postgres:5432" "url: postgres-rw.ct-infra:5432" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-datasources
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+data:
+  {{- range $path, $_ := .Files.Glob "files/grafana-provisioning/datasources/*.yml" }}
+  {{- $content := $.Files.Get $path }}
+  {{- range $from, $to := $addresses }}
+  {{- $content = replace $from $to $content }}
+  {{- end }}
+  {{ base $path }}: |
+    {{- $content | nindent 4 }}
+  {{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-providers
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+data:
+  {{- (.Files.Glob "files/grafana-provisioning/dashboards/*.yml").AsConfig | nindent 2 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-alerting
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+data:
+  {{- (.Files.Glob "files/grafana-provisioning/alerting/*.yml").AsConfig | nindent 2 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+data:
+  {{- (.Files.Glob "files/dashboards/*.json").AsConfig | nindent 2 }}

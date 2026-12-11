@@ -1,0 +1,9 @@
+apiVersion: v2
+name: observability
+description: >-
+  Observability in k3d (P9-T07, design.md 10.3, namespace ct-obs): the Argo CD Applications of the official charts
+  (kube-prometheus-stack with Prometheus, Grafana, kube-state-metrics and node-exporter; Loki, Alloy, OTel Collector,
+  Tempo when switched on; the PostgreSQL, Redis and Kafka exporters) and the configuration they share with Compose
+  (Grafana dashboards, alert rules and data sources of P8, Prometheus jobs of the middleware).
+type: application
+version: 0.1.0

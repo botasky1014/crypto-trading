@@ -1,0 +1,58 @@
+{{- /*
+One Argo CD Application per official chart (values.yaml observability.charts). Its values: values/<name>.yaml of this
+chart, overridden by observability.values.<name> of the environment file. Same sync policy as the Applications of
+the GitOps repository (deploy/gitops/apps/templates/_helpers.tpl apps.syncPolicy).
+*/}}
+{{- $o := .Values.observability }}
+{{- range $c := $o.charts }}
+{{- if or (not $c.optional) (index $o $c.optional).enabled }}
+{{- $values := fromYaml ($.Files.Get (printf "values/%s.yaml" $c.name)) }}
+{{- /* Configuration from this chart that is read only at startup: its checksum restarts the Pods. */}}
+{{- if eq $c.name "kube-prometheus-stack" }}
+{{- $checksum := include (print $.Template.BasePath "/grafana.yaml") $ | sha256sum | trunc 16 }}
+{{- $values = mergeOverwrite $values (dict "grafana" (dict "podAnnotations" (dict "checksum/provisioning" $checksum))) }}
+{{- else if eq $c.name "otel-collector" }}
+{{- $checksum := include "observability.collectorConfig" $ | sha256sum | trunc 16 }}
+{{- $values = mergeOverwrite $values (dict "podAnnotations" (dict "checksum/relay" $checksum)) }}
+{{- end }}
+{{- $values = mergeOverwrite $values (deepCopy (index $o.values $c.name | default dict)) }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ $c.name }}
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: crypto-trading
+    app.kubernetes.io/component: observability
+  finalizers:
+    # Deleting the Application (e.g. Tempo switched off) deletes what it deployed.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ $c.repoURL }}
+    chart: {{ $c.chart }}
+    targetRevision: {{ $c.version | quote }}
+    helm:
+      releaseName: {{ $c.name }}
+      valuesObject:
+        {{- toYaml $values | nindent 8 }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ $o.namespace }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      {{- if $c.skipDryRunOnMissingResource }}
+      - SkipDryRunOnMissingResource=true
+      {{- end }}
+    retry:
+      limit: 5
+      backoff: {duration: 10s, factor: 2, maxDuration: 3m}
+{{- end }}
+{{- end }}

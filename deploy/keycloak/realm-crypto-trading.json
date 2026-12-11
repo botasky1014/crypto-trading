@@ -792,10 +792,12 @@
       "clientAuthenticatorType": "client-secret",
       "secret": "${GRAFANA_OAUTH_CLIENT_SECRET}",
       "redirectUris": [
-        "http://localhost:3000/login/generic_oauth"
+        "http://localhost:3000/login/generic_oauth",
+        "https://localhost:8443/grafana/login/generic_oauth"
       ],
       "webOrigins": [
-        "http://localhost:3000"
+        "http://localhost:3000",
+        "https://localhost:8443"
       ],
       "notBefore": 0,
       "bearerOnly": false,
@@ -809,7 +811,7 @@
       "protocol": "openid-connect",
       "attributes": {
         "realm_client": "false",
-        "post.logout.redirect.uris": "http://localhost:3000/*"
+        "post.logout.redirect.uris": "http://localhost:3000/*##https://localhost:8443/grafana/*"
       },
       "authenticationFlowBindingOverrides": {},
       "fullScopeAllowed": true,

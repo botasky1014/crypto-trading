@@ -201,6 +201,8 @@ E2E 测试也可以对着 k3d 跑：`E2E_BASE_URL=https://localhost:8443 pnpm -C
 
 Argo CD 界面：https://localhost:8443/argocd，用户 `admin`，密码 `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d`。
 
+可观测性（P9-T07，命名空间 `ct-obs`，Argo CD Application `observability`）：Grafana 在 https://localhost:8443/grafana（和 Compose 一样用 Keycloak 中有 `admin` 角色的账号登录），大盘、告警与 Compose 是同一批文件；服务由 ServiceMonitor 自动抓取，不用目标文件。Tempo 默认关闭（内存），需要看链路时把 `deploy/helm/values-local.yaml` 的 `observability.tempo.enabled` 改成 `true` 并提交到 main（CI 更新 `revision` 后由 Argo CD 部署）。直接访问 Prometheus / Loki 用端口转发：`kubectl -n ct-obs port-forward svc/prometheus-operated 9090`、`kubectl -n ct-obs port-forward svc/loki 3100`。
+
 Chart 在 `deploy/helm/library`（共用模板）和 `deploy/helm/apps/<名称>`（每个应用只写差异），改了以后用 `deploy/helm/check-charts.sh` 校验（需要 `brew install kubeconform`）。
 
 密钥从 `.env.local` 读出后写成集群里的 Secret `infra-secrets` / `app-secrets`，不进 Git；改了 `.env.local` 再执行一次即可（相关的初始化 Job 会重跑）。PostgreSQL 镜像（`deploy/postgres/Dockerfile`）由脚本在本机构建后导入节点。调试时用 `kubectl -n ct-infra port-forward svc/<名称> <端口>`；看 Vault 日志时注意 dev 模式会打印根令牌。

@@ -1,0 +1,13 @@
+# Redis exporter (P9-T07), as Compose profile obs-extra.
+fullnameOverride: redis-exporter
+image:
+  tag: v1.99.0-alpine
+redisAddress: redis://redis.ct-infra:6379
+auth:
+  enabled: true
+  secret:
+    name: obs-secrets
+    key: REDIS_PASSWORD
+resources:
+  requests: {memory: 16Mi, cpu: 10m}
+  limits: {memory: 64Mi}

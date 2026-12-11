@@ -2,7 +2,7 @@
 
 线上（本机 / k3d）排查 Java 服务时用的工具：Arthas 看运行中的方法调用，JFR 看虚拟线程 pinning 等 JVM 事件，`jcmd` 做线程转储。先用指标、日志和 Trace 缩小范围（见第 4 节的例子），再用这些工具看具体方法。
 
-本文的命令和输出都在本机实际执行过（2026-12-10，P8-T10，JDK Temurin 25.0.5.1，Arthas 4.3.6）；k3d 中的用法（2.2、3.4 节）要到 P9-T07 才能实测。
+本文的命令和输出都在本机实际执行过（2026-12-10，P8-T10，JDK Temurin 25.0.5.1，Arthas 4.3.6）；k3d 中的用法（2.2、3.4 节）在 P9-T07 实测（2026-12-11）。
 
 | 想知道 | 用 |
 | --- | --- |
@@ -67,20 +67,42 @@ JSON 按线程容器（执行器）分组，每个线程带 `name`、`virtual`�
 
 ### 2.2 k3d Pod（P9-T07 实测）
 
-服务镜像是 `eclipse-temurin:25-jre`：没有 `jcmd`，也没有 attach 需要的 `jdk.attach` 模块，不能在服务容器里直接运行 Arthas。做法是起一个带 JDK 的临时容器，和服务容器共享进程命名空间：
+服务镜像是 `eclipse-temurin:25-jre`，没有 `jcmd`，也没有 attach 需要的 `jdk.attach` 模块。做法是在 Pod 里加一个带 JDK 的临时容器，和服务容器共享进程命名空间。下面以 order 为例（2026-12-11 实测，Arthas 4.3.6）。
+
+**1. 先给 Pod 留出内存。** 临时容器没有自己的限制，它的 JVM 和服务一起算在 Pod 的内存限制里（服务 640 Mi，实际已用约 490 Mi）。实测第一次没有准备，Arthas 的两个 JVM 一启动 Pod 就超了限制，内核杀掉的是 order 本身（OOMKilled，随后自动重启）。用原地扩容临时提高限制（Kubernetes 1.35 起正式支持，不重启容器，Argo CD 不管 Pod，不会改回）：
 
 ```bash
-kubectl -n <命名空间> debug -it <pod> --image=eclipse-temurin:25-jdk --target=<容器名> -- bash
-# 临时容器里：服务是另一个容器的进程，ps 能看到
-ps -ef | grep java
-curl -fsSLO https://repo1.maven.org/maven2/com/taobao/arthas/arthas-packaging/4.3.6/arthas-packaging-4.3.6-bin.zip
-# 按 Maven Central 的 .sha1 校验后解压，再连服务进程（用户要和服务进程相同）
-java -jar arthas/arthas-boot.jar <pid>
+P=$(kubectl -n ct-app get pod -l app.kubernetes.io/name=order -o jsonpath='{.items[0].metadata.name}')
+kubectl -n ct-app patch pod $P --subresource resize \
+  --patch '{"spec":{"containers":[{"name":"order","resources":{"limits":{"memory":"1Gi"}}}]}}'
+kubectl -n ct-app get pod $P -o jsonpath='{.status.containerStatuses[0].resources.limits.memory}'   # 生效后是 1Gi
 ```
 
-- JDK 的 attach 机制通过 `/proc/<pid>/root` 找目标容器里的 attach 套接字，所以跨容器可以连；前提是两边用户相同、Pod 的安全策略允许 `kubectl debug`。
-- 临时容器退出后 Arthas 仍在服务进程里，退出前先 `stop`。
-- 以上步骤在 P9-T07 的 checklist 中实测，结果补到这里。
+JVM 的最大堆是启动时按原来的限制算的，不会变大；多出来的只给临时容器和 Arthas 的 agent 用。
+
+**2. 加临时容器。** `--profile=restricted` 满足 Pod 的安全策略（非 root、去掉全部 capability），用户就是 Pod 的 1000，和服务相同，attach 才允许；调试用的 JVM 限制堆：
+
+```bash
+kubectl -n ct-app debug $P --image=eclipse-temurin:25-jdk --target=order --profile=restricted -c jdk \
+  --env=HOME=/tmp '--env=JAVA_TOOL_OPTIONS=-Xmx64m -XX:+UseSerialGC -XX:TieredStopAtLevel=1' -- sleep 3600
+kubectl -n ct-app exec $P -c jdk -- ps -eo pid,user,args     # 服务是 pid 1
+```
+
+临时容器不能删除，结束后停在 `Terminated`，Pod 下次重建时消失；同一个 Pod 再调试时换一个容器名（`-c jdk2`）。
+
+**3. 把 Arthas 放到两个容器的同一路径。** agent 的路径由服务进程打开，Arthas 自己的 JVM 又会把 `/proc/1/root/...` 解析成真实路径 `/tmp/...`，所以两边都要有 `/tmp/arthas`（服务的 `/tmp` 是可写的 emptyDir）。用本机 `scripts/arthas.sh` 下载并校验过的那份：
+
+```bash
+cd ~/.arthas/lib/4.3.6
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - arthas | kubectl -n ct-app exec -i $P -c jdk -- \
+  sh -c 'tar xf - -C /tmp && cp -r /tmp/arthas /proc/1/root/tmp/arthas'
+kubectl -n ct-app exec -it $P -c jdk -- java -jar /tmp/arthas/arthas-boot.jar --arthas-home /tmp/arthas 1
+# 或批处理：... --arthas-home /tmp/arthas 1 -c "thread -n 3;trace com.cryptotrading.order.service.impl.RecoveryServiceImpl refreshGauges -n 1;stop"
+```
+
+实测 `thread`、`trace`（`refreshGauges` 13 ms，88% 在 `countGroupByStatus` 查询）、`stop` 都正常，服务没有重启。
+
+**4. 收尾。** 先 `stop`（还原被增强的类），再把限制改回 Chart 中的值（同样用 `--subresource resize`，`"memory":"640Mi"`）。服务 `/tmp` 里的 Arthas 文件随 Pod 消失。
 
 ## 3. JFR 与虚拟线程 pinning
 
@@ -162,7 +184,19 @@ jdk.VirtualThreadPinned {
 
 ### 3.4 k3d Pod（P9-T07 实测）
 
-服务镜像没有 `jcmd`。两种办法：用 2.2 节的 JDK 临时容器执行 `jcmd <pid> JFR.start ...`（文件写在服务容器的 `/proc/<pid>/root/tmp/` 下，`kubectl cp` 取出）；或者在 Helm values 里给 JVM 加 `-XX:StartFlightRecording=...,filename=/tmp/x.jfr`，重启 Pod 后录制，再 `kubectl cp` 取文件。
+用 2.2 节的 JDK 临时容器执行 `jcmd`（只是一个短命的小 JVM，实测不必先扩容；同时开着 Arthas 时照 2.2 节先扩容）。文件写在服务容器的 `/tmp`，临时容器经 `/proc/1/root/tmp/` 读到：
+
+```bash
+kubectl -n ct-app exec $P -c jdk -- jcmd 1 JFR.start name=k3d duration=20s filename=/tmp/k3d.jfr
+kubectl -n ct-app exec $P -c jdk -- jcmd 1 Thread.dump_to_file -format=json /tmp/threads.json
+# 录完后取回本机（实测用 cat；服务镜像里没有 tar，kubectl cp 只能对临时容器用）
+kubectl -n ct-app exec $P -c jdk -- cat /proc/1/root/tmp/k3d.jfr > k3d.jfr
+jfr summary k3d.jfr
+```
+
+实测（order，20 秒）：文件 0.7 MB，`jdk.VirtualThreadPinned` 0 条。分析方法同 3.3 节。
+
+另一种办法是在 Helm values 里给 JVM 加 `-XX:StartFlightRecording=...,filename=/tmp/x.jfr`，但要重启 Pod，现场就没了，一般不用。
 
 ## 4. 排查示例：订单卡在 SUBMITTING
 

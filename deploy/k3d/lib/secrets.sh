@@ -67,6 +67,27 @@ apply_app_secrets() {
   printf '%s' "$checksum"
 }
 
+# obs-secrets (ct-obs, P9-T07): Grafana (built-in admin, Keycloak client, audit data source) and the exporters of
+# PostgreSQL and Redis. Prints the checksum.
+apply_obs_secrets() {
+  local file key value missing=() checksum
+  file="$(umask 077; mktemp)"
+  printf 'GRAFANA_ADMIN_USER=grafana-admin\n' >"$file"
+  for key in GRAFANA_ADMIN_PASSWORD GRAFANA_OAUTH_CLIENT_SECRET DB_PASSWORD_GRAFANA_AUDIT DB_PASSWORD_PG_EXPORTER \
+    REDIS_PASSWORD; do
+    value="$(secrets_env_value "$key")"
+    [ -n "$value" ] || missing+=("$key")
+    printf '%s=%s\n' "$key" "$value" >>"$file"
+  done
+  if [ "${#missing[@]}" -gt 0 ]; then
+    rm -f "$file"
+    die "empty in .env.local (run scripts/dev.sh up core once to generate): ${missing[*]}"
+  fi
+  checksum="$(apply_secret ct-obs obs-secrets "$file")"
+  rm -f "$file"
+  printf '%s' "$checksum"
+}
+
 # Under Argo CD the cluster is managed from Git; the Helm-based install scripts must not run.
 refuse_under_argocd() {
   if kc -n argocd get applications.argoproj.io root >/dev/null 2>&1; then

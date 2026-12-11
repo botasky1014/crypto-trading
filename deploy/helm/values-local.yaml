@@ -26,7 +26,8 @@ services:
   audit-service:
     autoscaling: { minReplicas: 1, maxReplicas: 2 }
 
-# design.md 10.2 mode C: Prometheus, Grafana and Loki only; Tempo when needed.
+# design.md 10.2 mode C: Prometheus, Grafana and Loki only; Tempo when needed (true here, then the GitOps flow:
+# deploy/helm/observability creates or deletes Tempo's Application and points the Collector at it).
 observability:
   tempo:
     enabled: false

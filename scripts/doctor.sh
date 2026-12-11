@@ -6,7 +6,7 @@ set -u
 REQUIRED_DOCKER_MEM_MIB=12288   # 12 GiB (k3d with everything, P9-T06; docs/verification/memory.md)
 REQUIRED_NODE="22.12.0"
 REQUIRED_DISK_GB=30
-RECOMMENDED_CPUS=6
+RECOMMENDED_CPUS=10
 DOCKER_SETTINGS="$HOME/Library/Group Containers/group.com.docker/settings-store.json"
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -106,7 +106,7 @@ else
   # CPU: recommendation only, never a failure
   cpus="$(docker info --format '{{.NCPU}}' 2>/dev/null)"
   if [ "${cpus:-0}" -eq "$RECOMMENDED_CPUS" ]; then ok "Docker Desktop CPUs: ${cpus}"
-  else warn "Docker Desktop CPUs: ${cpus:-unknown}, 6 recommended" "Settings -> Resources -> CPU limit"; fi
+  else warn "Docker Desktop CPUs: ${cpus:-unknown}, ${RECOMMENDED_CPUS} recommended" "Settings -> Resources -> CPU limit"; fi
 fi
 
 # ---- Node.js ----

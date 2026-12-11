@@ -1,0 +1,32 @@
+# OpenTelemetry Collector, contrib distribution (tail sampling, P8-T02): the services send OTLP to
+# otel-collector.ct-obs:4318 (Nacos common.yaml in k3d). Configuration: ConfigMap otel-collector-config
+# (deploy/helm/observability/templates/logs-traces.yaml, from deploy/compose/otel-collector/config.yml).
+fullnameOverride: otel-collector
+mode: deployment
+image:
+  repository: otel/opentelemetry-collector-contrib
+  tag: 0.166.0
+configMap:
+  create: false
+  existingName: otel-collector-config
+ports:
+  otlp:
+    enabled: true
+  otlp-http:
+    enabled: true
+  jaeger-compact:
+    enabled: false
+  jaeger-thrift:
+    enabled: false
+  jaeger-grpc:
+    enabled: false
+  zipkin:
+    enabled: false
+  # Own metrics (Prometheus job `observability`).
+  metrics:
+    enabled: true
+# The configuration's health_check extension (port 13133) is what the chart's probes call.
+# memory_limiter in the configuration refuses data at 140 MiB, below this limit (as in Compose).
+resources:
+  requests: {memory: 64Mi, cpu: 50m}
+  limits: {memory: 192Mi}

@@ -1,0 +1,21 @@
+# Tempo single binary (P9-T07), only when observability.tempo.enabled (EC2; on the 16GB machine on demand):
+# the settings of deploy/compose/tempo/tempo.yml. Receives OTLP gRPC from the Collector; Grafana queries port 3200.
+fullnameOverride: tempo
+tempo:
+  # The version of Compose.
+  tag: 3.1.1
+  reportingEnabled: false
+  streamOverHttpEnabled: true
+  # Short retention (design.md 10.1); longer on EC2 (deploy/helm/values-ec2.yaml).
+  retention: 24h
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+  resources:
+    requests: {memory: 128Mi, cpu: 50m}
+    limits: {memory: 512Mi}
+persistence:
+  enabled: true
+  size: 5Gi

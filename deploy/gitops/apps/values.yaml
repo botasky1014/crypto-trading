@@ -61,6 +61,11 @@ operators:
         envoyGateway:
           resources: {requests: {memory: 64Mi, cpu: 50m}, limits: {memory: 256Mi}}
 
+# Observability (deploy/helm/observability, P9-T07): its own Applications for the official charts, with the
+# middleware (both read the environment file deploy/helm/values-<env>.yaml).
+observability:
+  wave: -1
+
 # Entry point (deploy/helm/ingress, P9-T06): after the applications, whose namespaces its routes go to.
 ingress:
   wave: 1

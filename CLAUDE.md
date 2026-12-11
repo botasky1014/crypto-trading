@@ -61,7 +61,7 @@
 | k3d 应用（P9-T04） | `deploy/k3d/install-apps.sh [--env local\|ec2] [--tag <SHA>] [应用...]`（默认 8 个服务 + alpaca-mock + web，本地镜像先 `./gradlew jibDockerBuild`；先装中间件） |
 | 校验 Helm Chart（P9-T04） | `deploy/helm/check-charts.sh [--env local\|ec2]`（helm template + kubeconform，需要 `brew install kubeconform` 和网络） |
 | 交给 Argo CD（P9-T05） | `deploy/k3d/bootstrap-argocd.sh [--env local\|ec2]`（装 Argo CD、写 Secret、应用 GitOps 仓库的根 Application；改了 `.env.local` 后重新执行；之后 `install-infra.sh` / `install-apps.sh` 拒绝执行） |
-| k3d 入口（P9-T06） | https://localhost:8443（Keycloak `/auth`、Argo CD `/argocd`）；E2E `E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e` |
+| k3d 入口（P9-T06） | https://localhost:8443（Keycloak `/auth`、Argo CD `/argocd`、Grafana `/grafana`）；E2E `E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e` |
 | 构建镜像（P9-T01） | `./gradlew jibDockerBuild`（全部服务和 alpaca-mock）；前端 `docker build -t crypto-trading/web:dev web`（`web/Dockerfile`，Nginx 非 root 8080，`/healthz`；`VITE_*` 在构建时确定，用 `--build-arg` 覆盖 `web/.env`） |
 | E2E 冒烟测试 | `pnpm -C web e2e`（需要 `core mq mock` 与 account、ledger、gateway、market-data、order、risk、audit-service、strategy 在运行；失败时截图、录像在 `web/test-results/`） |
 | 一次启动全部服务（P8-T11） | `scripts/e2e-stack.sh up\|status\|down`（先 `up core mq mock` + Topic + Schema；8 个服务以 bootJar 进程运行（从 `build/e2e-stack/` 的副本启动，重新构建不影响运行中的进程），环境同 `bootRun`，控制台在 `logs/<服务>.log`；已在运行的服务不动）。每日 E2E 工作流 `.github/workflows/e2e.yml` 用它，每天 18:00 UTC 和手动触发 |
@@ -190,7 +190,7 @@
   - CI 的 `gitops` 作业在镜像推送后改 `revision`（部署密钥 `GITOPS_DEPLOY_KEY`），所以 main 上的每个提交都会自动部署到 k3d；`postgresTag` 只在 `deploy/postgres/VERSION` 变化时换（换镜像会重启 PostgreSQL），改了 `deploy/postgres/Dockerfile` 要同时改 `VERSION`。
   - 全部自动同步、`selfHeal`：在集群里手动改的东西会被还原。要临时手动改（调试）就先在 Argo CD 里关掉该 Application 的自动同步。密钥不进 Git，`bootstrap-argocd.sh` 写成 Secret。
   - Argo CD 的配置在 `deploy/argocd/values.yaml`（由脚本安装，不自管理）；资源跟踪用注解。界面 https://localhost:8443/argocd（`server.rootpath`，改了 `argocd-cmd-params-cm` 要重启 argocd-server）。**Vault 的日志和 `ps` 里有根令牌**：不要输出 Vault 容器的原始日志，P9-T07 采集 Pod 日志时排除它。
-- k3d 内存（P9-T06 实测，用户决定）：Docker Desktop 至少 12 GiB。requests 按实测 `anon` 设置（Spring 服务 480 Mi，库 Chart 默认值），不要为了能调度而调低到实测以下；新组件先实测再定 requests。
+- k3d 内存与 CPU（P9-T06 / P9-T07 实测，用户决定）：Docker Desktop 至少 12 GiB、10 个 CPU（P9-T07 加上可观测性后 requests 77%；6 个 CPU 时全量换镜像会陷入探针重启循环，见 memory.md）。requests 按实测 `anon` 设置（Spring 服务 480 Mi，库 Chart 默认值），不要为了能调度而调低到实测以下；新组件先实测再定 requests。
 - k3d 入口（P9-T06，`deploy/helm/ingress`，Argo CD Application `ingress`）：
   - 全部在 https://localhost:8443（用户决定，路径而不是子域）：`/api`、`/ws`、`/swagger-ui`、`/v3/api-docs`、`/api-docs` → gateway，其余 → web，`/auth` → Keycloak（去掉前缀），`/argocd` → Argo CD。新的对外组件加一条 HTTPRoute（放在后端的命名空间，`parentRefs` 指向 `envoy-gateway-system/entry`）。
   - Envoy Gateway 1.10.1 和 cert-manager v1.21.3 是 GitOps 仓库 `apps/values.yaml` 的 `operators`；Gateway API CRD 用 k3s 自带的，Envoy Gateway 只装它自己的 CRD（`gateway-crds-helm`），不要打开 `gateway-helm` 的 `crds.enabled`。
@@ -198,6 +198,12 @@
   - Keycloak 的公开地址和 issuer 是 `https://localhost:8443/auth/realms/crypto-trading`（`infra.keycloak.hostname` 和 `library.platformEnv` 两处，改时一起改）。client `web` 新增地址时改三处：`redirectUris`、`webOrigins`、属性 `post.logout.redirect.uris`，realm 文件和 `deploy/keycloak/service-clients.sh` 一致。
   - Envoy 转发时 Host 不带端口：后端不要依赖 Host 判断来源（gateway 的 WebSocket / CORS 来源在 k3d 中由环境变量设为 `https://localhost:8443`；Keycloak 不开 `KC_HOSTNAME_BACKCHANNEL_DYNAMIC`）。
   - 前端镜像（CI）用 `VITE_MODE=k8s`（`web/.env.k8s`：API 同源，OIDC authority 是路径）；E2E 对着 k3d：`E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e`。
+- k3d 可观测性（P9-T07，命名空间 `ct-obs`，`deploy/helm/observability`，Argo CD Application `observability`）：
+  - 这个 Chart 生成各官方 Chart 的 Application（`values.yaml` 的 `charts`：kube-prometheus-stack、Loki、Alloy、OTel Collector、Tempo、三个 exporter；值在 `values/<名称>.yaml`，环境差异写在 `values-<env>.yaml` 的 `observability.values.<名称>`，Tempo 开关 `observability.tempo.enabled`），并放与 Compose 共用的配置：大盘、告警、数据源直接用 `deploy/grafana` 的文件（`files/` 符号链接；Compose 新增数据源时在 `templates/grafana.yaml` 加它的集群地址），Collector 用 Compose 的配置文件。
+  - 服务靠 ServiceMonitor 自动抓取；不是 ServiceMonitor 的抓取任务（`middleware`、`observability`）在 `templates/prometheus.yaml`，任务名、`application` 标签与 Compose 的 `prometheus.yml` 一致，两处一起改。
+  - 日志：Alloy 经 Kubernetes API 读 `ct-app` 全部 Pod 和 Keycloak 的标准输出（`files/config.alloy`，处理阶段与 Compose 的一致），`service_name` = Pod 标签 `app.kubernetes.io/name`；**不要**把 Vault 加进去（根令牌）。
+  - Grafana：https://localhost:8443/grafana（Keycloak `admin` 角色），密钥在 Secret `obs-secrets`（`bootstrap-argocd.sh` 写入）；应急的 `grafana-admin` 用 Basic 认证经端口转发调 API（`kubectl -n ct-obs port-forward svc/grafana 13000:80`，地址带 `/grafana`）。Prometheus `svc/prometheus-operated:9090`，Loki `svc/loki:3100`。关键场景 11 在 k3d 的运行方法见 P9 计划 P9-T07。
+  - Pod 内诊断（Arthas、`jcmd`、JFR）见 `docs/operations/diagnostics.md` 2.2：临时容器的内存算在 Pod 的限制里，先原地扩容。
 - `http/*.http` 调用需要登录的接口时用 `Authorization: Bearer {{$auth.token("keycloak")}}`（`http/http-client.env.json` 环境 `dev`，client `web` + PKCE）。
 
 ## 代码约定

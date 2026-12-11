@@ -164,11 +164,20 @@
 
 **验证：** 9 个大盘有数据，其中"服务器 / 集群"大盘首次有完整数据；ServiceMonitor 自动发现全部服务（不再需要目标文件）。关键场景 11 在 k3d 中复验：部署 observability-probe 的 Chart（不改任何 Prometheus 配置），端口转发 Prometheus、Grafana、Tempo、Loki 和 probe 后运行 `PROMETHEUS_URL=... GRAFANA_URL=... TEMPO_URL=... LOKI_URL=... scripts/check-observability.sh observability-probe <本地端口>`。注意两处 Compose 假设：Loki 的 `service_name` 标签要由 Alloy 从 Pod 的 `app.kubernetes.io/name` 得到（与 `spring.application.name` 相同）；大盘变量 `application_ready_time_seconds{job!="middleware"}` 排除的是 Nacos（也是 Spring Boot），k3d 中 Nacos 的抓取任务要同样命名为 `middleware`，或者相应修改变量和 `scripts/check-dashboards.sh` 之外的说明。
 
+**实现记录（2026-12-11）：**
+- `deploy/helm/observability`（Argo CD Application `observability`，GitOps 仓库 `apps/templates/observability.yaml`，wave -1，读 `values-<env>.yaml`）本身只放两类东西：① 各官方 Chart 的 Argo CD Application（`values.yaml` 的 `charts`，值在 `values/<名称>.yaml`，环境文件的 `observability.values.<名称>` 覆盖），② 与 Compose 共用的配置：P8 的大盘、告警、数据源（`files/` 下指向 `deploy/grafana` 的符号链接，数据源地址在模板里替换成集群地址）、Prometheus 的 `middleware` / `observability` 抓取任务（Secret `prometheus-scrape-configs`，任务名、标签与 Compose 一致，所以大盘变量的 `job!="middleware"` 照样排除 Nacos）、Alloy 配置、Collector 配置（Compose 文件，Tempo 关闭时导出器换成 `nop`）。
+- 官方 Chart（2026-12-11 查到的最新版，镜像固定为 Compose 的版本）：kube-prometheus-stack 96.2.0（Prometheus v3.16.0、Grafana 13.3.1、kube-state-metrics、node-exporter、Operator；关闭 Alertmanager、默认规则、控制面组件、Operator 的准入 Webhook，kubelet 只抓 cAdvisor）、Loki 22.0.1（单进程、文件系统、48 小时）、Alloy 1.16.1（一个 Deployment 经 Kubernetes API 读 `ct-app` 全部 Pod 和 Keycloak 的标准输出，`service_name` = Pod 标签 `app.kubernetes.io/name`，不读 Vault）、OTel Collector 0.184.3（contrib 0.166.0）、Tempo 3.2.2（`observability.tempo.enabled`，本机关闭、EC2 打开）。Loki、Tempo、Grafana 的 Chart 已从 `grafana` 仓库迁到 `grafana-community`。
+- 中间件大盘的 exporter（Compose 的 `obs-extra`）也放进 `ct-obs`：prometheus-community 的 postgres / redis / kafka exporter Chart，镜像版本、参数与 Compose 相同。
+- Grafana 在 `https://localhost:8443/grafana`（`serve_from_sub_path`，入口 Chart 加一条 HTTPRoute），Keycloak client `grafana` 加 k3d 的回调地址（realm 文件和 `service-clients.sh`）；密钥在 `obs-secrets`（`bootstrap-argocd.sh` 从 `.env.local` 写入）。数据源、告警只在启动时读取：配置的校验和写在 Grafana / Collector 的 Pod 注解上，改动后自动重启。
+- EC2（`values-ec2.yaml`）：Tempo 打开，Prometheus 7 天、Loki 7 天、Tempo 72 小时，卷 20 Gi（设计只写"保留期更长"，具体天数是实现时定的）。
+- Argo CD：渲染 7 个官方 Chart 时 repo-server 超过 512 Mi 被 OOMKilled，改为最多同时渲染 2 个、上限 1 Gi（`deploy/argocd/values.yaml`）。
+
 **Checklist：**
-- [ ] 服务自动发现
-- [ ] 关键场景 11 在 k3d 中通过（`scripts/check-observability.sh`）
-- [ ] 大盘与告警复用 P8 文件
-- [ ] Pod 内按 `docs/operations/diagnostics.md` 第 2.2 节实测 Arthas（`kubectl debug` 临时容器）和 JFR，结果补进该文档（P8-T10 留下：服务镜像是 JRE，没有 `jcmd` 和 attach 模块）
+- [x] 服务自动发现：ServiceMonitor 让 Prometheus 找到 8 个服务（`up{application=...}`），中间件 5 个、可观测性组件和 kube-state-metrics / node-exporter / cAdvisor 全部 `up`；大盘变量列出全部服务。不用目标文件
+- [x] 关键场景 11 在 k3d 中通过：按 GitOps 的方式部署 observability-probe（可选应用）、临时打开 Tempo，端口转发后 `scripts/check-observability.sh observability-probe 18090` 四项全部 PASS（Prometheus、Grafana 变量、Tempo、Loki），没有改任何 Prometheus 配置。之后关闭 Tempo、删除 probe
+- [x] 大盘与告警复用 P8 文件：Keycloak `admin` 单点登录 `https://localhost:8443/grafana`（Editor），9 个大盘、13 条告警规则、Prometheus / Loki / 审计库数据源都正常；跑完 E2E 后逐个打开 9 个大盘（每个 1–4 秒，没有 5xx），"服务器 / 集群"大盘第一次有完整数据。仍为 No data 的只有没发生的事（5xx、拒单、手续费调整、DLT、积压）和 P9-T09 才有的 HPA / KEDA 面板。审计大盘的 SQL 和 Keycloak 事件（Loki）都有数据
+- [x] Pod 内实测 Arthas 和 JFR（`diagnostics.md` 2.2、3.4 已按实测改写）：`kubectl debug --profile=restricted` 的 JDK 临时容器与服务同用户，`jcmd`（线程转储、JFR）直接可用；Arthas 要放在两个容器的同一路径 `/tmp/arthas`，并且临时容器的内存算在 Pod 的限制里——第一次没限制调试 JVM 的堆，Pod 超过 640 Mi，内核杀掉了 order 本身（随后自动重启并恢复）。做法改为先用原地扩容（`kubectl patch pod --subresource resize`，不重启）临时提高限制、调试 JVM 限制堆，用完再改回
+- 容量：可观测性 11 个 Pod 实测合计 anon 931 MiB（Prometheus 351、Grafana 299、Loki 84、Alloy 63、Collector 43，其余各 7–21）。全部 Pod 约 8.1 GiB、requests 77%。验证中 E2E、多个 Application 同步和临时的 Tempo / probe 叠在一起时节点 CPU 打满约 10 分钟，几个服务被存活探针重启、Envoy 一度不就绪（删除 Pod 后恢复），详见 memory.md
 
 ---
 

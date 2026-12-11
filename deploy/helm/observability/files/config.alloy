@@ -1,0 +1,95 @@
+// Grafana Alloy in k3d (P9-T07, design.md 9.2): reads the standard output of the Pods through the Kubernetes API
+// and ships it to Loki. Compose reads the dev-profile log files instead (deploy/compose/alloy/config.alloy); the
+// processing stages below are the same as there, keep them in step.
+//
+// Pods: every Pod of ct-app (the services, alpaca-mock, web) and Keycloak of ct-infra (realm user and admin events,
+// audit dashboard, P8-T03). Never Vault: its log has the root token (dev mode).
+
+logging {
+  level  = "warn"
+  format = "logfmt"
+}
+
+discovery.kubernetes "pods" {
+  role = "pod"
+
+  namespaces {
+    names = ["ct-app", "ct-infra"]
+  }
+}
+
+// service_name = the Pod label app.kubernetes.io/name, which is spring.application.name (deploy/helm/library), the
+// same value as the span attribute service.name and as the log file name in Compose (Tempo jumps to the logs by it).
+discovery.relabel "pods" {
+  targets = discovery.kubernetes.pods.targets
+
+  rule {
+    source_labels = ["__meta_kubernetes_namespace", "__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+    regex         = "ct-app;.+|ct-infra;keycloak"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+    target_label  = "service_name"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    target_label  = "namespace"
+  }
+
+  rule {
+    source_labels = ["__meta_kubernetes_pod_name"]
+    target_label  = "pod"
+  }
+}
+
+loki.source.kubernetes "pods" {
+  targets    = discovery.relabel.pods.output
+  forward_to = [loki.process.pods.receiver]
+}
+
+loki.process "pods" {
+  // The Nacos client logs its access token (a JWT of the account svc-dev) in the request it prints when a call to
+  // Nacos fails (logger com.alibaba.nacos.common.remote.client, e.g. while Nacos restarts). Masked before Loki
+  // (P9-T07; scripts/check-log-secrets.sh finds it in the files of logs/).
+  stage.replace {
+    expression = "accessToken=([^,}\\s]+)"
+    replace    = "***"
+  }
+
+  // Event time from the ECS field @timestamp (the first lines of a service, from the Nacos client, are plain text
+  // and keep the time they were read).
+  stage.json {
+    expressions = {timestamp = "\"@timestamp\""}
+  }
+
+  stage.timestamp {
+    source = "timestamp"
+    format = "RFC3339Nano"
+  }
+
+  // The trace ID becomes structured metadata (Grafana's Loki data source links it to Tempo).
+  // Matched on the raw line so both a flat key (trace.id / traceId / trace_id) and the nested
+  // ECS form {"trace":{"id":...}} work.
+  stage.regex {
+    expression = "\"trace(?:\\.id|Id|_id)\"\\s*:\\s*\"(?P<trace_id>[0-9a-f]{32})\""
+  }
+
+  stage.regex {
+    expression = "\"trace\"\\s*:\\s*\\{\\s*\"id\"\\s*:\\s*\"(?P<trace_id>[0-9a-f]{32})\""
+  }
+
+  stage.structured_metadata {
+    values = {trace_id = ""}
+  }
+
+  forward_to = [loki.write.loki.receiver]
+}
+
+loki.write "loki" {
+  endpoint {
+    url = "http://loki.ct-obs:3100/loki/api/v1/push"
+  }
+}

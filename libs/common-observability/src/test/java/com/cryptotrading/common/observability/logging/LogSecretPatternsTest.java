@@ -77,6 +77,27 @@ class LogSecretPatternsTest {
         assertThat(output.getAll()).doesNotContain(TOKEN);
     }
 
+    /**
+     * The Nacos client prints its access token (a JWT) when a call to Nacos fails; both Alloy configurations mask it
+     * before Loki (P9-T07). The expression is the one of the configurations, applied to such a line.
+     */
+    @Test
+    void alloyMasksTheNacosAccessToken() throws IOException {
+        String line = "Send request fail, request = ConfigBatchListenRequest{headers={accessToken=" + TOKEN
+                + ", charset=UTF-8}}";
+        Pattern quoted = Pattern.compile("stage\\.replace \\{\\s*expression = \"((?:[^\"\\\\]|\\\\.)*)\"");
+        for (String property : List.of("alloy-config-compose", "alloy-config-k3d")) {
+            String file = Objects.requireNonNull(System.getProperty(property), property + " (set by Gradle)");
+            var matcher = quoted.matcher(Files.readString(Path.of(file)));
+            assertThat(matcher.find()).as("stage.replace in %s", file).isTrue();
+            // The configuration file escapes backslashes in its string literal.
+            Pattern expression = Pattern.compile(matcher.group(1).replace("\\\\", "\\"));
+            var masked = expression.matcher(line);
+            assertThat(masked.find()).as(file).isTrue();
+            assertThat(masked.group(1)).as(file).isEqualTo(TOKEN);
+        }
+    }
+
     static List<Pattern> patterns() throws IOException {
         Path file = Path.of(Objects.requireNonNull(
                 System.getProperty("log-secret-patterns"), "system property log-secret-patterns (set by Gradle)"));

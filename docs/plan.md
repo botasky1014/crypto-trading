@@ -51,7 +51,7 @@
 | 项 | 要求 |
 | --- | --- |
 | 机器 | macOS，Apple 芯片，16GB 内存 |
-| Docker | Docker Desktop；资源设置：内存 10GB、Swap 2GB、CPU 6 核（P0-T01 设置） |
+| Docker | Docker Desktop；资源设置：内存 10GB、Swap 2GB、CPU 6 核（P0-T01 设置）；k3d（P9）起内存 12GB（P9-T06）、CPU 10 核（P9-T07），见 `docs/setup/macos.md` |
 | IDE | IntelliJ IDEA；手工验证使用 IntelliJ HTTP Client（`http/*.http` 文件） |
 | JDK | 由 Gradle Toolchain 自动下载 Temurin 25；IDE 中也配置 Temurin 25 |
 | Node.js | 当前 LTS（≥ 22.12），pnpm（通过 corepack 启用） |
@@ -111,7 +111,7 @@ Prometheus 的抓取目标写在 `deploy/compose/prometheus/targets/*.json`（`f
 | k3d 中间件（P9-T03） | `deploy/k3d/install-infra.sh`（命名空间 `ct-infra`，可重复执行） |
 | k3d 应用（P9-T04） | `deploy/k3d/install-apps.sh [应用...]`（命名空间 `ct-app`）；校验 Chart `deploy/helm/check-charts.sh` |
 | 交给 Argo CD（P9-T05） | `deploy/k3d/bootstrap-argocd.sh`（GitOps 仓库 `crypto-trading-gitops`，App of Apps） |
-| k3d 入口（P9-T06） | https://localhost:8443（Keycloak `/auth`、Argo CD `/argocd`）；E2E `E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e` |
+| k3d 入口（P9-T06） | https://localhost:8443（Keycloak `/auth`、Argo CD `/argocd`、Grafana `/grafana`（P9-T07））；E2E `E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e` |
 | 构建镜像（P9-T01） | `./gradlew jibDockerBuild`（全部服务和 alpaca-mock，本机架构，`crypto-trading/<模块>:dev`）；前端 `docker build -t crypto-trading/web:dev web`；推送 GHCR 只由 CI 在 main 上执行 |
 | 生成前端 API 类型 | `pnpm -C web gen:api`（gateway 和服务运行时） |
 | E2E 冒烟测试 | `pnpm -C web e2e`（`core mq mock` 和 8 个服务运行时，可用 `scripts/e2e-stack.sh up` 一次启动；首次先 `pnpm -C web exec playwright install chromium`）；每日工作流 `.github/workflows/e2e.yml`（P8-T11） |

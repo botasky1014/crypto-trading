@@ -1271,7 +1271,7 @@ Compose profile：
 | --- | --- |
 | `ct-infra` | CloudNativePG（单实例）、Strimzi Kafka（单节点）、Redis、Nacos、Keycloak、Vault、Apicurio |
 | `ct-app` | 全部业务服务、web |
-| `ct-obs` | Prometheus、Grafana、Loki、Alloy、OTel Collector（Tempo 按需） |
+| `ct-obs` | Prometheus、Grafana、Loki、Alloy、OTel Collector（Tempo 按需）；kube-state-metrics、node-exporter，以及中间件大盘用的 PostgreSQL、Redis、Kafka exporter（同 Compose `obs-extra`，P9-T07） |
 | `argocd` | Argo CD、Argo Rollouts |
 | `keda` | KEDA |
 

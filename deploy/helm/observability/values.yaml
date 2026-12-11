@@ -1,0 +1,56 @@
+# Observability stack of k3d (P9-T07, design.md 10.3). Environment differences go to deploy/helm/values-<env>.yaml
+# under `observability:` (merged over this section): which optional components run, and extra values per chart.
+observability:
+  # Everything runs in this namespace; the Argo CD Applications of the charts are created in namespace argocd.
+  namespace: ct-obs
+
+  # Tempo is off on the 16GB machine (design.md 10.2 mode C) and on in EC2 (10.6). The Collector keeps receiving
+  # spans either way (the services always export) and drops them while Tempo is off.
+  tempo:
+    enabled: false
+
+  # Official charts, one Argo CD Application each. Values: values/<name>.yaml in this chart, then
+  # observability.values.<name> of the environment file. Versions checked 2026-12-11 (P9-T07) with `helm search repo`;
+  # the images are pinned to the versions of deploy/compose/docker-compose.yml where the chart default differs.
+  charts:
+    # Prometheus Operator, Prometheus, Grafana, kube-state-metrics, node-exporter.
+    - name: kube-prometheus-stack
+      repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      version: 96.2.0
+      # Its CRDs (ServiceMonitor, Prometheus) and the Prometheus resource come in the same sync.
+      skipDryRunOnMissingResource: true
+    # Loki, Tempo and Grafana's chart moved to grafana-community (the grafana repository keeps older versions).
+    - name: loki
+      repoURL: https://grafana-community.github.io/helm-charts
+      chart: loki
+      version: 22.0.1
+    - name: alloy
+      repoURL: https://grafana.github.io/helm-charts
+      chart: alloy
+      version: 1.16.1
+    - name: otel-collector
+      repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+      chart: opentelemetry-collector
+      version: 0.184.3
+    - name: tempo
+      repoURL: https://grafana-community.github.io/helm-charts
+      chart: tempo
+      version: 3.2.2
+      optional: tempo
+    # Compose profile obs-extra: the middleware dashboard (design.md 9.1).
+    - name: postgres-exporter
+      repoURL: https://prometheus-community.github.io/helm-charts
+      chart: prometheus-postgres-exporter
+      version: 8.4.0
+    - name: redis-exporter
+      repoURL: https://prometheus-community.github.io/helm-charts
+      chart: prometheus-redis-exporter
+      version: 6.39.0
+    - name: kafka-exporter
+      repoURL: https://prometheus-community.github.io/helm-charts
+      chart: prometheus-kafka-exporter
+      version: 4.2.0
+
+  # Extra values per chart (key = chart entry name), from the environment file, e.g. longer retention on EC2.
+  values: {}
