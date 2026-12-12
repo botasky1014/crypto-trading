@@ -12,3 +12,11 @@ secretEnv:
 # k8s-native experiment (P9-T08): this service can run with profile k8s-native (library k8sNative).
 k8sNative:
   available: true
+# Scaling triggers (design.md 10.4, per replica: order.events consumer lag > 1000; requests > 200 QPS); the replica range is in the environment file.
+autoscaling:
+  triggers:
+    - {type: kafka, topic: order.events, consumerGroup: ledger, lagThreshold: 1000}
+    - type: prometheus
+      name: http-requests-per-second
+      query: sum(rate(http_server_requests_seconds_count{namespace="ct-app",application="ledger"}[1m]))
+      threshold: 200

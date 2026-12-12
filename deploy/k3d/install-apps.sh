@@ -10,8 +10,8 @@
 #   --tag       images ghcr.io/<owner>/crypto-trading/<app>:<tag> pushed by CI (a commit SHA of main);
 #               without it the local images crypto-trading/<app>:dev are used: ./gradlew jibDockerBuild and
 #               docker build -t crypto-trading/web:dev web first. A local image is imported as
-#               crypto-trading/<app>:dev-<layers hash>, so a rebuilt image rolls the Deployment and an unchanged
-#               one does not.
+#               crypto-trading/<app>:dev-<hash of layers and config>, so a rebuilt image rolls the Deployment and an
+#               unchanged one does not.
 #   --k8s-native  the k8s-native experiment (P9-T08, docs/experiments/k8s-native.md): installs the ConfigMaps (chart
 #               deploy/helm/k8s-native) and runs the 8 services with Spring profile k8s-native (no Nacos, lb:// through
 #               Kubernetes Services, market-data's Leader through a Lease). Without it the services run on Nacos again
@@ -77,9 +77,11 @@ else
   for app in "${apps[@]}"; do
     docker image inspect "crypto-trading/$app:dev" >/dev/null 2>&1 \
       || die "no local image crypto-trading/$app:dev (./gradlew jibDockerBuild; docker build -t crypto-trading/web:dev web)"
-    # Docker reports the index digest and the node the config digest; the layers are the same for the same build.
-    layers="$(docker image inspect -f '{{range .RootFS.Layers}}{{.}} {{end}}' "crypto-trading/$app:dev")"
-    local_tag="dev-$(printf '%s' "$layers" | shasum -a 256 | cut -c1-12)"
+    # Docker reports the index digest and the node the config digest, so hash what both agree on: the layers and the
+    # container config. The config matters on its own: a changed JVM flag (Jib jvmFlags) changes only the entrypoint,
+    # and with the layers alone the node kept running the old image under the same tag (P9-T09).
+    image_id="$(docker image inspect -f '{{range .RootFS.Layers}}{{.}} {{end}}{{json .Config}}' "crypto-trading/$app:dev")"
+    local_tag="dev-$(printf '%s' "$image_id" | shasum -a 256 | cut -c1-12)"
     if ! docker exec "k3d-$CLUSTER-server-0" crictl inspecti "docker.io/crypto-trading/$app:$local_tag" >/dev/null 2>&1; then
       docker tag "crypto-trading/$app:dev" "crypto-trading/$app:$local_tag"
       k3d image import --cluster "$CLUSTER" "crypto-trading/$app:$local_tag" >/dev/null

@@ -684,3 +684,19 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **Envoy Gateway 的 CRD Chart 不能用 `helm install`：** 没有 Argo CD 时手动装入口，`gateway-crds-helm` 1.10.1 的 Release Secret 超过 1 MiB（`Too long: may not be more than 1048576 bytes`），改为 `helm template ... | kubectl apply --server-side`（Argo CD 本来就是服务端应用）。
 - **切回默认时 Pod 建不出来：** 关掉实验后 Helm 删除了 ServiceAccount，但新的 ReplicaSet 仍引用它（`ReplicaFailure FailedCreate`，旧 Pod 继续运行，`rollout status` 超时）：应用删除 `serviceAccountName` 时，API Server 会从已废弃的 `serviceAccount` 字段把它补回来。库 Chart 在默认模式下显式写 `serviceAccountName: default`。
 - **本地前端镜像：** 对着 k3d 跑 E2E 时 web 镜像要 `--build-arg VITE_MODE=k8s`，默认构建的镜像指向 Compose 的地址，登录跳转不到 Keycloak。
+
+## P9-T09：KEDA 2.21.1、Gatling 3.16.1（2026-12-12）
+
+版本：KEDA 2.21.1（官方 Chart `kedacore/keda`，GitOps 仓库 `apps/values.yaml` 的 `operators`，wave -1）；Gatling 3.16.1（Gradle 插件 `io.gatling.gradle` 3.16.1，在 `gradle/libs.versions.toml`，由 build-logic 的约定插件 `crypto-trading.gatling` 应用）。metrics-server 用 k3s 自带的（`v1beta1.metrics.k8s.io` 可用）。压测记录见 `docs/verification/perf/README.md`。
+
+- **KEDA 的同步顺序：** Argo CD 的 App of Apps 按 wave 等子 Application 健康；KEDA 的 ServiceMonitor 要等 kube-prometheus-stack 的 CRD（wave -1 的 observability），放在 wave -2 会在新集群上卡死。KEDA 放 wave -1，Application 加 `SkipDryRunOnMissingResource=true`（`skipDryRunOnMissingResource`）。
+- **KEDA 触发器：** prometheus 触发器的 `metricName` 已废弃，名称写在触发器的 `name`；kafka 触发器 `allowIdleConsumers: "false"` 时副本数不超过分区数。cpu 触发器的 `Utilization` 是相对 requests 的百分比：requests 100m 时阈值 70% 就是 70m，空闲的 market-data 就有 114m，永远缩不到 1；改为 `AverageValue: 700m`（用户决定）。
+- **JVM 内存：** `MaxRAMPercentage=75` 时堆上限是限额的 75%，Spring 服务堆外实测 160–241 MiB（Metaspace、代码缓存），640 MiB 限额下堆一涨满容器就被 OOMKilled（压测时 market-data）。改为 50% + 768 MiB（用户决定）；gateway（所有请求和 WebSocket 都经过它，Netty 直接内存在堆外）单独 1 GiB，第 6 轮前再调到 1280 MiB，market-data（WebSocket 推送）1 GiB。
+- **本地镜像没有换：** `install-apps.sh` 的本地标签 `dev-<哈希>` 原来只按镜像层（`.RootFS.Layers`）计算；Jib 的 `jvmFlags` 写在镜像配置（Entrypoint）里，只改它时层不变、标签不变，Helm 认为没有变化，节点上一直是旧镜像（压测前 5 轮都是 75%）。改为按镜像层 + `{{json .Config}}` 计算。
+- **PostgreSQL 连接：** Hikari 默认 `minimumIdle = maximumPoolSize`，每个副本空闲也占 10 个连接，扩容到 3 副本时连接到 171 个，PostgreSQL 在 512 MiB 限额下 OOMKilled（4 次）。k3d 里由库 Chart 的 `database` 平台组设 `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=5`、`MINIMUM_IDLE=1`，PostgreSQL 限额 1 GiB（用户决定）。崩溃期间订单、账本仍一致（见压测记录）。
+- **缩容时请求打到已停止的副本：** Spring Cloud Alibaba 的 `NacosGracefulShutdownDelegate`（默认打开）在 `ContextClosedEvent` 时注销实例、再等 `graceful-shutdown-wait-time`（10 秒）才让 Tomcat 停止接收；而 Spring Cloud LoadBalancer 默认缓存实例列表 35 秒，gateway 和内部调用方在副本停止后还会连它 20 多秒（`Connection refused`、Envoy 504）。Nacos `common.yaml` 设 `spring.cloud.loadbalancer.cache.ttl: 5s`（Nacos 客户端自己有推送更新的本地列表，不会每次请求都查 Nacos）；之后一次 3→1 的缩容中 gateway 没有一条 `Connection refused`。
+- **Envoy 的熔断默认值：** Envoy 对每个后端默认最多 1024 个连接、1024 个并行请求；每个浏览器 WebSocket 一直占着一个，约 1000 个页面在线时其余 API 请求排队到 15 秒超时（`upstream_cx_overflow` 2 万多次），流量停了 5 分钟，gateway 因此被缩容，又断开了它上面的 WebSocket。入口 Chart 加 `BackendTrafficPolicy` `app`（Envoy Gateway CRD），`maxConnections` / `maxParallelRequests` 16384。
+- **Gateway 监听器不写 hostname：** 写了 Envoy 就要求 SNI 等于它；netty 和 JDK 对不含点的主机名（`localhost`）不发 SNI，Gatling 的 TLS 握手被直接断开（`openssl s_client -noservername` 可复现）。路由仍按 HTTPRoute 的 `hostnames` 匹配。
+- **压测的令牌：** Keycloak 内置 client `admin-cli` 的密码模式签发的是管理 API 令牌（`aud` 为 admin、没有 `sub` 和 realm 角色），所有接口 403；压测改为用 client `web` 的授权码 + PKCE（脚本提交登录表单），之后用刷新令牌续期，realm 不用改。
+- **Gatling：** 没有 logback 配置时以 DEBUG 输出每个请求（含 Bearer 令牌），`perf/src/gatling/resources/logback-test.xml` 设为 WARN。插件把 Gatling 放在自己的配置里；约定插件不套用 `platform`（Spring 的 BOM 会改掉 Gatling 的 Netty / Jackson 版本）。
+- **alpaca-mock：** `GET /v2/orders` 最多返回 500 条、不能翻页；对账检查时按 `client_order_id` 逐个查询。

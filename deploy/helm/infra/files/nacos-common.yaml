@@ -6,6 +6,13 @@ spring:
     redis:
       host: redis.ct-infra
       port: 6379
+  # Callers of lb:// (gateway routes, internal HTTP clients) keep a service's instance list at most 5 s (default 35 s):
+  # a stopping replica leaves Nacos and keeps serving for spring.cloud.nacos.discovery.graceful-shutdown-wait-time
+  # (10 s) only, so a longer cache sent requests to it after it closed (P9-T09, scale-down).
+  cloud:
+    loadbalancer:
+      cache:
+        ttl: 5s
   kafka:
     bootstrap-servers: kafka-kafka-bootstrap.ct-infra:9092
 apicurio:

@@ -48,9 +48,11 @@ jib {
                 ":${imageTag.get()}"
     }
     container {
-        // design.md 10.4: the heap follows the container's memory limit. Serial GC and small thread stacks
-        // as everywhere else (design.md 10.1); modules may replace the whole list.
-        jvmFlags = ['-XX:MaxRAMPercentage=75', '-XX:+UseSerialGC', '-Xss512k']
+        // design.md 10.4: the heap follows the container's memory limit, half of it (user decision, 2026-12-12,
+        // P9-T09): a Spring service needs 160-250 MiB outside the heap (Metaspace, code cache, threads, buffers), so
+        // 75% of 640 MiB let the kernel kill a busy service. Serial GC and small thread stacks as everywhere else
+        // (design.md 10.1); modules may replace the whole list.
+        jvmFlags = ['-XX:MaxRAMPercentage=50', '-XX:+UseSerialGC', '-Xss512k']
         creationTime = 'USE_CURRENT_TIMESTAMP'
         labels = imageSource.map { ['org.opencontainers.image.source': it] }.orElse([:]).get()
     }

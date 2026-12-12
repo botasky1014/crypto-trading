@@ -10,10 +10,10 @@ GitOps 仓库（P9-T05，design.md 10.3）：Argo CD 用 App of Apps 从这里�
 | 路径 | 内容 |
 | --- | --- |
 | `bootstrap/root-<env>.yaml` | 根 Application（`argocd` 命名空间，名称 `root`），由主仓库的 `deploy/k3d/bootstrap-argocd.sh --env <env>` 应用一次 |
-| `apps/` | App of Apps 的 Helm Chart：生成 Operator（CloudNativePG、Strimzi）、中间件（`deploy/helm/infra`）、可观测性（`deploy/helm/observability`，它再生成各官方 Chart 的 Application，P9-T07）和每个应用（`deploy/helm/apps/<名称>`）的 Application |
+| `apps/` | App of Apps 的 Helm Chart：生成 Operator（CloudNativePG、Strimzi；入口的 Envoy Gateway、cert-manager；KEDA，P9-T09）、中间件（`deploy/helm/infra`）、可观测性（`deploy/helm/observability`，它再生成各官方 Chart 的 Application，P9-T07）和每个应用（`deploy/helm/apps/<名称>`）的 Application |
 | `envs/<env>.yaml` | 环境的值：`revision`（主仓库的提交，Chart 和镜像标签都用它）、`postgresTag`、`optionalApps`、`k8sNative`（P9-T08 对照实验的开关，默认 `false`）、`services`（按应用覆盖主仓库 `deploy/helm/values-<env>.yaml` 的值） |
 
-同步顺序（sync wave）：Operator（-2）→ 中间件、可观测性（-1）→ 应用（0）→ 入口（1）。全部子 Application 自动同步、`prune` + `selfHeal`：在集群里手动改的东西会被还原。
+同步顺序（sync wave）：Operator（-2）→ 中间件、可观测性、KEDA（-1；KEDA 的 ServiceMonitor 要等 kube-prometheus-stack 的 CRD，Application 带 `SkipDryRunOnMissingResource`）→ 应用（0）→ 入口（1）。全部子 Application 自动同步、`prune` + `selfHeal`：在集群里手动改的东西会被还原。
 
 ## 谁改什么
 

@@ -1,0 +1,5 @@
+// Load tests (P9-T09, design.md 10.4, key scenarios 10 and 12) against the k3d entry point https://localhost:8443.
+// Compiled by `./gradlew build` (so they keep up with the API); run by hand, see docs/verification/perf/README.md.
+plugins {
+    id 'crypto-trading.gatling'
+}

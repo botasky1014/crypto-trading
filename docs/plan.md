@@ -111,6 +111,7 @@ Prometheus 的抓取目标写在 `deploy/compose/prometheus/targets/*.json`（`f
 | k3d 中间件（P9-T03） | `deploy/k3d/install-infra.sh`（命名空间 `ct-infra`，可重复执行） |
 | k3d 应用（P9-T04） | `deploy/k3d/install-apps.sh [应用...]`（命名空间 `ct-app`）；校验 Chart `deploy/helm/check-charts.sh` |
 | k8s-native 对照实验（P9-T08） | `deploy/k3d/install-apps.sh --k8s-native`（ConfigMap + Kubernetes Service + market-data 的 Lease），不带参数再执行一次切回默认；结果见 `docs/experiments/k8s-native.md` |
+| 压测（P9-T09） | `./gradlew :perf:gatlingRun --simulation com.cryptotrading.perf.ScalingSimulation`（或 `WebSocketSimulation`），对着 k3d 入口；规模用 `PERF_*` 环境变量；记录在 `docs/verification/perf/` |
 | 交给 Argo CD（P9-T05） | `deploy/k3d/bootstrap-argocd.sh`（GitOps 仓库 `crypto-trading-gitops`，App of Apps） |
 | k3d 入口（P9-T06） | https://localhost:8443（Keycloak `/auth`、Argo CD `/argocd`、Grafana `/grafana`（P9-T07））；E2E `E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e` |
 | 构建镜像（P9-T01） | `./gradlew jibDockerBuild`（全部服务和 alpaca-mock，本机架构，`crypto-trading/<模块>:dev`）；前端 `docker build -t crypto-trading/web:dev web`；推送 GHCR 只由 CI 在 main 上执行 |
@@ -147,7 +148,7 @@ design.md 第 13 节的 12 个关键场景在以下任务中实现自动化测�
 | 9 | 审计哈希链篡改检测、扩容不分叉 | P6-T03 |
 | 10 | 压测期间自动扩缩容 | P9-T09 |
 | 11 | 新服务自动出现在 Grafana | P8-T07 |
-| 12 | 用户配额耗尽只影响本人 | P5-T10 |
+| 12 | 用户配额耗尽只影响本人 | P5-T10，压测中复验 P9-T09 |
 
 ---
 

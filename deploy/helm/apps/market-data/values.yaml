@@ -18,3 +18,15 @@ k8sNative:
       resources: [leases]
       # fabric8 renews the Lease with PATCH (without it the leader loses the Lease every lease-duration).
       verbs: [get, create, update, patch]
+# Holds the browser WebSockets: with 2000 connections the RSS peaked at 716 MiB of the default 768 MiB (P9-T09).
+# 1 GiB = 512 MiB heap + 512 MiB outside it.
+resources:
+  limits: {memory: 1Gi}
+# Scaling triggers (design.md 10.4, per replica: browser WebSocket connections > 2000; CPU > 700m per Pod, 70% of the limit); the replica range is in the environment file.
+autoscaling:
+  triggers:
+    - type: prometheus
+      name: ws-connections
+      query: sum(push_ws_connections_current{namespace="ct-app",application="market-data"})
+      threshold: 2000
+    - {type: cpu, averageValue: 700m}

@@ -18,6 +18,14 @@ envoy:
     requests: {memory: 64Mi, cpu: 50m}
     limits: {memory: 256Mi}
 
+# Circuit breaker of Envoy towards the gateway (route app). Envoy's default allows 1024 connections and 1024 parallel
+# requests per backend; every browser WebSocket holds one of each for its lifetime, so about 1000 connected pages
+# left the API requests queued until the 15 s timeout (504; P9-T09 load test, 2000 WebSockets). Pending stays 1024.
+appCircuitBreaker:
+  maxConnections: 16384
+  maxParallelRequests: 16384
+  maxPendingRequests: 1024
+
 # Routes by path; each is an HTTPRoute in the namespace of its backend.
 routes:
   # Frontend and API (ct-app): the gateway's paths, everything else to web (single-page application).

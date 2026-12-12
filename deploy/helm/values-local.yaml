@@ -6,6 +6,11 @@
 # live in the Charts, the same in every environment.
 environment: local
 
+# Traffic thresholds (prometheus, kafka) times 0.1 here (user decision, 2026-12-12, P9-T09): through the gateway's
+# per-user limit one machine reaches about 30 requests/s per service, far from the design's 100-300 per replica.
+# CPU (700m per Pod) is not scaled. values-ec2.yaml keeps the design thresholds.
+autoscalingThresholdFactor: 0.1
+
 services:
   gateway:
     autoscaling: { minReplicas: 1, maxReplicas: 3 }

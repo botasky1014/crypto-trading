@@ -4,10 +4,11 @@ Returns YAML; use: $v := include "library.values" . | fromYaml
 */}}
 {{- define "library.values" -}}
 {{- $v := include "library.defaults" . | fromYaml -}}
-{{- $chart := omit (deepCopy .Values) "services" "image" "secretsChecksum" -}}
+{{- $chart := omit (deepCopy .Values) "services" "image" "secretsChecksum" "autoscalingThresholdFactor" -}}
 {{- $v = mergeOverwrite $v $chart -}}
 {{- with .Values.image }}{{ $v = mergeOverwrite $v (dict "image" (deepCopy .)) }}{{ end -}}
 {{- with .Values.secretsChecksum }}{{ $_ := set $v "secretsChecksum" . }}{{ end -}}
+{{- with .Values.autoscalingThresholdFactor }}{{ $_ := set $v.autoscaling "thresholdFactor" . }}{{ end -}}
 {{- $env := index (.Values.services | default dict) .Chart.Name | default dict -}}
 {{- $v = mergeOverwrite $v (deepCopy $env) -}}
 {{- toYaml $v -}}
@@ -51,6 +52,10 @@ application*.yml files fix for Compose (localhost).
 - {name: VAULT_ADDR, value: "http://vault.ct-infra:8200"}
 {{- else if eq . "database" }}
 - {name: DB_HOST, value: postgres-rw.ct-infra}
+# Every replica keeps its own pool: 5 connections at most, 1 when idle (user decision, 2026-12-12, P9-T09), so
+# scaling out does not exhaust PostgreSQL (10 each, idle included, got it OOMKilled). Compose keeps application.yml's.
+- {name: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE, value: "5"}
+- {name: SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE, value: "1"}
 {{- else if eq . "keycloak" }}
 # Tokens carry the public issuer (KC_HOSTNAME of deploy/helm/infra: Envoy Gateway's /auth, P9-T06); the keys and
 # the token endpoint are fetched inside the cluster. With both set, Spring Boot checks `iss` and reads the keys from

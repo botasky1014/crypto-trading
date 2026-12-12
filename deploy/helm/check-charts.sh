@@ -48,8 +48,6 @@ for chart in "$HELM_DIR"/apps/*/; do
     autoscaling:
       minReplicas: 2
       maxReplicas: 3
-      triggers:
-        - {type: cpu, metricType: Utilization, metadata: {value: "70"}}
     k8sNative:
       enabled: true
     networkPolicy:

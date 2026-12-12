@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Without this Gatling logs at DEBUG: every request with its headers, bearer tokens included. -->
+<configuration>
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{HH:mm:ss.SSS} [%-5level] %logger{15} - %msg%n%rEx</pattern>
+    </encoder>
+    <immediateFlush>false</immediateFlush>
+  </appender>
+  <!-- Failed requests in short form; TRACE would print them in full. -->
+  <logger name="io.gatling.http.engine.response" level="INFO"/>
+  <root level="WARN">
+    <appender-ref ref="CONSOLE"/>
+  </root>
+</configuration>

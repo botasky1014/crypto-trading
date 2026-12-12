@@ -3,6 +3,11 @@
 ports:
   - {name: http, port: 8080}
 platform: [nacos, keycloak]
+# Every request and every browser WebSocket passes through here: under the P9-T09 load test the heap reached its
+# 384 MiB maximum (limit 768 MiB) and the Pod was OOMKilled (Netty's direct buffers come on top); at 1 GiB the RSS
+# peaked at 968 MiB. 1280 MiB = 640 MiB heap + 640 MiB outside it.
+resources:
+  limits: {memory: 1280Mi}
 secretEnv:
   - NACOS_SERVICE_PASSWORD
   - REDIS_PASSWORD
@@ -16,3 +21,11 @@ env:
 # k8s-native experiment (P9-T08): this service can run with profile k8s-native (library k8sNative).
 k8sNative:
   available: true
+# Scaling triggers (design.md 10.4, per replica: requests > 300 QPS; CPU > 700m per Pod, 70% of the limit); the replica range is in the environment file.
+autoscaling:
+  triggers:
+    - type: prometheus
+      name: http-requests-per-second
+      query: sum(rate(http_server_requests_seconds_count{namespace="ct-app",application="gateway"}[1m]))
+      threshold: 300
+    - {type: cpu, averageValue: 700m}

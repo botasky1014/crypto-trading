@@ -440,3 +440,25 @@ P9-T07 推送后，CI 部署 `5992e09`：全部服务同时换镜像，新旧 Po
 
 - 合计多约 60 MiB（fabric8 客户端、Vert.x、ConfigMap 的 Watch；market-data 还有 Lease 选举），在单次读数的波动范围附近。启动时间两种模式相同（10.7–17.7 秒）。requests（480 Mi）不用改。
 - k8s-native 下 Nacos 不再被使用（注册的服务为 0），实验没有删掉它；如果真的换过去，可以省掉 Nacos 的约 0.7 GiB（P9-T03）。
+
+## P9-T09：压测中的内存（2026-12-12）
+
+同一台 Linux aarch64 主机（16 CPU、30 GiB）的 k3d，不是本机 Mac。最后一轮压测（第 6 轮，10:28–10:41 UTC：60 个交易员、781 请求/秒、300 个运行中的策略，同时 2000 个 WebSocket）中各容器的峰值，取所有副本中最大的一个（Prometheus `max_over_time`，cAdvisor `container_memory_rss` 近似 `anon`；堆为 `jvm_memory_used_bytes{area="heap"}`）。镜像 `MaxRAMPercentage=50`：
+
+| 容器 | RSS 峰值 | 堆峰值 / 堆上限 | 限额 |
+| --- | --- | --- | --- |
+| gateway | 907 MiB | 432 / 618 MiB | 1280 MiB |
+| market-data | 766 MiB | 347 / 494 MiB | 1 GiB |
+| ledger | 624 MiB | 167 / 371 MiB | 768 MiB |
+| strategy | 600 MiB | 173 / 371 MiB | 768 MiB |
+| order | 577 MiB | 160 / 371 MiB | 768 MiB |
+| account | 482 MiB | 122 / 371 MiB | 768 MiB |
+| risk | 419 MiB | 93 / 371 MiB | 768 MiB |
+| audit-service | 413 MiB | 99 / 371 MiB | 768 MiB |
+| PostgreSQL | 316 MiB（连接峰值 97 个） | — | 1 GiB |
+| KEDA（operator + metrics-apiserver + webhooks） | 52 + 37 + 13 MiB | — | — |
+
+- **前 5 轮其实是 75% 的镜像：** `deploy/k3d/install-apps.sh` 的本地镜像标签只按镜像层计算，Jib `jvmFlags` 改成 50% 只改了镜像配置、层不变，节点上一直是 75% 的旧镜像（Pod 里 `JAVA_TOOL_OPTIONS` / 进程参数可以确认）。第 5 轮时 gateway RSS 968 MiB（1 GiB 限额，堆上限 768 MiB）、market-data 716 MiB（768 MiB，堆上限 576 MiB），离限额都只有 50 多 MiB。修复（标签含镜像配置）后重新部署，并按用户决定把 gateway 调到 1280 MiB、market-data 调到 1 GiB（`deploy/helm/apps/<服务>/values.yaml` 的 `resources.limits`），第 6 轮最小余量 258 MiB（market-data）。
+- **之前的 OOMKilled（已解决，用户决定）：** 第一轮 PostgreSQL 在 512 MiB 限额下被 OOMKilled 4 次（扩容后 171 个连接，每个副本 Hikari 10 个空闲连接），market-data 在 640 MiB 下被 OOMKilled（`MaxRAMPercentage=75`，堆上限 480 MiB + 堆外 160–241 MiB）；改为 Hikari 每副本最多 5、空闲 1，PostgreSQL 1 GiB，JVM 50% + 768 MiB。gateway 在 768 MiB（75%）下堆到 399 MiB 时被 OOMKilled（Netty 的直接内存在堆外）。
+- gateway 和 market-data 的堆外比其他服务大（gateway 约 475 MiB、market-data 约 420 MiB，其他 400–460 MiB 含页表和线程栈），随连接数增长；WebSocket 更多时先看这两个。
+- KEDA 三个组件合计约 100 MiB；扩到最大副本时应用多用约 4–5 GiB，requests 仍按 480 Mi 计算。

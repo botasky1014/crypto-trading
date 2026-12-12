@@ -7,6 +7,13 @@ spring:
       host: localhost
       port: 6379
   # Compose `mq` (P3-T01); services run on the host. Client settings come from libs/common-kafka.
+  # Callers of lb:// (gateway routes, internal HTTP clients) keep a service's instance list at most 5 s (default 35 s):
+  # a stopping replica leaves Nacos and keeps serving for spring.cloud.nacos.discovery.graceful-shutdown-wait-time
+  # (10 s) only, so a longer cache sent requests to it after it closed (P9-T09, scale-down).
+  cloud:
+    loadbalancer:
+      cache:
+        ttl: 5s
   kafka:
     bootstrap-servers: localhost:9092
 # Apicurio Registry REST API v3 (served through the console's proxy, docs/verification/compatibility.md

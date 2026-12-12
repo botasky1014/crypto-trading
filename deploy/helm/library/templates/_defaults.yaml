@@ -24,9 +24,11 @@ secretEnv: []
 env: {}
 # Requests = measured use (anon 320-494 MiB per Spring service, measured 2026-12-11, docs/verification/memory.md P9-T06): heap ~130 MiB committed, the rest is
 # Metaspace (~150 MiB), code cache and native memory, so a smaller heap would not shrink it much.
+# Limit 768 MiB with the images' MaxRAMPercentage=50 (user decision, 2026-12-12, P9-T09): heap at most 384 MiB (peak
+# 212 MiB under load), 384 MiB for the rest (measured 160-241 MiB non-heap). 75% of 640 MiB got busy Pods OOMKilled.
 resources:
   requests: {cpu: 100m, memory: 480Mi}
-  limits: {cpu: "1", memory: 640Mi}
+  limits: {cpu: "1", memory: 768Mi}
 # Spring Boot shuts down gracefully (up to 30 s, spring.lifecycle.timeout-per-shutdown-phase); the preStop pause
 # lets endpoints and the gateway's load balancer drop the Pod first (design.md 10.3 / 10.5).
 preStopSeconds: 10
@@ -35,8 +37,20 @@ terminationGracePeriodSeconds: 50
 autoscaling:
   minReplicas: 1
   maxReplicas: 1
-  # KEDA triggers (design.md 10.4, set in P9-T09); without triggers there is no ScaledObject.
+  # KEDA triggers (design.md 10.4, P9-T09): the application Chart lists them, the thresholds are per replica and the
+  # same in every environment; without triggers there is no ScaledObject. Each entry is one of
+  #   {type: cpu, averageValue: 700m}                              metrics-server, CPU per Pod (70% of the limit)
+  #   {type: prometheus, name: <trigger name>, query: <PromQL>, threshold: <per replica>}
+  #   {type: kafka, topic: <topic>, consumerGroup: <group>, lagThreshold: <per replica>}
+  # and _scaledobject.tpl turns it into KEDA's form with the addresses below. The CPU fallback is an absolute value,
+  # not a percentage of the 100m request (user decision, 2026-12-12, P9-T09): an idle service already uses 10-114m.
   triggers: []
+  # Multiplies the prometheus and kafka thresholds (not cpu). The environment file sets it with its top-level key
+  # `autoscalingThresholdFactor` (values-local: one machine cannot reach the design's per-replica traffic).
+  thresholdFactor: 1
+  # Where KEDA reads (P9-T07 Prometheus, P9-T03 Kafka); same names in local and EC2.
+  prometheusAddress: http://prometheus-operated.ct-obs.svc:9090
+  kafkaBootstrapServers: kafka-kafka-bootstrap.ct-infra.svc:9092
 metrics:
   enabled: true
   path: /actuator/prometheus

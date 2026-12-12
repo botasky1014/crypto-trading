@@ -6,6 +6,10 @@ automated:
 syncOptions:
   - CreateNamespace=true
   - ServerSideApply=true
+  {{- if .skipDryRunOnMissingResource }}
+  # A CRD of the same wave (e.g. ServiceMonitor) may not exist yet: apply and retry instead of failing the dry run.
+  - SkipDryRunOnMissingResource=true
+  {{- end }}
 retry:
   limit: 5
   backoff: {duration: 10s, factor: 2, maxDuration: 3m}

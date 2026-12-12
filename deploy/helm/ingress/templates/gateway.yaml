@@ -38,7 +38,9 @@ spec:
     - name: https
       protocol: HTTPS
       port: 443
-      hostname: {{ .Values.host | quote }}
+      # No hostname on the listener: it would make Envoy require that name in SNI, and TLS clients send no SNI for
+      # a name without a dot (netty, the JDK: the Gatling load tests of P9-T09, `openssl s_client` without
+      # -servername), so their handshake was dropped. The routes still match on the host (HTTPRoute hostnames).
       tls:
         mode: Terminate
         certificateRefs:

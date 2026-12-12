@@ -12,3 +12,12 @@ secretEnv:
 # k8s-native experiment (P9-T08): this service can run with profile k8s-native (library k8sNative).
 k8sNative:
   available: true
+# Scaling triggers (design.md 10.4, per replica: running strategy instances > 200; CPU > 700m per Pod, 70% of the limit); the replica range is in the environment file.
+autoscaling:
+  triggers:
+    # Each instance reports the runners it owns (HRW); their sum is the number of RUNNING instances.
+    - type: prometheus
+      name: running-strategies
+      query: sum(strategy_runners_active{namespace="ct-app",application="strategy"})
+      threshold: 200
+    - {type: cpu, averageValue: 700m}

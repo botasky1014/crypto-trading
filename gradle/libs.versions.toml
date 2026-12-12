@@ -42,6 +42,9 @@ node-gradle = "7.1.0"
 # On the build-logic classpath (not a [plugins] alias): a plugin loaded per project gets its own class
 # loader, which breaks Spotless' shared build service.
 jib = "3.5.5"
+# Source: https://plugins.gradle.org/plugin/io.gatling.gradle (checked 2026-12-12; latest 3.16.1, which also picks
+# Gatling 3.16.1 itself). Load tests in perf/ (P9-T09); on the build-logic classpath like Jib.
+gatling-gradle-plugin = "3.16.1"
 # Source: https://repo1.maven.org/maven2/org/apache/avro/avro/ (checked 2026-12-06; latest 1.12.x). Must match the
 # Avro version of the Apicurio serde (apicurio-registry 3.3.6 pom: avro.version 1.12.2), and the code generator
 # in build-logic is pinned to it too, so generated classes and the runtime library are the same release.
@@ -140,6 +143,7 @@ gradle-avro-plugin = { module = "com.github.davidmc24.gradle.plugin:gradle-avro-
 spring-cloud-contract-gradle-plugin = { module = "org.springframework.cloud:spring-cloud-contract-gradle-plugin", version.ref = "spring-cloud-contract" }
 protobuf-gradle-plugin = { module = "com.google.protobuf:protobuf-gradle-plugin", version.ref = "protobuf-gradle-plugin" }
 avro-compiler = { module = "org.apache.avro:avro-compiler", version.ref = "avro" }
+gatling-gradle-plugin = { module = "gradle.plugin.io.gatling.gradle:gatling-gradle-plugin", version.ref = "gatling-gradle-plugin" }
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }

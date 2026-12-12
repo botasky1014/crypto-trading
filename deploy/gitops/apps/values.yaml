@@ -4,7 +4,7 @@
 mainRepo: https://github.com/botasky1014/crypto-trading.git
 imageRegistry: ghcr.io/botasky1014/crypto-trading
 
-# Operators and controllers, from their official charts (sync wave -3 / -2). `chart` for a Helm repository; an
+# Operators and controllers, from their official charts (sync wave -3 / -2; KEDA -1). `chart` for a Helm repository; an
 # oci:// repoURL is the chart itself (Argo CD 3.1+, needs `path: .`). Versions and sources: CNPG and Strimzi as in
 # deploy/k3d/install-infra.sh; cert-manager and Envoy Gateway checked 2026-12-10 (P9-T06).
 operators:
@@ -60,6 +60,28 @@ operators:
       deployment:
         envoyGateway:
           resources: {requests: {memory: 64Mi, cpu: 50m}, limits: {memory: 256Mi}}
+
+  # KEDA (design.md 10.4, P9-T09): the ScaledObjects of the applications (wave 0) need its CRDs. Source:
+  # https://kedacore.github.io/charts (2.21.1 latest, checked 2026-12-12). The operator's metrics (keda_scaler_*,
+  # Autoscaling dashboard) through a ServiceMonitor; the metrics server serves the external metrics to the HPAs.
+  # Wave -1 with the observability stack, which brings the ServiceMonitor CRD (waves wait for health: at -2 a fresh
+  # cluster would never get there).
+  - name: keda
+    repoURL: https://kedacore.github.io/charts
+    chart: keda
+    version: 2.21.1
+    namespace: keda
+    wave: -1
+    skipDryRunOnMissingResource: true
+    values:
+      prometheus:
+        operator:
+          enabled: true
+          serviceMonitor: {enabled: true}
+      resources:
+        operator: {requests: {memory: 128Mi, cpu: 50m}, limits: {memory: 512Mi}}
+        metricServer: {requests: {memory: 96Mi, cpu: 50m}, limits: {memory: 512Mi}}
+        webhooks: {requests: {memory: 48Mi, cpu: 10m}, limits: {memory: 256Mi}}
 
 # Observability (deploy/helm/observability, P9-T07): its own Applications for the official charts, with the
 # middleware (both read the environment file deploy/helm/values-<env>.yaml).

@@ -1,0 +1,52 @@
+// Gatling load tests (perf/, P9-T09): simulations in src/gatling/java, run with
+//   ./gradlew :perf:gatlingRun --simulation <class>
+// Not crypto-trading.java-conventions: its version platform (the Spring Boot BOM) would pin Gatling's own Netty and
+// Jackson, and Error Prone / NullAway do not suit the DSL's lambdas. JDK, Spotless and the no-Chinese rule are the
+// same as everywhere else.
+plugins {
+    id 'java'
+    id 'com.diffplug.spotless'
+    id 'io.gatling.gradle'
+}
+
+def catalog = extensions.getByType(VersionCatalogsExtension).named('libs')
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(catalog.findVersion('java').get().requiredVersion)
+        vendor = JvmVendorSpec.ADOPTIUM
+    }
+}
+
+spotless {
+    java {
+        target 'src/*/java/**/*.java'
+        palantirJavaFormat(catalog.findVersion('palantir-java-format').get().requiredVersion)
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+}
+
+// Settings and secrets from the environment, then the repository's .env.local (like bootRun): PERF_* sizes the load,
+// KEYCLOAK_ADMIN_PASSWORD and PERF_USER_PASSWORD create and sign in the test users. Read when the task runs.
+def envFile = isolated.rootProject.projectDirectory.file('.env.local').asFile
+tasks.named('gatlingRun') {
+    nonInteractive = true
+    doFirst {
+        def env = new LinkedHashMap<String, Object>(System.getenv())
+        if (envFile.isFile()) {
+            envFile.readLines().each { line ->
+                def matcher = line =~ /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/
+                if (matcher.matches() && !env.containsKey(matcher.group(1))) {
+                    env.put(matcher.group(1), matcher.group(2))
+                }
+            }
+        }
+        environment = env
+    }
+}
+
+// `./gradlew build` compiles the simulations, so API changes that break them show up at once.
+tasks.named('check') {
+    dependsOn tasks.named('gatlingClasses')
+}

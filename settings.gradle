@@ -36,5 +36,8 @@ include 'services:account', 'services:gateway', 'services:market-data', 'service
 // talks to Alpaca or the mock (P2-T08).
 include 'tools:alpaca-mock', 'tools:alpaca-probe', 'tools:observability-probe'
 
+// Gatling load tests against k3d (P9-T09, key scenarios 10 and 12); run by hand, not part of `build`'s checks.
+include 'perf'
+
 // Vue frontend, built with pnpm through the node-gradle plugin (P1-T06).
 include 'web'

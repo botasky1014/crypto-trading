@@ -65,7 +65,8 @@ ensure_env() {
         *) value="$(openssl rand -hex 16)" ;;
       esac
       # Drop an empty "KEY=" line if present, then append the generated value.
-      sed -i '' "/^${key}=\$/d" "$ENV_FILE"
+      # "-i.bak" is the in-place form both BSD (macOS) and GNU sed accept.
+      sed -i.bak "/^${key}=\$/d" "$ENV_FILE" && rm -f "$ENV_FILE.bak"
       printf '%s=%s\n' "$key" "$value" >>"$ENV_FILE"
       generated+=("$key")
     fi

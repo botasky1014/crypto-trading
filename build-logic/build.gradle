@@ -19,4 +19,6 @@ dependencies {
     implementation libs.protobuf.gradle.plugin
     // Spring Cloud Contract (P5-T10): producer tests and stubs from contracts, applied by crypto-trading.contract-test.
     implementation libs.spring.cloud.contract.gradle.plugin
+    // Gatling load tests (perf/, P9-T09), applied by crypto-trading.gatling.
+    implementation libs.gatling.gradle.plugin
 }

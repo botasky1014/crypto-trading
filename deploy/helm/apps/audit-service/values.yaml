@@ -10,3 +10,7 @@ secretEnv:
 # k8s-native experiment (P9-T08): this service can run with profile k8s-native (library k8sNative).
 k8sNative:
   available: true
+# Scaling triggers (design.md 10.4, per replica: audit.events consumer lag > 500); the replica range is in the environment file.
+autoscaling:
+  triggers:
+    - {type: kafka, topic: audit.events, consumerGroup: audit-service, lagThreshold: 500}

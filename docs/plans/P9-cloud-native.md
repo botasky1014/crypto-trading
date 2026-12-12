@@ -208,11 +208,17 @@
 
 **验证：** Grafana"弹性伸缩"大盘截图存档；压测报告存档到 `docs/verification/perf/`。
 
+**实现记录（2026-12-12）：**
+- 用户决定：只用 CPU 兜底、不用内存触发；KEDA 和可观测性手动安装验证，KEDA 加进 GitOps 仓库 `apps/values.yaml` 的 `operators`（wave -1，`skipDryRunOnMissingResource`）；压测中遇到 OOMKilled 后又决定：JVM `MaxRAMPercentage=50` + 限额 768 Mi（requests 仍 480 Mi），k3d 中 Hikari 每副本最多 5、空闲 1，PostgreSQL 限额 1 Gi，CPU 触发器用每个 Pod 700m 的绝对值，本地流量阈值乘 0.1（`autoscalingThresholdFactor`）；第 5 轮后 gateway 限额 1280 Mi、market-data 1 Gi。
+- Chart：应用 Chart 的 `autoscaling.triggers` 简写（cpu / prometheus / kafka）由库 Chart `_scaledobject.tpl` 转成 KEDA 触发器，扩缩容行为在同一模板；每个服务的触发器和查询见各自的 `values.yaml`（design.md 10.4）。gateway 限额 1280 Mi、market-data 1 Gi。`install-apps.sh` 的本地镜像标签改为按镜像层 + 镜像配置计算（原来只改 Jib `jvmFlags` 时不换镜像，前 5 轮都是 75% 的旧镜像）。入口 Chart：Gateway 监听器去掉 `hostname`（客户端对 `localhost` 不发 SNI），新增 `BackendTrafficPolicy` `app`（Envoy 到 gateway 的连接 / 并行请求上限 16384）。Nacos `common.yaml` 加 `spring.cloud.loadbalancer.cache.ttl: 5s`（缩容时不再连到已停止的副本；已有的 Nacos 要用 `ops` 账号补上）。
+- 压测：新模块 `perf`（约定插件 `crypto-trading.gatling`，Gatling 3.16.1），`ScalingSimulation`（交易员查询、下单、每人 5 个 MA_CROSS，perf-greedy 超 R05）和 `WebSocketSimulation`；测试用户经 Keycloak 管理 API 创建，登录用 client `web` 的授权码 + PKCE（原定的 `admin-cli` 密码模式签发的令牌没有 `sub` 和角色，所有接口 403），密码 `PERF_USER_PASSWORD`。
+- 记录：`docs/verification/perf/README.md`（方法、6 轮结果、发现与修复）、报告与大盘截图在同一目录；版本与问题见 compatibility.md P9-T09，内存见 memory.md P9-T09。
+
 **Checklist：**
-- [ ] 每个服务都有 ScaledObject
-- [ ] 场景 10、12 通过
-- [ ] 告警"Scaled to maximum"（P8-T08 只建了规则，本地没有 kube-state-metrics）演练：压测时把一个服务的 `maxReplicaCount` 调小，持续 10 分钟后触发，压测结束后恢复
-- [ ] 缩容平稳、无抖动
+- [x] 每个服务都有 ScaledObject：8 个服务（gateway、account、order、risk、strategy 用流量指标 + CPU，market-data 用 WebSocket 连接数 + CPU，ledger 用 `order.events` 积压 + 请求速率，audit-service 用 `audit.events` 积压），HPA `keda-hpa-<服务>`
+- [x] 场景 10、12 通过：第 6 轮（50% 堆的镜像，下单与 2000 个 WebSocket 同时）610,581 个请求、WebSocket 80,000 个请求，失败都是 0，没有 Pod 重启；扩缩容后 alpaca-mock 中 3,286 笔订单全部存在且成交量一致，分录之和为 0、余额与分录一致；perf-greedy 1,394 笔被 R05 拒绝，交易员 3,286 笔全部成交、没有一笔被拒。第 5 轮（mock 没有重启）对账差额只变化了手续费估算误差（6.058 USD = ledger 估算 − mock `CFEE`）
+- [x] 告警"Scaled to maximum"演练：第 2 轮把 gateway 的 `maxReplicas` 调到 2，08:44 到达上限，08:54:20 Alerting，08:55:02 恢复为 3
+- [x] 缩容平稳、无抖动：第 6 轮负载停止后，各服务在指标降下来 5 分钟后开始缩容，每个服务每分钟最多减 1，10:51:30 全部回到最小值（order 等提交积压清空后最后缩），没有缩了又扩（LoadBalancer 缓存修复后）
 
 ---
 

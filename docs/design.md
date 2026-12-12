@@ -1287,31 +1287,34 @@ Compose profile：
 
 **所有后台服务**都配置 HPA，在 k3d 中生效（Compose 不支持自动扩缩容）：
 
-- **资源指标：** metrics-server 的 CPU、内存使用率，作为兜底。
+- **资源指标：** metrics-server 的 CPU，作为兜底，按每个 Pod 的绝对值（700m，即 1 核限额的 70%）而不是 requests 的百分比（用户决定，2026-12-12，P9-T09：requests 只有 100m，服务空闲就有 10–114m）。内存不作扩容指标（用户决定，2026-12-12，P9-T09）：JVM 堆按 `MaxRAMPercentage` 预留、GC 后也不归还，Spring 服务空闲时内存就在 requests 的 70%–105%，按内存扩容会一直停在最大副本、且缩不回来；内存只用 requests / limits 约束。
 - **流量指标：** KEDA 从 Prometheus 读取请求速率、WebSocket 连接数，或直接读取 Kafka 消费积压。
 - 任一指标超过阈值即扩容（取各指标计算结果的最大值）。
 
-本地受 16GB 内存限制，副本范围按"本地值"配置（`values-local.yaml`），目的是**验证扩缩容机制**；需要按"设计值"验证时到备用 EC2 上运行（`values-ec2.yaml`，见 10.6）。
+本地受 16GB 内存限制，副本范围按"本地值"配置（`values-local.yaml`），流量阈值取下表的 0.1 倍（`autoscalingThresholdFactor`，用户决定，2026-12-12，P9-T09：一台机器经网关的每用户限流只能产生每个服务约 30 QPS），目的是**验证扩缩容机制**；需要按"设计值"验证时到备用 EC2 上运行（`values-ec2.yaml`，见 10.6）。
 
 | 服务 | 本地副本 | 设计副本 | 扩容指标（每副本阈值） | 说明 |
 | --- | --- | --- | --- | --- |
-| gateway | 1–3 | 2–10 | 请求速率 > 300 QPS；CPU > 70% | 无状态 |
-| account | 1–2 | 2–6 | 请求速率 > 100 QPS；CPU > 70% | 无状态（重置 Saga 状态在数据库） |
-| market-data | 1–3 | 2–6 | 浏览器 WebSocket 连接 > 2000；CPU > 70% | 只有 Leader 接入行情；扩容提升推送与查询能力；Kafka Streams 任务随实例重新分配 |
-| order | 1–3 | 2–6 | 请求速率 > 100 QPS；CPU > 70% | 只有 Leader 持有成交回报连接；扩容提升下单与查询能力 |
-| risk | 1–3 | 2–8 | gRPC 请求速率 > 500 QPS；CPU > 70% | 无状态 |
+| gateway | 1–3 | 2–10 | 请求速率 > 300 QPS；CPU > 700m | 无状态 |
+| account | 1–2 | 2–6 | 请求速率 > 100 QPS；CPU > 700m | 无状态（重置 Saga 状态在数据库） |
+| market-data | 1–3 | 2–6 | 浏览器 WebSocket 连接 > 2000；CPU > 700m | 只有 Leader 接入行情；扩容提升推送与查询能力；Kafka Streams 任务随实例重新分配 |
+| order | 1–3 | 2–6 | 请求速率 > 100 QPS；CPU > 700m | 只有 Leader 持有成交回报连接；扩容提升下单与查询能力 |
+| risk | 1–3 | 2–8 | gRPC 请求速率 > 500 QPS；CPU > 700m | 无状态 |
 | ledger | 1–3 | 2–6 | `order.events` 消费积压 > 1000；请求速率 > 200 QPS | 消费类副本数 ≤ 分区数（6） |
-| strategy | 1–3 | 2–6 | 运行中策略实例 > 200；CPU > 70% | 扩缩容触发策略实例按 HRW 迁移，接管方从快照恢复 |
+| strategy | 1–3 | 2–6 | 运行中策略实例 > 200；CPU > 700m | 扩缩容触发策略实例按 HRW 迁移，接管方从快照恢复 |
 | audit-service | 1–2 | 1–6 | `audit.events` 消费积压 > 500 | 每分区一条哈希链，副本数 ≤ 分区数（6） |
 
 **扩缩容行为：**
 
 - 扩容：稳定窗口 0 秒，每 30 秒最多翻倍。
 - 缩容：稳定窗口 5 分钟，每分钟最多减少 1 个副本，避免抖动和频繁触发策略实例迁移。
-- 每个服务设置 CPU / 内存 requests 与 limits；JVM `-XX:MaxRAMPercentage=75`。
+- 每个服务设置 CPU / 内存 requests 与 limits；JVM `-XX:MaxRAMPercentage=50`，Spring 服务限额 768 MiB（堆 384 MiB，堆外 160–250 MiB），gateway 1280 MiB、market-data 1 GiB（所有请求、WebSocket 经过它们，Netty 直接内存在堆外）（用户决定，2026-12-12，P9-T09：原来的 75% + 640 MiB 在压测中被 OOMKilled）。
+- 每个副本有自己的数据库连接池：k3d 中每个副本最多 5 个、空闲 1 个，扩容到最大副本时 PostgreSQL 的连接和内存仍在限额内（P9-T09，原来每个副本 10 个空闲连接让 PostgreSQL OOMKilled）。
+- 缩容时调用方不能再用停止中的副本：服务停机时先从 Nacos 注销、等 10 秒再停止接收请求，调用方的实例缓存 5 秒（P9-T09）。
 - 新副本 readiness 通过后才接收流量。不使用 JDK 25 AOT 缓存：生成缓存需要连着中间件做一次训练运行，Jib 无法支持，而服务启动只需两三秒，收益不抵成本（用户决定，2026-12-10，P9-T01；实测见 `docs/verification/compatibility.md` P9-T01）。
 - Leader 故障切换测试时，临时把 market-data、order 的最小副本设为 2。
 - 压测（Gatling，小规模）时在"弹性伸缩"大盘观察扩容与缩容，作为 P9 验收项。
+- 实现（P9-T09）：每个服务的 KEDA ScaledObject 由库 Chart 按应用 Chart 的 `autoscaling.triggers` 生成（cpu / prometheus / kafka 三种），HPA 名 `keda-hpa-<服务>`；压测在 `perf/`，记录在 `docs/verification/perf/`。
 
 ### 10.5 零停机要点
 
