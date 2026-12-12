@@ -1,0 +1,2 @@
+org.springframework.boot.EnvironmentPostProcessor=\
+com.cryptotrading.common.k8snative.K8sNativeDefaults

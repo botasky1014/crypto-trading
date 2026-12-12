@@ -1,6 +1,7 @@
 // Leader election with a fencing epoch (design.md 5.2.2), shared by market-data and order: Spring
 // Integration's LockRegistryLeaderInitiator over a JDBC lock (table INT_LOCK), an epoch per role that grows
 // with every election (table leader_epoch), LeaderGrantedEvent / LeaderRevokedEvent, @LeaderOnly, metrics.
+// In the k8s-native experiment (P9-T08) a Kubernetes Lease replaces the JDBC lock; the epoch stays in leader_epoch.
 // The tables are created by the service's Flyway migration (db/fragments/leader.sql of this library).
 // Activated through Spring Boot auto-configuration when the service has a DataSource.
 plugins {
@@ -15,9 +16,13 @@ dependencies {
     api 'org.springframework.integration:spring-integration-jdbc'
     api 'org.springframework.boot:spring-boot-starter-jdbc'
     compileOnly 'io.micrometer:micrometer-core'
+    // The k8s-native experiment (P9-T08): LeaseLeaderElection listens to Spring Cloud Kubernetes' leader events. A
+    // service that elects through a Lease adds spring-cloud-kubernetes-fabric8-leader itself (market-data).
+    compileOnly 'org.springframework.cloud:spring-cloud-kubernetes-commons'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'io.micrometer:micrometer-core'
+    testImplementation 'org.springframework.cloud:spring-cloud-kubernetes-commons'
 
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-flyway'

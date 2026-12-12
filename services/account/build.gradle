@@ -12,6 +12,10 @@ dependencies {
     implementation project(':libs:common-web')
     implementation project(':libs:common-mybatis')
     implementation project(':libs:common-observability')
+    // k8s-native experiment (P9-T08): ConfigMaps instead of Nacos when the profile is active, off otherwise.
+    implementation project(':libs:common-k8s-native')
+    // lb://<service> through Kubernetes Services in the k8s-native profile.
+    runtimeOnly 'org.springframework.cloud:spring-cloud-kubernetes-fabric8-loadbalancer'
     // Opening the user's account in ledger (P4-T05): ledger's internal API contract, client_credentials tokens
     // (common-web InternalHttpClients), service discovery, and the client secret from Vault.
     implementation project(':libs:ledger-api')

@@ -16,7 +16,8 @@ class EpochCandidateTest {
     final LeaderState state = new LeaderState("market-data");
     final List<Object> events = new ArrayList<>();
     final LeaderIdentity identity = new LeaderIdentity("0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9", "host:1/0b1c");
-    final EpochCandidate candidate = new EpochCandidate(identity, state, epochs, events::add);
+    final EpochCandidate candidate =
+            new EpochCandidate(identity, new LeaderTerms(identity, state, epochs, events::add));
     final Context context = mock(Context.class);
 
     @Test

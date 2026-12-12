@@ -668,3 +668,19 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **Redis AOF 尾部损坏：** 节点非正常重启后 Redis 起不来（`Bad file format reading the append only file ... at offset 34984028`，尾部 3,396 字节是写了一半的命令），market-data、risk 因此不就绪。先把 `appendonlydir` 备份到同一个卷的 `aof-backup-p9t07/`，再用一个临时 Pod 执行 `redis-check-aof --fix`（截掉不完整的尾部）后恢复。
 - **过载后 Envoy 不就绪：** 节点 CPU 打满约 10 分钟后，Envoy 代理连上控制器却一直不就绪（Gateway `Programmed=False AddressNotAssigned`，入口 TLS 握手失败），删除代理 Pod 后几秒恢复。P9-T06 中的同一现象是自行恢复的。
 - **Pod 内诊断：** 见 `docs/operations/diagnostics.md` 2.2 / 3.4。要点：临时容器的内存算在 Pod 的限制里（实测 order 被 OOMKilled）；`kubectl patch pod --subresource resize` 原地改限制不重启（k3s 1.37）；Arthas 的 JVM 把 `/proc/1/root/tmp/...` 解析成 `/tmp/...`，所以 Arthas 要放在两个容器的同一路径。
+
+## P9-T08：Spring Cloud Kubernetes 5.0.5（2026-12-12）
+
+版本：Spring Cloud 2025.1.5 BOM 中的 Spring Cloud Kubernetes 5.0.5（fabric8 客户端 7.4.1，HTTP 客户端 Vert.x），不单独写版本。用到的模块：`spring-cloud-starter-kubernetes-fabric8-config`（`libs/common-k8s-native`）、`-fabric8-loadbalancer`（调用方）、`-fabric8-leader`（market-data）；common-leader 只 `compileOnly` `spring-cloud-kubernetes-commons`（`StartLeadingEvent` / `StopLeadingEvent`）。对比结果见 `docs/experiments/k8s-native.md`。
+
+- **只在 profile 下生效：** 所有自动配置都带 `@ConditionalOnCloudPlatform(KUBERNETES)`，Pod 里默认就满足（`KUBERNETES_SERVICE_HOST`）。`K8sNativeDefaults` 在没有 profile 时设 `spring.main.cloud-platform=none`；这也会关掉 Spring Boot 在 Kubernetes 上自动打开的探针和 `X-Forwarded-*`，它们分别由 common-observability、common-web 显式打开，所以默认部署不受影响。
+- **Nacos 导入放进 profile 文档：** Spring Cloud Alibaba 的 `NacosConfigDataMissingEnvironmentPostProcessor` 在 Nacos 配置打开却没有 `nacos:` 导入时让启动失败，所以 Nacos 的导入写在 `on-profile: "!k8s-native"` 的文档里，`K8sNativeDefaults`（顺序 = 配置导入 + 1，早于它）在 profile 下关闭 Nacos 配置。
+- **ConfigMap 的格式：** 只有一个 `*.yaml` 键的 ConfigMap 不论键名都按 YAML 展开，所以直接用 Nacos 的 Data ID 作键名、文件原样放入。
+- **配置导入的客户端过早关闭：** `kubernetes:` 导入创建的客户端注册为单例 `configKubernetesClient`，在 `ContextClosedEvent` 时关闭，早于 bean 销毁；Leader 选举在 `@PreDestroy` 中释放 Lease 失败（没有日志），计划内切换要等 Lease 过期。`K8sNativeClientAutoConfiguration` 另建 `@Primary` 客户端解决。
+- **fail-fast 与重载：** `fail-fast: true` 且有 spring-retry 时，ConfigMap 定位器被包装成 `ConfigDataRetryableConfigMapPropertySourceLocator`，Watch 的 bean（`@ConditionalOnBean(Fabric8ConfigMapPropertySourceLocator.class)`）不创建，改 ConfigMap 不生效。服务的 k8s-native 文档设 `retry.enabled: false`。这类属性要写在 `application.yml`：配置导入的解析器在 `K8sNativeDefaults` 之前读取它们。
+- **刷新方式：** `reload.strategy: refresh` 直接调 `ContextRefresher.refresh()`，不发 `RefreshEvent`（没有 `Refresh keys changed` 日志），但照样发 `EnvironmentChangeEvent`。
+- **Lease 的权限：** fabric8 续约用 PATCH，Role 要有 Lease 的 `get`、`create`、`update`、`patch`；少了 `patch` 时每次续约 403，Leader 每个租期失去一次。选举等 Pod 就绪（`waitForPodReady`）后才开始；`releaseOnCancel` 是打开的。
+- **LoadBalancer `SERVICE` 模式：** 按名称读同命名空间的 Service，端口取名为 `http` 的那个（库 Chart 的第一个端口就叫 `http`），地址是 Service 的 DNS 名，所以只需要 Service 的 `get` / `list`，不用读 EndpointSlice。
+- **Envoy Gateway 的 CRD Chart 不能用 `helm install`：** 没有 Argo CD 时手动装入口，`gateway-crds-helm` 1.10.1 的 Release Secret 超过 1 MiB（`Too long: may not be more than 1048576 bytes`），改为 `helm template ... | kubectl apply --server-side`（Argo CD 本来就是服务端应用）。
+- **切回默认时 Pod 建不出来：** 关掉实验后 Helm 删除了 ServiceAccount，但新的 ReplicaSet 仍引用它（`ReplicaFailure FailedCreate`，旧 Pod 继续运行，`rollout status` 超时）：应用删除 `serviceAccountName` 时，API Server 会从已废弃的 `serviceAccount` 字段把它补回来。库 Chart 在默认模式下显式写 `serviceAccountName: default`。
+- **本地前端镜像：** 对着 k3d 跑 E2E 时 web 镜像要 `--build-arg VITE_MODE=k8s`，默认构建的镜像指向 Compose 的地址，登录跳转不到 Keycloak。

@@ -31,7 +31,16 @@ spec:
         checksum/secrets: {{ . | quote }}
       {{- end }}
     spec:
+      {{- if include "library.k8sNativeActive" . }}
+      # k8s-native: Spring Cloud Kubernetes reads ConfigMaps, Services (and a Lease) with this account's token.
+      serviceAccountName: {{ include "library.name" $root }}
+      automountServiceAccountToken: true
+      {{- else }}
+      # Named explicitly: when an apply drops serviceAccountName, the API server copies it back from the deprecated
+      # serviceAccount field, and switching off k8s-native would leave Pods pointing at a deleted account.
+      serviceAccountName: default
       automountServiceAccountToken: false
+      {{- end }}
       enableServiceLinks: false
       terminationGracePeriodSeconds: {{ $v.terminationGracePeriodSeconds }}
       securityContext:
@@ -50,8 +59,11 @@ spec:
             - {name: {{ .name }}, containerPort: {{ .port }}, protocol: TCP}
             {{- end }}
           {{- $env := include "library.platformEnv" . | trim }}
-          {{- if or $env $v.secretEnv $v.env }}
+          {{- if or $env $v.secretEnv $v.env (include "library.k8sNativeActive" .) }}
           env:
+            {{- if include "library.k8sNativeActive" . }}
+            - {name: SPRING_PROFILES_INCLUDE, value: k8s-native}
+            {{- end }}
             {{- with $env }}
             {{- . | nindent 12 }}
             {{- end }}

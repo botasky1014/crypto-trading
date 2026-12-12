@@ -9,3 +9,6 @@ secretEnv:
   - DB_PASSWORD_STRATEGY
   - VAULT_ROLE_ID_STRATEGY
   - VAULT_SECRET_ID_STRATEGY
+# k8s-native experiment (P9-T08): this service can run with profile k8s-native (library k8sNative).
+k8sNative:
+  available: true

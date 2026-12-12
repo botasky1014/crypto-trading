@@ -3,7 +3,7 @@
 # (deploy/helm/apps/<name>, library chart deploy/helm/library) and waits until they are ready. Safe to run again.
 # The middleware must be there first (deploy/k3d/install-infra.sh). From P9-T05 Argo CD does this instead.
 #
-#   deploy/k3d/install-apps.sh [--env local|ec2] [--tag <tag>] [app...]
+#   deploy/k3d/install-apps.sh [--env local|ec2] [--tag <tag>] [--k8s-native] [app...]
 #
 #   app...      default: the 8 services, alpaca-mock and web (observability-probe only when named)
 #   --env       deploy/helm/values-<env>.yaml, default local
@@ -12,6 +12,10 @@
 #               docker build -t crypto-trading/web:dev web first. A local image is imported as
 #               crypto-trading/<app>:dev-<layers hash>, so a rebuilt image rolls the Deployment and an unchanged
 #               one does not.
+#   --k8s-native  the k8s-native experiment (P9-T08, docs/experiments/k8s-native.md): installs the ConfigMaps (chart
+#               deploy/helm/k8s-native) and runs the 8 services with Spring profile k8s-native (no Nacos, lb:// through
+#               Kubernetes Services, market-data's Leader through a Lease). Without it the services run on Nacos again
+#               and the ConfigMaps are removed.
 #
 # Secret app-secrets: the keys the charts list under secretEnv, values from .env.local (never in Git).
 set -euo pipefail
@@ -29,12 +33,14 @@ die() { echo "error: $*" >&2; exit 1; }
 
 environment=local
 tag=""
+k8s_native=false
 apps=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --env) [ $# -ge 2 ] || die "--env needs a value"; environment="$2"; shift ;;
     --tag) [ $# -ge 2 ] || die "--tag needs a value"; tag="$2"; shift ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --k8s-native) k8s_native=true ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "unknown argument: $1" ;;
     *) apps+=("$1") ;;
   esac
@@ -84,11 +90,19 @@ else
   done
 fi
 
-echo "==> Charts ($environment)"
+if [ "$k8s_native" = true ]; then
+  echo "==> ConfigMaps of the k8s-native experiment"
+  helm --kube-context "$CONTEXT" upgrade --install k8s-native "$ROOT_DIR/deploy/helm/k8s-native" \
+    --namespace "$NAMESPACE" >/dev/null
+  echo "k8s-native: revision $(helm --kube-context "$CONTEXT" -n "$NAMESPACE" history k8s-native --max 1 -o json | sed 's/.*"revision":\([0-9]*\).*/\1/')"
+fi
+
+echo "==> Charts ($environment$([ "$k8s_native" = true ] && echo ", k8s-native"))"
 for app in "${apps[@]}"; do
   helm dependency build "$APPS_DIR/$app" >/dev/null
   helm --kube-context "$CONTEXT" upgrade --install "$app" "$APPS_DIR/$app" --namespace "$NAMESPACE" \
-    --values "$VALUES_FILE" --set "secretsChecksum=$secrets_checksum" "${image_args[@]}" >/dev/null
+    --values "$VALUES_FILE" --set "secretsChecksum=$secrets_checksum" --set "k8sNative.enabled=$k8s_native" \
+    "${image_args[@]}" >/dev/null
   echo "$app: revision $(helm --kube-context "$CONTEXT" -n "$NAMESPACE" history "$app" --max 1 -o json | sed 's/.*"revision":\([0-9]*\).*/\1/')"
 done
 
@@ -96,5 +110,9 @@ echo "==> Waiting (up to $WAIT_TIMEOUT each)"
 for app in "${apps[@]}"; do
   kc -n "$NAMESPACE" rollout status "deployment/$app" --timeout="$WAIT_TIMEOUT"
 done
+if [ "$k8s_native" = false ] && helm --kube-context "$CONTEXT" -n "$NAMESPACE" status k8s-native >/dev/null 2>&1; then
+  echo "==> Removing the ConfigMaps of the k8s-native experiment"
+  helm --kube-context "$CONTEXT" -n "$NAMESPACE" uninstall k8s-native >/dev/null
+fi
 echo
 kc -n "$NAMESPACE" get pods

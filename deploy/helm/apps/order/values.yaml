@@ -12,3 +12,6 @@ secretEnv:
 env:
   # The risk Service of this namespace (Nacos order.yaml has static://localhost:9095 for Compose).
   SPRING_GRPC_CLIENT_CHANNEL_RISK_TARGET: static://risk:9095
+# k8s-native experiment (P9-T08): this service can run with profile k8s-native (library k8sNative).
+k8sNative:
+  available: true

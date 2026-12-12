@@ -40,6 +40,7 @@ public class ConfigServiceImpl implements ConfigService {
 
     @Override
     public List<ConfigSummary> list() {
+        requireEnabled();
         return properties.getManagedDataIds().stream()
                 .map(dataId -> read(dataId)
                         .map(c -> new ConfigSummary(dataId, true, c.md5(), c.modifiedAt()))
@@ -49,6 +50,7 @@ public class ConfigServiceImpl implements ConfigService {
 
     @Override
     public ConfigResponse get(String dataId) {
+        requireEnabled();
         requireManaged(dataId);
         return response(dataId, read(dataId));
     }
@@ -61,6 +63,7 @@ public class ConfigServiceImpl implements ConfigService {
             resourceId = "#dataId",
             reason = "#request.reason()")
     public ConfigResponse update(String dataId, UpdateConfigRequest request) {
+        requireEnabled();
         requireManaged(dataId);
         YamlCheck.requireValid(request.content());
         Optional<NacosConfig> current = read(dataId);
@@ -77,6 +80,14 @@ public class ConfigServiceImpl implements ConfigService {
         }
         log.info("Config {} updated: {}", dataId, request.reason());
         return response(dataId, read(dataId));
+    }
+
+    private void requireEnabled() {
+        if (!properties.isEnabled()) {
+            throw new BusinessException(
+                    AccountErrorCode.CONFIG_SERVICE_UNAVAILABLE,
+                    "The admin config API is off: the configuration is not in Nacos (k8s-native profile)");
+        }
     }
 
     private void requireManaged(String dataId) {

@@ -11,5 +11,10 @@ postgresTag: ""
 # Applications that are not deployed by default (apps/values.yaml `optional`), e.g. [observability-probe].
 optionalApps: []
 
+# k8s-native experiment (P9-T08, main repository docs/experiments/k8s-native.md): true runs the 8 services with Spring
+# profile k8s-native (ConfigMaps of Application k8s-native instead of Nacos, lb:// through Kubernetes Services,
+# market-data's Leader through a Lease). Switch it on for the experiment only; false is the designed deployment.
+k8sNative: false
+
 # Overrides per application, over deploy/helm/values-ec2.yaml (same keys, e.g. autoscaling.minReplicas).
 services: {}

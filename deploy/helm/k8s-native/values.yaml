@@ -1,0 +1,1 @@
+# No settings: the content is the files under files/ (symbolic links into deploy/nacos and deploy/helm/infra).

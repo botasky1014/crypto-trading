@@ -13,3 +13,6 @@ secretEnv:
 env:
   SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_WEBSOCKET_ALLOWEDORIGINS_0: https://localhost:8443
   GATEWAY_CORS_ALLOWEDORIGINS_0: https://localhost:8443
+# k8s-native experiment (P9-T08): this service can run with profile k8s-native (library k8sNative).
+k8sNative:
+  available: true

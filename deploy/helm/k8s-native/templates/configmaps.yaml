@@ -1,0 +1,30 @@
+{{- /*
+One ConfigMap per Nacos Data ID, named like the Data ID without ".yaml" (common, market-data, ...), with that single
+file as its only key: Spring Cloud Kubernetes reads a ConfigMap with one *.yaml key as a YAML document (the key name
+does not matter). The services list theirs in spring.cloud.kubernetes.config.sources (application.yml, profile
+k8s-native) and reload on change. Like the Nacos initial configs (deploy/helm/infra templates/nacos.yaml), common.yaml
+is the k3d version.
+
+Changing a value: edit the file in Git (Argo CD syncs it; a change made with kubectl is undone by self-heal unless
+auto-sync of Application k8s-native is paused). The Nacos copy and the admin config API are not used in this mode.
+*/ -}}
+{{- $configs := dict }}
+{{- range $path, $_ := .Files.Glob "files/nacos-dev/*.yaml" }}
+{{- $_ := set $configs (base $path) ($.Files.Get $path) }}
+{{- end }}
+{{- $_ := set $configs "common.yaml" (.Files.Get "files/nacos-common.yaml") }}
+{{- range $file := keys $configs | sortAlpha }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ trimSuffix ".yaml" $file }}
+  labels:
+    app.kubernetes.io/part-of: crypto-trading
+    app.kubernetes.io/component: k8s-native-config
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    helm.sh/chart: {{ $.Chart.Name }}-{{ $.Chart.Version }}
+data:
+  {{ $file }}: |
+    {{- index $configs $file | nindent 4 }}
+{{- end }}

@@ -45,6 +45,15 @@ networkPolicy:
   enabled: false
   ingress: []
   egress: []
+# k8s-native experiment (P9-T08, docs/experiments/k8s-native.md). `enabled` is the environment's switch (GitOps
+# envs/<env>.yaml `k8sNative`, or deploy/k3d/install-apps.sh --k8s-native); it only acts on applications whose chart
+# sets `available: true` (the 8 services). Then the Pod runs with Spring profile k8s-native (ConfigMaps of chart
+# deploy/helm/k8s-native instead of Nacos, lb:// through Kubernetes Services) under its own ServiceAccount, with the
+# Kubernetes API access of library.k8sNativeRbac plus `rules` (e.g. market-data's Lease).
+k8sNative:
+  enabled: false
+  available: false
+  rules: []
 # Checksum of the values in Secret app-secrets (install-apps.sh): a changed password restarts the Pods.
 secretsChecksum: ""
 {{- end -}}

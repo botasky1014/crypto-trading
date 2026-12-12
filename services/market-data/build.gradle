@@ -14,6 +14,10 @@ dependencies {
     implementation project(':libs:common-web')
     implementation project(':libs:common-mybatis')
     implementation project(':libs:common-observability')
+    // k8s-native experiment (P9-T08): ConfigMaps instead of Nacos when the profile is active, off otherwise.
+    implementation project(':libs:common-k8s-native')
+    // Leader through a Kubernetes Lease in the k8s-native profile (LeaseLeaderElection of common-leader).
+    runtimeOnly 'org.springframework.cloud:spring-cloud-kubernetes-fabric8-leader'
     implementation project(':libs:alpaca-spring-boot-starter')
     implementation project(':libs:common-kafka')
     implementation project(':libs:common-leader')

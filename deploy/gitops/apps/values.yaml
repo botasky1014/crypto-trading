@@ -70,6 +70,11 @@ observability:
 ingress:
   wave: 1
 
+# ConfigMaps of the k8s-native experiment (deploy/helm/k8s-native, P9-T08), only while envs/<env>.yaml k8sNative is
+# true: before the applications, which read them at startup.
+k8sNativeConfig:
+  wave: -1
+
 # Applications of namespace ct-app, in the order of their sync wave (same wave: in parallel).
 apps:
   - {name: alpaca-mock, wave: 0}

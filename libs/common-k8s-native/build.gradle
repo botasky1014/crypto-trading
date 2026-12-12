@@ -1,0 +1,24 @@
+// The k8s-native experiment (P9-T08, docs/experiments/k8s-native.md): with the Spring profile `k8s-native` a service
+// reads its configuration from ConfigMaps and finds other services through Kubernetes Services instead of Nacos.
+// Spring Cloud Kubernetes (fabric8 client) is on the classpath of every service, but K8sNativeDefaults keeps it off
+// unless the profile is active, so the default deployment (Nacos, JDBC leader lock) is unchanged.
+//
+// A service adds this library and, in its application.yml, a `k8s-native` document with the import "kubernetes:"
+// and its ConfigMaps (spring.cloud.kubernetes.config.sources). Services that call others over the LoadBalancer also
+// add spring-cloud-kubernetes-fabric8-loadbalancer; market-data adds spring-cloud-kubernetes-fabric8-leader (Lease).
+plugins {
+    id 'java-library'
+    id 'crypto-trading.java-conventions'
+    id 'crypto-trading.test-conventions'
+}
+
+dependencies {
+    // ConfigMap property sources (config data location "kubernetes:") and their reload on change.
+    api 'org.springframework.cloud:spring-cloud-starter-kubernetes-fabric8-config'
+    compileOnly 'org.springframework.boot:spring-boot'
+    // K8sNativeClientAutoConfiguration (a client that outlives the beans using it; see its Javadoc).
+    compileOnly 'org.springframework.boot:spring-boot-autoconfigure'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-autoconfigure'
+}

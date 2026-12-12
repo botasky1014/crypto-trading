@@ -7,12 +7,13 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T06 入口已完成） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T08 Spring Cloud Kubernetes 对照实验已完成） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
 | [docs/operations/diagnostics.md](docs/operations/diagnostics.md) | 诊断工具：Arthas、JFR（虚拟线程 pinning）、"订单卡在 SUBMITTING"排查示例 |
 | [docs/verification/](docs/verification/) | 验证记录（版本兼容性、内存实测、Alpaca 模拟盘实测结论） |
+| [docs/experiments/](docs/experiments/) | 对照实验：Spring Cloud Kubernetes（ConfigMap、Kubernetes Service、Lease）与默认的 Nacos + JDBC 锁（`k8s-native.md`，P9-T08） |
 | [deploy/keycloak/README.md](deploy/keycloak/README.md) | Keycloak realm、开发账号、client 与服务间认证 |
 | [CLAUDE.md](CLAUDE.md) | 给 AI 编码助手的工作规则 |
 
@@ -197,7 +198,9 @@ kubectl -n cert-manager get secret crypto-trading-ca -o jsonpath='{.data.ca\.crt
 sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain crypto-trading-ca.crt
 ```
 
-E2E 测试也可以对着 k3d 跑：`E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e`。
+E2E 测试也可以对着 k3d 跑：`E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e`。前端镜像要按 k3d 的地址构建：`docker build --build-arg VITE_MODE=k8s -t crypto-trading/web:dev web`（CI 推送的就是这样构建的）。
+
+对照实验（P9-T08）：`deploy/k3d/install-apps.sh --k8s-native` 把 8 个服务切到 Spring profile `k8s-native`：配置从 ConfigMap（Chart `deploy/helm/k8s-native`，内容即 `deploy/nacos/dev`）读，服务之间经 Kubernetes Service 调用，market-data 用 Lease 对象选 Leader；不带参数再执行一次切回默认（Nacos + JDBC 锁）。这个模式下 account 的业务配置管理不可用。两种方式的对比和实测数字见 [docs/experiments/k8s-native.md](docs/experiments/k8s-native.md)。
 
 Argo CD 界面：https://localhost:8443/argocd，用户 `admin`，密码 `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d`。
 
@@ -226,7 +229,7 @@ Chart 在 `deploy/helm/library`（共用模板）和 `deploy/helm/apps/<名称>`
 | `docs/` | 设计、计划、环境准备、alpaca-mock 文档、验证记录 |
 | `scripts/` | 开发脚本，见下表 |
 | `build-logic/`、`platform/` | Gradle 约定插件、版本平台 |
-| `libs/` | 公共库：`common-core`、`common-web`、`common-mybatis`、`common-observability`、`common-kafka`（Kafka / Avro / Outbox）、`common-leader`（Leader 选举）、`common-audit`（`@Audited` 审计，与业务同事务写入 `audit_outbox`）、`architecture-rules`（ArchUnit 规则）、`alpaca-spring-boot-starter`（Alpaca 客户端、两级令牌桶限流、WebSocket 客户端、live 环境保护）；服务间契约 `events-schema`（Avro 事件：行情、余额、订单、审计、策略信号）、`risk-proto`（gRPC）、`ledger-api` / `order-api` / `strategy-api` / `market-data-api`（内部 HTTP 接口） |
+| `libs/` | 公共库：`common-core`、`common-web`、`common-mybatis`、`common-observability`、`common-kafka`（Kafka / Avro / Outbox）、`common-leader`（Leader 选举：JDBC 锁，`k8s-native` 下 market-data 用 Lease）、`common-k8s-native`（P9-T08 对照实验：Spring Cloud Kubernetes 的配置、服务发现，只在 profile `k8s-native` 下生效）、`common-audit`（`@Audited` 审计，与业务同事务写入 `audit_outbox`）、`architecture-rules`（ArchUnit 规则）、`alpaca-spring-boot-starter`（Alpaca 客户端、两级令牌桶限流、WebSocket 客户端、live 环境保护）；服务间契约 `events-schema`（Avro 事件：行情、余额、订单、审计、策略信号）、`risk-proto`（gRPC）、`ledger-api` / `order-api` / `strategy-api` / `market-data-api`（内部 HTTP 接口） |
 | `services/` | 微服务：`gateway`、`account`、`market-data`、`order`、`risk`、`ledger`、`strategy`、`audit-service`，见"服务一览" |
 | `tools/` | `alpaca-mock`（Alpaca 模拟服务）、`alpaca-probe`（Alpaca 命令行）、`observability-probe`（只依赖 common-observability 的空服务，验证新服务自动接入） |
 | `web/` | Vue 前端（Vite、pnpm）；`src/modules/` 按页面分模块，`e2e/` 是 Playwright 测试；`Dockerfile` + `nginx.conf` 是前端镜像（Nginx） |
@@ -235,6 +238,7 @@ Chart 在 `deploy/helm/library`（共用模板）和 `deploy/helm/apps/<名称>`
 | `deploy/helm/infra/` | k3d 中间件 Chart（命名空间 `ct-infra`，P9-T03） |
 | `deploy/helm/library/`、`deploy/helm/apps/` | 应用的库 Chart 和每个应用的 Chart（命名空间 `ct-app`，P9-T04） |
 | `deploy/argocd/`、`deploy/gitops/` | Argo CD 的安装值；GitOps 仓库的初始内容和 CI 用的 `update-revision.sh`（P9-T05） |
+| `deploy/helm/k8s-native/` | 对照实验的 ConfigMap（每个 Nacos Data ID 一个，P9-T08） |
 | `deploy/helm/ingress/` | 入口：自签名 CA 和证书（cert-manager）、Envoy Gateway 的 Gateway 和按路径的路由（P9-T06） |
 | `deploy/postgres/` | CloudNativePG 用的 PostgreSQL + TimescaleDB 镜像（P9-T03） |
 | `deploy/helm/` | Helm 环境配置 `values-local.yaml` / `values-ec2.yaml`（P9；Chart 在 P9-T04 加入） |

@@ -422,3 +422,21 @@ P9-T07 推送后，CI 部署 `5992e09`：全部服务同时换镜像，新旧 Po
 处理：`k3d cluster stop crypto-trading`，Docker Desktop 把 CPU 从 6 改为 10，`k3d cluster start crypto-trading`。冷启动约 30 分钟内全部就绪，之后节点 CPU 约 48%，26 个 Application 全部健康，Redis 正常读取 AOF。
 
 结论：瓶颈是 CPU 而不是内存。k3d 运行时 Docker 至少 10 个 CPU、12 GiB 内存。全量换镜像（每个 main 提交都会触发）仍是最重的时刻，以后如果再卡住，先看节点 CPU，不必先加内存。
+
+## P9-T08：k8s-native 对照实验（2026-12-12）
+
+在一台 Linux aarch64 主机（16 CPU、30 GiB）的 k3d 上测，不是本机 Mac；只比较两种模式的差值。8 个服务同时重启、就绪 2 分钟后读 Pod cgroup 的 `anon`（各 1 次）：
+
+| 服务 | 默认（Nacos） | k8s-native | 差 |
+| --- | --- | --- | --- |
+| gateway | 281 MiB | 282 MiB | +1 |
+| account | 366 MiB | 379 MiB | +13 |
+| market-data | 456 MiB | 469 MiB | +13 |
+| order | 369 MiB | 375 MiB | +6 |
+| risk | 302 MiB | 317 MiB | +15 |
+| ledger | 373 MiB | 374 MiB | +1 |
+| strategy | 402 MiB | 404 MiB | +2 |
+| audit-service | 329 MiB | 340 MiB | +11 |
+
+- 合计多约 60 MiB（fabric8 客户端、Vert.x、ConfigMap 的 Watch；market-data 还有 Lease 选举），在单次读数的波动范围附近。启动时间两种模式相同（10.7–17.7 秒）。requests（480 Mi）不用改。
+- k8s-native 下 Nacos 不再被使用（注册的服务为 0），实验没有删掉它；如果真的换过去，可以省掉 Nacos 的约 0.7 GiB（P9-T03）。

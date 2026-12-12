@@ -74,6 +74,11 @@ application*.yml files fix for Compose (localhost).
 {{- end }}
 {{- end -}}
 
+{{/* The k8s-native experiment applies to this application (switched on and available). */}}
+{{- define "library.k8sNativeActive" -}}
+{{- if and .v.k8sNative.enabled .v.k8sNative.available }}true{{ end -}}
+{{- end -}}
+
 {{/* Everything of one application. */}}
 {{- define "library.all" -}}
 {{- $v := include "library.values" . | fromYaml -}}
@@ -94,6 +99,10 @@ application*.yml files fix for Compose (localhost).
 {{- if include "library.kedaActive" $ctx }}
 ---
 {{ include "library.scaledObject" $ctx }}
+{{- end }}
+{{- if include "library.k8sNativeActive" $ctx }}
+---
+{{ include "library.k8sNativeRbac" $ctx }}
 {{- end }}
 {{- if $v.networkPolicy.enabled }}
 ---

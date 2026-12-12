@@ -13,6 +13,8 @@ dependencies {
     implementation project(':libs:common-web')
     implementation project(':libs:common-mybatis')
     implementation project(':libs:common-observability')
+    // k8s-native experiment (P9-T08): ConfigMaps instead of Nacos when the profile is active, off otherwise.
+    implementation project(':libs:common-k8s-native')
     implementation project(':libs:alpaca-spring-boot-starter')
     // Outbox (ledger.events, P4-T03) and consumers of order.events (P5).
     implementation project(':libs:common-kafka')

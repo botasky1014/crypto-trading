@@ -8,13 +8,11 @@ spring:
     virtual:
       enabled: true
   config:
-    # Required imports: startup fails if Nacos, a config or the Vault secret is missing.
+    # Required imports: startup fails if the Vault secret is missing (the Nacos configs: see the documents at the end).
     # common.yaml: middleware addresses (Redis, Kafka, Apicurio); strategy.yaml: business settings (design.md 5.10).
     # The Vault secret is the client secret of Keycloak client svc-strategy (field
     # crypto-trading.internal-client.client-secret, scripts/vault-init.sh): market-data's bar history (P7-T05).
     import:
-      - nacos:common.yaml
-      - nacos:strategy.yaml
       - vault://secret/crypto-trading/keycloak/svc-strategy
   cloud:
     nacos:
@@ -62,3 +60,36 @@ springdoc:
     enabled: true
     path: /v3/api-docs
   paths-to-match: /api/**
+
+---
+# Default platform: business configuration from Nacos (design.md 5.10), namespace `dev`. Required imports: startup
+# fails if Nacos or a config is missing. common.yaml: middleware addresses; strategy.yaml: the service's settings.
+# Not in the k8s-native experiment (P9-T08), which reads the same files from ConfigMaps (next document).
+spring:
+  config:
+    activate:
+      on-profile: "!k8s-native"
+    import:
+      - nacos:common.yaml
+      - nacos:strategy.yaml
+---
+# k8s-native experiment (P9-T08, docs/experiments/k8s-native.md): ConfigMaps `common` and `strategy` of the Pod's
+# namespace (chart deploy/helm/k8s-native, the same files as Nacos), reloaded on change; Nacos config and
+# discovery are off (libs/common-k8s-native).
+spring:
+  config:
+    activate:
+      on-profile: k8s-native
+    import:
+      - "kubernetes:"
+  cloud:
+    kubernetes:
+      config:
+        fail-fast: true
+        # No retry: with spring-retry on the classpath the retrying locator replaces the fabric8 one, and the
+        # ConfigMap watcher (reload) is then not created. Kubernetes restarts the Pod instead.
+        retry:
+          enabled: false
+        sources:
+          - name: common
+          - name: strategy

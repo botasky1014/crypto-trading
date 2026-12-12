@@ -15,6 +15,10 @@ dependencies {
     implementation project(':libs:common-web')
     implementation project(':libs:common-mybatis')
     implementation project(':libs:common-observability')
+    // k8s-native experiment (P9-T08): ConfigMaps instead of Nacos when the profile is active, off otherwise.
+    implementation project(':libs:common-k8s-native')
+    // lb://<service> through Kubernetes Services in the k8s-native profile.
+    runtimeOnly 'org.springframework.cloud:spring-cloud-kubernetes-fabric8-loadbalancer'
     // risk over gRPC (design.md 5.5) and ledger's internal freeze API (client_credentials token of svc-order,
     // service discovery, the client secret from Vault).
     implementation project(':libs:risk-proto')

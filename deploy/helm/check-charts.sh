@@ -4,7 +4,8 @@
 # deploy/k3d/cluster.yaml, CRDs (ServiceMonitor, ScaledObject, CloudNativePG, Strimzi) from datreeio/CRDs-catalog.
 # The application charts are rendered twice: with the environment file as it is, and with everything optional
 # switched on (ServiceMonitor, ScaledObject, PodDisruptionBudget, NetworkPolicy) so those templates are checked
-# before their operators are installed.
+# before their operators are installed, and the k8s-native experiment (P9-T08) switched on (ServiceAccount, Role,
+# RoleBinding; the ConfigMaps of deploy/helm/k8s-native).
 #
 #   deploy/helm/check-charts.sh [--env local|ec2]
 #
@@ -23,7 +24,7 @@ environment=local
 while [ $# -gt 0 ]; do
   case "$1" in
     --env) [ $# -ge 2 ] || die "--env needs a value"; environment="$2"; shift ;;
-    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
   shift
@@ -49,6 +50,8 @@ for chart in "$HELM_DIR"/apps/*/; do
       maxReplicas: 3
       triggers:
         - {type: cpu, metricType: Utilization, metadata: {value: "70"}}
+    k8sNative:
+      enabled: true
     networkPolicy:
       enabled: true
       ingress: [{from: [{podSelector: {}}]}]
@@ -62,6 +65,9 @@ helm template infra "$HELM_DIR/infra" --namespace ct-infra --values "$VALUES_FIL
 # Entry point (P9-T06): cert-manager, Envoy Gateway and Gateway API resources (schemas from the CRDs catalog).
 helm template ingress "$HELM_DIR/ingress" --namespace envoy-gateway-system >>"$rendered" \
   || die "helm template failed: ingress"
+# k8s-native experiment (P9-T08): the ConfigMaps.
+helm template k8s-native "$HELM_DIR/k8s-native" --namespace ct-app 2>/dev/null >>"$rendered" \
+  || die "helm template failed: k8s-native"
 for chart in "$HELM_DIR"/apps/*/; do
   app="$(basename "$chart")"
   helm dependency build "$chart" >/dev/null
@@ -98,7 +104,8 @@ done <"$work/charts.txt"
 gitops="$ROOT_DIR/deploy/gitops"
 helm template root "$gitops/apps" --namespace argocd --values "$gitops/envs/$environment.yaml" \
   --set revision=0000000000000000000000000000000000000000 --set postgresTag=check-0 \
-  --set 'optionalApps={observability-probe}' >>"$rendered" || die "helm template failed: deploy/gitops/apps"
+  --set 'optionalApps={observability-probe}' --set k8sNative=true >>"$rendered" \
+  || die "helm template failed: deploy/gitops/apps"
 { echo "---"; cat "$gitops/bootstrap/root-$environment.yaml"; } >>"$rendered"
 
 echo "Kubernetes $K8S_VERSION, environment $environment:"

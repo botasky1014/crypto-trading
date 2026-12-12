@@ -1,0 +1,24 @@
+{{- if and .Values.revision .Values.k8sNative }}
+{{- /*
+k8s-native experiment (P9-T08): the services' configuration as ConfigMaps of ct-app (chart deploy/helm/k8s-native,
+the same files as the Nacos initial configs). Exists only while envs/<env>.yaml k8sNative is true; switching it off
+deletes the Application and its ConfigMaps, and the services go back to Nacos.
+*/}}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  {{- include "apps.metadata" (dict "name" "k8s-native" "wave" .Values.k8sNativeConfig.wave) | nindent 2 }}
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.mainRepo }}
+    targetRevision: {{ .Values.revision | quote }}
+    path: deploy/helm/k8s-native
+    helm:
+      releaseName: k8s-native
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ct-app
+  syncPolicy:
+    {{- include "apps.syncPolicy" . | nindent 4 }}
+{{- end }}

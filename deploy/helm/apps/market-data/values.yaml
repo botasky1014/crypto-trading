@@ -9,3 +9,12 @@ secretEnv:
   - DB_PASSWORD_MARKET
   - VAULT_ROLE_ID_MARKET
   - VAULT_SECRET_ID_MARKET
+# k8s-native experiment (P9-T08): this service can run with profile k8s-native (library k8sNative); its Leader then
+# holds Lease market-data-leader (spring.cloud.kubernetes.leader.election.* in application.yml).
+k8sNative:
+  available: true
+  rules:
+    - apiGroups: [coordination.k8s.io]
+      resources: [leases]
+      # fabric8 renews the Lease with PATCH (without it the leader loses the Lease every lease-duration).
+      verbs: [get, create, update, patch]

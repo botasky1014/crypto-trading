@@ -1,0 +1,9 @@
+apiVersion: v2
+name: k8s-native
+description: >-
+  k8s-native experiment (P9-T08, docs/experiments/k8s-native.md): the business configuration of the 8 services as
+  ConfigMaps of namespace ct-app, one per Nacos Data ID, from the same files (deploy/nacos/dev, common.yaml with the
+  k3d addresses of deploy/helm/infra). Installed only while the experiment is on (GitOps envs/<env>.yaml k8sNative, or
+  deploy/k3d/install-apps.sh --k8s-native); the services then read these instead of Nacos.
+type: application
+version: 0.1.0

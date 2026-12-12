@@ -256,7 +256,7 @@ flowchart LR
 - 所有 market-data 实例都启动，通过 `LockRegistryLeaderInitiator` + `JdbcLockRegistry` 竞争 Leader。只有 Leader 建立 Alpaca 行情连接；所有实例都提供查询接口和浏览器推送。
 - **Fencing Token：** 每次当选时从数据库序列取一个递增的 `epoch`，写入所有发出的 Kafka 消息头 `x-leader-epoch`。下游发现 epoch 回退的消息直接丢弃，防止旧 Leader 失去锁后仍短暂写入。"回退"按**分区**判断（Kafka 只保证分区内有序），且每个消费者各自记录（不同消费组、Kafka Streams 在同一分区上的读取位置不同）；只对 Leader 发出的消息做这个判断，Kafka Streams 的聚合结果不带这个消息头。
 - **缺口回填：** 新 Leader 当选后，读取 Redis `md:bars:last-ts:{symbol}`，用 REST 拉取缺失的分钟 K 线补发到 `md.bars.1m`，消息头标记 `x-backfill=true`。
-- K8s 阶段增加对照实现：Spring Cloud Kubernetes Leader 选举（Lease 对象）。
+- K8s 阶段增加对照实现：Spring Cloud Kubernetes Leader 选举（Lease 对象）。（P9-T08 已实现：Spring profile `k8s-native`，默认关闭；对比结果见 `docs/experiments/k8s-native.md`。）
 
 #### 5.2.3 WebSocket 客户端
 

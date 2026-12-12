@@ -22,6 +22,9 @@ spec:
           registry: {{ $.Values.imageRegistry }}
           # CI pushes every image with the commit SHA as its tag (P9-T01).
           tag: {{ $.Values.revision | quote }}
+        # k8s-native experiment (P9-T08): acts only on charts with k8sNative.available (the 8 services).
+        k8sNative:
+          enabled: {{ $.Values.k8sNative | default false }}
         {{- with index ($.Values.services | default dict) $app.name }}
         # Overrides of this environment (envs/<env>.yaml), over deploy/helm/values-<env>.yaml.
         services:

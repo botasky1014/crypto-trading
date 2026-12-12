@@ -19,6 +19,12 @@ public class ConfigAdminProperties {
 
     public static final String PREFIX = "account.config-admin";
 
+    /**
+     * Off in the k8s-native experiment (P9-T08): the configuration is in ConfigMaps there, so the API answers
+     * CONFIG_SERVICE_UNAVAILABLE instead of changing Nacos, which no service reads.
+     */
+    private boolean enabled = true;
+
     /** {@code host:port} of Nacos. */
     private String serverAddr = "127.0.0.1:8848";
 

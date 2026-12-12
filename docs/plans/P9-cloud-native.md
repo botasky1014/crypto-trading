@@ -185,9 +185,15 @@
 
 **实现要点：** 在单独的 Spring profile `k8s-native` 中：服务发现改用 Kubernetes Service；配置改用 ConfigMap；market-data 的 Leader 选举改用 Lease 对象。默认部署仍使用 Nacos 与 JDBC 锁。把两种方式在配置、故障切换耗时、运维复杂度上的对比写入 `docs/experiments/k8s-native.md`。
 
+**实现记录（2026-12-12）：**
+- 范围（用户决定）：8 个服务的配置换成 ConfigMap、服务发现换成 Kubernetes Service（LoadBalancer `SERVICE` 模式）；只有 market-data 的 Leader 换成 Lease，order 仍用 JDBC 锁；Fencing epoch 仍取数据库 `leader_epoch`；account 的业务配置管理在 k8s-native 下返回 503 `CONFIG_SERVICE_UNAVAILABLE`。部署用环境开关 `k8sNative.enabled`（默认关闭），本机 `install-apps.sh --k8s-native`，GitOps 的 `envs/<env>.yaml` 有 `k8sNative`（保持 `false`）。
+- 代码：新库 `libs/common-k8s-native`（Spring Cloud Kubernetes 5.0.5 fabric8；`K8sNativeDefaults` 在没有 profile 时设 `spring.main.cloud-platform=none`，让 Spring Cloud Kubernetes 完全不生效；有 profile 时关 Nacos、开 `SERVICE` 模式和配置重载；`K8sNativeClientAutoConfiguration` 见对比文档 4.1）。8 个服务的 Nacos 导入移到 `on-profile: "!k8s-native"` 的文档，另加 `on-profile: k8s-native` 的文档。common-leader 抽出 `LeaderTerms`，新增 `LeaseLeaderElection`（监听 `StartLeadingEvent` / `StopLeadingEvent`）。
+- Chart：库 Chart 的 `k8sNative`（`enabled` × 应用 Chart 的 `available`）给 Pod 加 ServiceAccount、profile 和 Role / RoleBinding（market-data 加 Lease 的 get/create/update/patch）；ConfigMap 在新 Chart `deploy/helm/k8s-native`（符号链接到 `deploy/nacos/dev`，内容与 Nacos 一致）；GitOps 加 Application `k8s-native-config`（`apps/templates/k8s-native.yaml`）。
+- 实测中发现并解决 Spring Cloud Kubernetes 的三个问题（对比文档第 4 节）：配置导入创建的客户端在 `ContextClosedEvent` 时关闭，Lease 释放不了，计划内切换要等 10 秒过期（另建 `@Primary` 客户端后 2.5–3.3 秒）；`fail-fast` + spring-retry 时配置 Watch 不创建（关闭 `retry`）；Lease 续约用 PATCH（Role 要有 `patch`）。另外切回默认时新 ReplicaSet 引用了已删除的 ServiceAccount（API Server 从废弃的 `serviceAccount` 字段补回 `serviceAccountName`），库 Chart 在默认模式下显式写 `serviceAccountName: default`。
+
 **Checklist：**
-- [ ] `k8s-native` profile 可完整运行
-- [ ] 对比文档完成
+- [x] `k8s-native` profile 可完整运行：k3d 中 `install-apps.sh --k8s-native` 后 10 个应用就绪，Nacos `dev` 命名空间注册的服务为 0，Lease `market-data-leader` 由 Leader Pod 持有、epoch 照常递增，ConfigMap 修改约 0.25 秒生效；完整 E2E 5 / 6 通过，唯一失败的是按决定不可用的业务配置管理（503）。默认模式下同一批镜像 E2E 6 / 6 通过；实验后已切回默认
+- [x] 对比文档完成：`docs/experiments/k8s-native.md`（配置、服务发现、Leader 切换耗时：崩溃 JDBC 9–10 秒 / Lease 10–12 秒，计划内 0.1 秒 / 2.5–3.3 秒；启动时间相同，k8s-native 每个服务多 1–15 MiB；运维复杂度）
 
 ---
 

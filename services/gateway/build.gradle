@@ -12,6 +12,10 @@ dependencies {
     // parts (Problem Details advice, security chain) stay off in this reactive application.
     implementation project(':libs:common-web')
     implementation project(':libs:common-observability')
+    // k8s-native experiment (P9-T08): ConfigMaps instead of Nacos when the profile is active, off otherwise.
+    implementation project(':libs:common-k8s-native')
+    // lb://<service> through Kubernetes Services in the k8s-native profile.
+    runtimeOnly 'org.springframework.cloud:spring-cloud-kubernetes-fabric8-loadbalancer'
     implementation 'org.springframework.cloud:spring-cloud-starter-gateway-server-webflux'
     implementation 'org.springframework.cloud:spring-cloud-starter-loadbalancer'
     // Cache for the LoadBalancer's service instance lists (without it, a WARN at startup).

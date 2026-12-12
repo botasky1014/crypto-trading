@@ -11,6 +11,8 @@ dependencies {
     implementation project(':libs:common-web')
     implementation project(':libs:common-mybatis')
     implementation project(':libs:common-observability')
+    // k8s-native experiment (P9-T08): ConfigMaps instead of Nacos when the profile is active, off otherwise.
+    implementation project(':libs:common-k8s-native')
     // audit.events consumer, consumed_event (eventId dedupe), and the outbox under common-audit.
     implementation project(':libs:common-kafka')
     // The admin search records AUDIT_QUERY itself (design.md 5.9.5).
