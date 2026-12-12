@@ -112,6 +112,7 @@ Prometheus 的抓取目标写在 `deploy/compose/prometheus/targets/*.json`（`f
 | k3d 应用（P9-T04） | `deploy/k3d/install-apps.sh [应用...]`（命名空间 `ct-app`）；校验 Chart `deploy/helm/check-charts.sh` |
 | k8s-native 对照实验（P9-T08） | `deploy/k3d/install-apps.sh --k8s-native`（ConfigMap + Kubernetes Service + market-data 的 Lease），不带参数再执行一次切回默认；结果见 `docs/experiments/k8s-native.md` |
 | 压测（P9-T09） | `./gradlew :perf:gatlingRun --simulation com.cryptotrading.perf.ScalingSimulation`（或 `WebSocketSimulation`），对着 k3d 入口；规模用 `PERF_*` 环境变量；记录在 `docs/verification/perf/` |
+| 金丝雀发布（P9-T10） | `deploy/k3d/install-apps.sh order`：order 是 Argo Rollouts 的 Rollout，等分析通过（约 5 分钟）或回滚；`kubectl -n ct-app get rollout order`、`get analysisrun` |
 | 交给 Argo CD（P9-T05） | `deploy/k3d/bootstrap-argocd.sh`（GitOps 仓库 `crypto-trading-gitops`，App of Apps） |
 | k3d 入口（P9-T06） | https://localhost:8443（Keycloak `/auth`、Argo CD `/argocd`、Grafana `/grafana`（P9-T07））；E2E `E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e` |
 | 构建镜像（P9-T01） | `./gradlew jibDockerBuild`（全部服务和 alpaca-mock，本机架构，`crypto-trading/<模块>:dev`）；前端 `docker build -t crypto-trading/web:dev web`；推送 GHCR 只由 CI 在 main 上执行 |

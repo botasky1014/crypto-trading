@@ -110,7 +110,26 @@ done
 
 echo "==> Waiting (up to $WAIT_TIMEOUT each)"
 for app in "${apps[@]}"; do
-  kc -n "$NAMESPACE" rollout status "deployment/$app" --timeout="$WAIT_TIMEOUT"
+  if kc -n "$NAMESPACE" get "rollouts.argoproj.io/$app" >/dev/null 2>&1; then
+    # Canary Rollout (P9-T10): Healthy once fully promoted (a new version waits for its analysis, about 5 minutes);
+    # Degraded when the analysis failed and the Rollout went back to the stable version.
+    echo "Waiting for rollout \"$app\" (canary and analysis)..."
+    deadline=$((SECONDS + ${WAIT_TIMEOUT%s}))
+    while :; do
+      # The phase of the previous version until the controller has seen the new spec.
+      read -r generation observed phase < <(kc -n "$NAMESPACE" get "rollouts.argoproj.io/$app" \
+        -o jsonpath='{.metadata.generation} {.status.observedGeneration} {.status.phase}{"\n"}')
+      [ "$generation" = "$observed" ] || phase=Pending
+      [ "$phase" = Healthy ] && { echo "rollout \"$app\" promoted"; break; }
+      if [ "$phase" = Degraded ] || [ "$SECONDS" -ge "$deadline" ]; then
+        echo "rollout $app: $phase $(kc -n "$NAMESPACE" get "rollouts.argoproj.io/$app" -o jsonpath='{.status.message}')" >&2
+        exit 1
+      fi
+      sleep 5
+    done
+  else
+    kc -n "$NAMESPACE" rollout status "deployment/$app" --timeout="$WAIT_TIMEOUT"
+  fi
 done
 if [ "$k8s_native" = false ] && helm --kube-context "$CONTEXT" -n "$NAMESPACE" status k8s-native >/dev/null 2>&1; then
   echo "==> Removing the ConfigMaps of the k8s-native experiment"

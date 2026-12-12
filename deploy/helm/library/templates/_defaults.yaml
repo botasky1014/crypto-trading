@@ -68,6 +68,18 @@ k8sNative:
   enabled: false
   available: false
   rules: []
+# Canary release with Argo Rollouts (design.md 10.3, P9-T10). When `enabled` and the Rollout CRD is installed, the
+# workload is a Rollout instead of a Deployment (same Pod template): `weight` percent of the replicas run the new
+# version (by replica count: callers balance over Nacos / Service instances, there is no traffic router), then the
+# AnalysisTemplate <name>-canary checks the new Pods `count` times every `interval`; one failed check rolls back, all
+# passed promote to 100%. Each metric: {name, query (PromQL; Argo Rollouts replaces args.canary-hash in double braces with the new Pods' template hash; the
+# Pods are named <name>-<hash>-<suffix>), successCondition (on `result`, a list)}.
+canary:
+  enabled: false
+  weight: 50
+  interval: 1m
+  count: 5
+  metrics: []
 # Checksum of the values in Secret app-secrets (install-apps.sh): a changed password restarts the Pods.
 secretsChecksum: ""
 {{- end -}}

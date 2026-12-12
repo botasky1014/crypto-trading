@@ -17,6 +17,11 @@ metadata:
     {{- include "library.labels" . | nindent 4 }}
 spec:
   scaleTargetRef:
+    {{- if include "library.canaryActive" . }}
+    # The canary's Rollout (P9-T10) has the scale subresource; KEDA scales it like a Deployment.
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    {{- end }}
     name: {{ include "library.name" .root }}
   minReplicaCount: {{ .v.autoscaling.minReplicas }}
   maxReplicaCount: {{ .v.autoscaling.maxReplicas }}

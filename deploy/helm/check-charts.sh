@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Renders every chart of deploy/helm and validates the result with kubeconform (P9-T04; P9-T07: also the official
 # charts of deploy/helm/observability with their values): the Kubernetes version of
-# deploy/k3d/cluster.yaml, CRDs (ServiceMonitor, ScaledObject, CloudNativePG, Strimzi) from datreeio/CRDs-catalog.
+# deploy/k3d/cluster.yaml, CRDs (ServiceMonitor, ScaledObject, Rollout, CloudNativePG, Strimzi) from datreeio/CRDs-catalog.
 # The application charts are rendered twice: with the environment file as it is, and with everything optional
-# switched on (ServiceMonitor, ScaledObject, PodDisruptionBudget, NetworkPolicy) so those templates are checked
+# switched on (ServiceMonitor, ScaledObject, PodDisruptionBudget, NetworkPolicy; P9-T10 the canary's Rollout and
+# AnalysisTemplate) so those templates are checked
 # before their operators are installed, and the k8s-native experiment (P9-T08) switched on (ServiceAccount, Role,
 # RoleBinding; the ConfigMaps of deploy/helm/k8s-native).
 #
@@ -73,6 +74,7 @@ for chart in "$HELM_DIR"/apps/*/; do
   helm template "$app" "$chart" "${common[@]}" >>"$rendered" || die "helm template failed: $app"
   helm template "$app" "$chart" "${common[@]}" --values "$all_on" \
     --api-versions keda.sh/v1alpha1/ScaledObject --api-versions monitoring.coreos.com/v1/ServiceMonitor \
+    --api-versions argoproj.io/v1alpha1/Rollout \
     >>"$rendered" || die "helm template failed: $app (all optional resources)"
 done
 

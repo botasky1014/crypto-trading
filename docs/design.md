@@ -1281,6 +1281,9 @@ Compose profile：
 - k3d 单节点，不需要节点自动扩容。
 - 所有服务：readiness / liveness 探针、`preStop` 等待 + 优雅停机；副本数 ≥ 2 时自动加 PodDisruptionBudget。
 - order 使用 Argo Rollouts 金丝雀发布（50% → 100%），以 `order_unknown_current` 和 5xx 比例作自动分析指标。
+  - 按副本数分流（P9-T10）：调用方经 Nacos（或 k8s-native 的 Service）在全部实例间负载均衡，不经过 Envoy，没有可用的流量路由，50% 就是一半副本运行新版本（本地 1 个金丝雀 + 1 个旧版）。
+  - 分析规则（用户决定，2026-12-12，P9-T10）：50% 后每分钟检查一次、共 5 次：新版本 Pod 的 HTTP 5xx 比例 ≤ 1%（不含 Actuator；没有请求算 0），且 `order_unknown_current` = 0。任一次不满足立即中止、回到旧版本；全部通过推进到 100%。
+  - KEDA 照常扩缩容（ScaledObject 指向 Rollout），金丝雀比例按副本数同步。
 - 入口：Envoy Gateway（Gateway API），cert-manager 签发证书（自签名 CA）。全部走同一个来源 `https://localhost:8443`（用户决定，2026-12-10，P9-T06）：前端 `/`，API、WebSocket、Swagger UI 经 gateway，Keycloak `/auth`（令牌 issuer `https://localhost:8443/auth/realms/crypto-trading`），Argo CD `/argocd`，Grafana `/grafana`（P9-T07）。
 
 ### 10.4 自动扩缩容

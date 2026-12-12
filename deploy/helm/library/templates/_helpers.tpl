@@ -79,6 +79,11 @@ application*.yml files fix for Compose (localhost).
 {{- end }}
 {{- end -}}
 
+{{/* Argo Rollouts runs the canary when the application asks for it and the Rollout CRD is installed (P9-T10). */}}
+{{- define "library.canaryActive" -}}
+{{- if and .v.canary.enabled (.root.Capabilities.APIVersions.Has "argoproj.io/v1alpha1/Rollout") }}true{{ end -}}
+{{- end -}}
+
 {{/* The k8s-native experiment applies to this application (switched on and available). */}}
 {{- define "library.k8sNativeActive" -}}
 {{- if and .v.k8sNative.enabled .v.k8sNative.available }}true{{ end -}}
@@ -100,6 +105,10 @@ application*.yml files fix for Compose (localhost).
 {{- if ge (int $v.autoscaling.minReplicas) 2 }}
 ---
 {{ include "library.pdb" $ctx }}
+{{- end }}
+{{- if include "library.canaryActive" $ctx }}
+---
+{{ include "library.analysisTemplate" $ctx }}
 {{- end }}
 {{- if include "library.kedaActive" $ctx }}
 ---

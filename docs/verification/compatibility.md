@@ -700,3 +700,15 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **压测的令牌：** Keycloak 内置 client `admin-cli` 的密码模式签发的是管理 API 令牌（`aud` 为 admin、没有 `sub` 和 realm 角色），所有接口 403；压测改为用 client `web` 的授权码 + PKCE（脚本提交登录表单），之后用刷新令牌续期，realm 不用改。
 - **Gatling：** 没有 logback 配置时以 DEBUG 输出每个请求（含 Bearer 令牌），`perf/src/gatling/resources/logback-test.xml` 设为 WARN。插件把 Gatling 放在自己的配置里；约定插件不套用 `platform`（Spring 的 BOM 会改掉 Gatling 的 Netty / Jackson 版本）。
 - **alpaca-mock：** `GET /v2/orders` 最多返回 500 条、不能翻页；对账检查时按 `client_order_id` 逐个查询。
+
+## P9-T10：Argo Rollouts 1.11.0（2026-12-12）
+
+版本：Argo Rollouts 1.11.0（官方 Chart `argo/argo-rollouts` 2.44.0，2026-12-12 最新；命名空间 `argocd`，GitOps 仓库 `apps/values.yaml` 的 `operators`，wave -2）。控制器 1 个副本（Chart 默认 2 个，做 Leader 选举的高可用），不装 dashboard。本机 k3d 手动安装：`helm upgrade --install argo-rollouts argo-rollouts --repo https://argoproj.github.io/argo-helm --version 2.44.0 -n argocd`，值同 GitOps 那一节。
+
+- **只能按副本数分流：** order 的调用方（gateway、account、strategy）经 Nacos（或 k8s-native 的 Service）在实例间负载均衡，请求不经过 Envoy，Argo Rollouts 的流量路由（Gateway API 插件等）用不上；`setWeight: 50` 就是一半副本跑新版本。本地 1 个副本时是 1 个金丝雀 + 1 个旧版（`maxSurge: 1`）。实测金丝雀分到约一半请求（4 分钟内 1,478 对 1,568）。
+- **KEDA 与 Rollout：** ScaledObject 的 `scaleTargetRef` 写 `apiVersion: argoproj.io/v1alpha1`、`kind: Rollout`（Rollout 有 scale 子资源），HPA 显示 `Rollout/order`；金丝雀期间扩缩容照常，比例按副本数换算。
+- **从 Deployment 换成 Rollout：** Helm 升级时新建 Rollout、删除 Deployment，旧 Pod 在 Rollout 的 Pod 就绪前就开始终止，order 有约 20 秒没有就绪实例（只在第一次切换时发生；要零中断可以先用 Rollout 的 `workloadRef` 接管 Deployment，这里没有做）。第一次创建 Rollout 没有稳定版本，不走金丝雀步骤。
+- **分析查询：** `{{args.canary-hash}}` 由 `podTemplateHashValue: Latest` 传入，按 Pod 名 `order-<hash>-.*` 匹配新版本（ServiceMonitor 不带 `rollouts-pod-template-hash` 标签）。没有请求时 `rate` 为空或 0/0，查询写成 `(5xx 或 0) / (总数 > 0 或 1)`；排除 `/actuator` 的探针请求。Helm 模板（含 `define` 里的注释）里不能出现 `{{args...}}`，查询只放在 values 里。
+- **第一次测量没有数据：** 分析在 `setWeight` 完成后立即测第一次，新 Pod 的 `rate[1m]` 还不到一个抓取间隔，得 0；异常版本在第二次测量（1 分钟后）才失败。因此异常版本最多会让约一半请求失败 1–2 分钟（实测 13:11–13:13，1,300 个请求中 360 个 500），这是金丝雀本身的代价。
+- **回滚后：** Rollout 停在 `Degraded`（`RolloutAborted`），旧版本恢复全部副本，金丝雀副本集缩到 0；Pod 先跑 `preStop` 10 秒、Nacos 注销后等待，所以中止后约 1 分钟内仍有少量 500。之后发布新版本即可从 `Degraded` 继续。
+- **`install-apps.sh` 的等待：** 原来只等 `deployment/<应用>`；改为发现 Rollout 时轮询 `status.phase`：`Healthy` 成功，`Degraded` 立即失败并输出原因。刚执行 `helm upgrade` 时 phase 还是上一个版本的，要等 `status.observedGeneration` 等于 `metadata.generation` 再看。

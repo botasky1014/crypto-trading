@@ -2,8 +2,14 @@
 {{- $root := .root -}}
 {{- $v := .v -}}
 {{- $http := first $v.ports -}}
+{{- $canary := include "library.canaryActive" . -}}
+{{- if $canary }}
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+{{- else }}
 apiVersion: apps/v1
 kind: Deployment
+{{- end }}
 metadata:
   name: {{ include "library.name" $root }}
   labels:
@@ -17,11 +23,26 @@ spec:
     matchLabels:
       {{- include "library.selector" $root | nindent 6 }}
   strategy:
+    {{- if $canary }}
+    # design.md 10.3 (P9-T10): a share of the replicas on the new version, analysis, then all (values `canary`).
+    canary:
+      maxSurge: 1
+      maxUnavailable: 0
+      steps:
+        - setWeight: {{ $v.canary.weight }}
+        - analysis:
+            templates:
+              - templateName: {{ include "library.name" $root }}-canary
+            args:
+              - name: canary-hash
+                valueFrom: {podTemplateHashValue: Latest}
+    {{- else }}
     type: RollingUpdate
     # design.md 10.5: start the new Pod and wait for its readiness before stopping an old one.
     rollingUpdate:
       maxSurge: 1
       maxUnavailable: 0
+    {{- end }}
   template:
     metadata:
       labels:

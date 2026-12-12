@@ -83,6 +83,20 @@ operators:
         metricServer: {requests: {memory: 96Mi, cpu: 50m}, limits: {memory: 512Mi}}
         webhooks: {requests: {memory: 48Mi, cpu: 10m}, limits: {memory: 256Mi}}
 
+  # Argo Rollouts (design.md 10.3, P9-T10): order's canary Rollout and AnalysisTemplate (wave 0) need its CRDs.
+  # Namespace argocd as in design.md 10.3. Source: https://argoproj.github.io/argo-helm (chart 2.44.0 = v1.11.0,
+  # latest, checked 2026-12-12). One controller (the chart's default 2 is for leader-elected HA); no dashboard.
+  - name: argo-rollouts
+    repoURL: https://argoproj.github.io/argo-helm
+    chart: argo-rollouts
+    version: 2.44.0
+    namespace: argocd
+    wave: -2
+    values:
+      controller:
+        replicas: 1
+        resources: {requests: {memory: 64Mi, cpu: 20m}, limits: {memory: 256Mi}}
+
 # Observability (deploy/helm/observability, P9-T07): its own Applications for the official charts, with the
 # middleware (both read the environment file deploy/helm/values-<env>.yaml).
 observability:

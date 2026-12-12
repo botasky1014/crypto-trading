@@ -228,9 +228,19 @@
 
 **验证：** 发布一个正常版本 → 自动推进；发布一个故意返回 500 的版本 → 自动回滚。
 
+**实现记录（2026-12-12）：**
+- 用户决定：异常版本用临时的本地镜像（源码临时改动，构建后立即还原，不进仓库）；分析规则：50% 后每分钟一次、共 5 次，新版本 Pod 的 5xx 比例 ≤ 1%（不含 Actuator，没有请求算 0）且 `order_unknown_current` = 0，任一次失败立即回滚（design.md 10.3）。
+- Argo Rollouts 1.11.0（Chart 2.44.0，`argocd` 命名空间，GitOps 仓库 `apps/values.yaml` 的 `operators`，wave -2；本机手动安装）。
+- 库 Chart：`canary`（`_defaults.yaml`）打开且集群有 Rollout CRD 时，`_deployment.tpl` 输出 `Rollout`（同一 Pod 模板，`canary.steps`：`setWeight` → `analysis`），`_analysistemplate.tpl` 输出 AnalysisTemplate `<服务>-canary`，ScaledObject 指向 Rollout。order 的 `values.yaml` 打开并写两条查询。`check-charts.sh` 在"全部打开"的渲染里加上 Rollout。
+- 只能按副本数分流（调用方经 Nacos 负载均衡，不经过 Envoy），见 compatibility.md P9-T10。
+- `deploy/k3d/install-apps.sh` 等 Rollout 到 `Healthy`，`Degraded` 立即失败。
+- 验证时用一个脚本以 perf-001 的令牌每秒约 12 次 `GET /api/orders`（经 https://localhost:8443），分析才有数据。
+
+**异常版本演练（以后重复时）：** 在 `OrderController.list` 开头临时抛异常（如 `if (System.nanoTime() >= 0) throw new IllegalStateException(...)`，直接 `throw` 会让后面的语句不可达而编译失败），`./gradlew :services:order:jibDockerBuild` 后立即还原源码；有流量时 `deploy/k3d/install-apps.sh order`；结束后再 `jibDockerBuild` 一次并重新发布，节点上就不会留着异常镜像。
+
 **Checklist：**
-- [ ] 正常版本自动推进
-- [ ] 异常版本自动回滚
+- [x] 正常版本自动推进：13:05:35 发布 CI 为 `f0237ae` 构建的 GHCR 镜像，13:05:36 金丝雀 Pod 启动（1 新 + 1 旧），分析 13:05:57–13:09:57 五次测量 5xx 比例与 UNKNOWN 都是 0（金丝雀确实分到约一半请求），13:10:17 推进到 100%，`install-apps.sh` 正常结束；全程请求全部 200
+- [x] 异常版本自动回滚：13:10:34 发布 `/api/orders` 一律 500 的本地镜像，13:10:42 金丝雀 Pod 启动，13:11:03 第一次测量 0（还没有数据），13:12:03 第二次测量 5xx 比例 = 1，分析失败、Rollout 中止（`RolloutAborted`），旧版本扩回 2 个副本、金丝雀缩到 0；500 在 13:11–13:13 出现（1,300 个请求中 360 个），之后全部 200；`install-apps.sh` 报告 `Degraded` 并退出 1；之后重新发布正常镜像恢复
 
 ---
 

@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T09 自动扩缩容已完成） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T10 金丝雀发布已完成） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
@@ -207,6 +207,8 @@ E2E 测试也可以对着 k3d 跑：`E2E_BASE_URL=https://localhost:8443 pnpm -C
 ```
 
 规模用 `PERF_*` 环境变量调整，测试用户 `perf-001`… 自动在 Keycloak 中创建（密码 `PERF_USER_PASSWORD`），方法和结果见 [docs/verification/perf/README.md](docs/verification/perf/README.md)；扩缩容过程在 Grafana 的 Autoscaling 大盘看。
+
+金丝雀发布（P9-T10）：order 是 Argo Rollouts 的 `Rollout`，新版本先占一半副本，之后 5 分钟内每分钟检查一次新 Pod 的 5xx 比例（≤ 1%）和 UNKNOWN 订单数（= 0），全部通过才推进到 100%，任一次不通过自动回到旧版本。`deploy/k3d/install-apps.sh order` 会等到推进完成或报告回滚；进度用 `kubectl -n ct-app get rollout order` 和 `kubectl -n ct-app get analysisrun` 看。
 
 对照实验（P9-T08）：`deploy/k3d/install-apps.sh --k8s-native` 把 8 个服务切到 Spring profile `k8s-native`：配置从 ConfigMap（Chart `deploy/helm/k8s-native`，内容即 `deploy/nacos/dev`）读，服务之间经 Kubernetes Service 调用，market-data 用 Lease 对象选 Leader；不带参数再执行一次切回默认（Nacos + JDBC 锁）。这个模式下 account 的业务配置管理不可用。两种方式的对比和实测数字见 [docs/experiments/k8s-native.md](docs/experiments/k8s-native.md)。
 

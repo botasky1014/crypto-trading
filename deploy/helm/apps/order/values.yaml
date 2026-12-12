@@ -23,3 +23,17 @@ autoscaling:
       query: sum(rate(http_server_requests_seconds_count{namespace="ct-app",application="order"}[1m]))
       threshold: 100
     - {type: cpu, averageValue: 700m}
+# Canary release (design.md 10.3, P9-T10; user decision, 2026-12-12): half of the replicas on the new version, then
+# once a minute for 5 minutes the new Pods' share of 5xx responses must be at most 1% (Actuator excluded; no request
+# counts as 0) and there must be no UNKNOWN order (order_unknown_current, the same value from every instance).
+canary:
+  enabled: true
+  metrics:
+    - name: canary-5xx-ratio
+      query: >-
+        (sum(rate(http_server_requests_seconds_count{namespace="ct-app",application="order",pod=~"order-{{args.canary-hash}}-.*",uri!~"/actuator.*",status=~"5.."}[1m])) or vector(0))
+        / (sum(rate(http_server_requests_seconds_count{namespace="ct-app",application="order",pod=~"order-{{args.canary-hash}}-.*",uri!~"/actuator.*"}[1m])) > 0 or vector(1))
+      successCondition: result[0] <= 0.01
+    - name: unknown-orders
+      query: max(order_unknown_current{namespace="ct-app",application="order"})
+      successCondition: result[0] == 0
