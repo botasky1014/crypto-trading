@@ -17,6 +17,9 @@ infra:
     image: crypto-trading/postgres:18.7-timescaledb-2.32.1
     imagePullPolicy: IfNotPresent
     storage: 5Gi
+    # Every replica of a service with a database keeps up to 5 connections (library platform group `database`):
+    # local maximum replicas use about 100 (P9-T09). values-ec2.yaml raises it for the design replicas.
+    maxConnections: 200
     # Limit 1 GiB (user decision, 2026-12-12, P9-T09): 512 MiB was OOMKilled when the services scaled out (one
     # backend process per connection); the request stays the measured use.
     resources:

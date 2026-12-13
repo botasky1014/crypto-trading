@@ -29,7 +29,7 @@ spec:
       effective_cache_size: 256MB
       work_mem: 4MB
       maintenance_work_mem: 32MB
-      max_connections: "200"
+      max_connections: {{ $pg.maxConnections | quote }}
       # Only plain statements: utility statements keep their text, e.g. ALTER ROLE ... PASSWORD (P8-T06).
       pg_stat_statements.track_utility: "off"
       timescaledb.max_background_workers: "4"

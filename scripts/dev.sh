@@ -9,6 +9,8 @@
 #   scripts/dev.sh stats             one-off memory / CPU snapshot
 #   scripts/dev.sh logs <service>    follow the logs of one service
 #   scripts/dev.sh reset             stop everything and DELETE all volumes (asks first)
+#   scripts/dev.sh env               only fill in .env.local (as `up` does), e.g. on a machine that runs k3d only
+#                                    (deploy/ec2/bootstrap.sh)
 #
 # Secrets come from .env.local in the repository root. `up` generates a random value for
 # every key of .env.example that is missing from .env.local (except the Alpaca key, which you
@@ -44,7 +46,7 @@ DB_ROLES=(
 die() { echo "error: $*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -196,6 +198,7 @@ case "${1:-}" in
            $(docker ps -q --filter label=com.docker.compose.project=crypto-trading) ;;
   logs) [ $# -eq 2 ] || die "usage: scripts/dev.sh logs <service>"; ensure_env; compose logs -f --tail 200 "$2" ;;
   reset) ensure_env; cmd_reset ;;
+  env) ensure_env ;;
   -h|--help|help|"") usage 0 ;;
   *) echo "unknown command: $1" >&2; usage 1 ;;
 esac

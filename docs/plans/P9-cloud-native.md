@@ -325,10 +325,24 @@
 - `docs/operations/ec2.md`：用户在 AWS 控制台手动创建实例的要求（64GB 内存、安全组只开放 SSH 给用户 IP、磁盘大小）；**环境切换步骤：先停掉原环境的 market-data 与 order，确保同一时间只有一个环境连接真实 Alpaca**。
 - 本任务只准备脚本与文档；是否实际启用 EC2 由用户决定，启用时再按文档执行并验证。
 
+**实现记录（2026-12-13）：**
+- 规格：16 vCPU / 64 GiB（用户决定）。`docs/operations/ec2.md` 推荐 `m7g.4xlarge`（arm64，与 Mac 同架构；x86 可选 `m7i.4xlarge`），Ubuntu 24.04 LTS 或 Amazon Linux 2023，gp3 200 GiB，安全组入站只有 TCP 22（来源为用户 IP）。
+- `deploy/ec2/bootstrap.sh`：识别 Ubuntu / Amazon Linux 2023 和 arm64 / x86_64；发行版的 Docker（开机自启、当前用户进 `docker` 组）、git、jq、curl、openssl、`shasum`、JDK 21（只启动 Gradle Wrapper，压测在 EC2 上跑）；k3d v5.9.0、kubectl v1.37.4、Helm v4.3.3 固定版本并校验 SHA-256；inotify 上限 512 / 524288；克隆或快进仓库；`scripts/dev.sh env`（新增子命令，只补全 `.env.local`）生成 EC2 自己的密钥。可重复执行。
+- `scripts/ec2-tunnel.sh [--user] [--identity] [--no-nacos] <地址>`：`-L 127.0.0.1:8443:127.0.0.1:8443`（远端写 `127.0.0.1`，k3d 只监听 IPv4），Nacos 控制台 8849 由远端登录 shell 里循环执行的 `kubectl port-forward` 提供（`ssh -tt`，Ctrl-C 或断线时一起结束）；本地端口被占用（通常是本地 k3d）时报错。
+- `values-ec2.yaml` 补充：设计阈值（不设 `autoscalingThresholdFactor`）；PostgreSQL `max_connections` 300（`infra.postgres.maxConnections`，新增的值，默认仍为 200：设计最大副本时 6 个有数据库的服务 36 个副本 × 5 = 180，加 Keycloak 等超过 200）、限额 2 Gi、卷 20 Gi；Kafka 卷 20 Gi；Prometheus 限额 4 Gi、Loki / Tempo 1 Gi（7 天 / 72 小时保留期）。这些限额是估算，首次启用时实测修正。
+- GitOps 仓库的 `envs/ec2.yaml` 和 `bootstrap/root-ec2.yaml` 在 P9-T05 已建好，CI 同时更新两个环境的 `revision`，EC2 不需要本机构建镜像。
+- k3d 中的服务一律连 alpaca-mock（库 Chart 固定 `ALPACA_TARGET=mock`），文档第 6 节写明单一 Alpaca 连接规则和切换步骤（先停原环境的 market-data、order，k3d 用 `k3d cluster stop`，因为 Argo CD 会还原对单个 Deployment 的修改）。
+
+**验证记录（2026-12-13，没有真实 EC2，用户未启用）：**
+- `bootstrap.sh` 在 `ubuntu:24.04` 和 `amazonlinux:2023`（arm64）容器中以 root 执行两遍：第一遍安装全部工具、生成 49 个键的 `.env.local`，第二遍全部跳过（版本一致）、仓库快进；容器内没有 systemd 和 sysctl 权限，这两步只给出警告。发现并修正：最小镜像缺 `/etc/sysctl.d`、`tar`、`sysctl`（已显式安装）。
+- 只装 JDK 21 的 `ubuntu:24.04` 容器（没有 Node）里 `./gradlew :perf:compileGatlingJava` 通过（Gradle 守护进程自动下载 Temurin 25）。
+- `ec2-tunnel.sh`：用一个临时的用户级 sshd（127.0.0.1:2222）对着本机正在运行的 k3d 端到端测试，经隧道前端、Keycloak 发现文档 200，Nacos 控制台 302；隧道已在运行时再开一个报端口占用；断开 SSH 后远端的 `kubectl port-forward` 随之结束。
+- `deploy/helm/check-charts.sh --env ec2`：315 个资源全部有效（`--env local` 302 个），ec2 渲染出 `max_connections: "300"`，local 仍为 `"200"`。
+
 **Checklist：**
-- [ ] 脚本与文档完成
-- [ ] 文档中强调单一 Alpaca 连接
-- [ ] （用户启用时）EC2 上按设计副本完成一次扩缩容验证
+- [x] 脚本与文档完成：`deploy/ec2/bootstrap.sh`、`scripts/ec2-tunnel.sh`、`docs/operations/ec2.md`、`values-ec2.yaml`
+- [x] 文档中强调单一 Alpaca 连接（`docs/operations/ec2.md` 开头和第 6 节）
+- [ ] （用户启用时）EC2 上按设计副本完成一次扩缩容验证（方法见 `docs/operations/ec2.md` 第 5 节）
 
 ---
 
@@ -338,4 +352,4 @@
 - [ ] HTTPS 访问前端完成全流程
 - [ ] 场景 10、12 在 k3d 中通过
 - [ ] 金丝雀、网络隔离、mTLS、混沌实验、零停机验证完成
-- [ ] 备用 EC2 脚本与文档完成
+- [x] 备用 EC2 脚本与文档完成（P9-T13；实际启用由用户决定）

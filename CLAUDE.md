@@ -9,6 +9,7 @@
 - `docs/plans/P<n>-*.md`：各阶段任务，每个任务都有 checklist、验证步骤和停止条件。
 - `docs/setup/`：本机环境准备；`docs/verification/`：验证记录（兼容性、内存实测、Alpaca 模拟盘实测）。
 - `docs/operations/diagnostics.md`：Arthas（`scripts/arthas.sh`）、JFR、排查示例（P8-T10）。
+- `docs/operations/ec2.md`：备用 EC2（P9-T13）：实例要求、初始化、隧道、单一 Alpaca 连接与环境切换。
 - `docs/alpaca-mock/`：alpaca-mock 接口与故障注入、回放格式、alpaca-probe 用法。
 - `deploy/keycloak/README.md`：realm、开发账号、服务 client。
 
@@ -64,6 +65,7 @@
 | 混沌实验与零停机（P9-T12） | `deploy/k3d/install-chaos.sh [--delete]`（Chaos Mesh，只在做实验时装，不在 GitOps）；`deploy/chaos/run.sh leader-kill market-data\|order` / `kafka-failure` / `order-alpaca-delay`，`deploy/chaos/rolling-upgrade.sh`，之后 `deploy/chaos/check-consistency.sh --from <START>`；推送中断用 `./gradlew :perf:pushProbe`；做法和结果 `docs/verification/chaos/README.md` |
 | 校验 Helm Chart（P9-T04） | `deploy/helm/check-charts.sh [--env local\|ec2]`（helm template + kubeconform，需要 `brew install kubeconform` 和网络） |
 | 交给 Argo CD（P9-T05） | `deploy/k3d/bootstrap-argocd.sh [--env local\|ec2]`（装 Argo CD、写 Secret、应用 GitOps 仓库的根 Application；改了 `.env.local` 后重新执行；之后 `install-infra.sh` / `install-apps.sh` 拒绝执行） |
+| 备用 EC2（P9-T13） | 实例由用户手动创建；在 EC2 上 `bash bootstrap.sh`（`deploy/ec2/bootstrap.sh [--dir] [--branch]`，可重复执行）→ `deploy/k3d/create-cluster.sh` → `deploy/k3d/bootstrap-argocd.sh --env ec2`；本机 `scripts/ec2-tunnel.sh [--user] [--identity] [--no-nacos] <地址>`（先停本地 k3d）。`scripts/dev.sh env` 只补全 `.env.local` |
 | k3d 入口（P9-T06） | https://localhost:8443（Keycloak `/auth`、Argo CD `/argocd`、Grafana `/grafana`）；E2E `E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e` |
 | 构建镜像（P9-T01） | `./gradlew jibDockerBuild`（全部服务和 alpaca-mock）；前端 `docker build -t crypto-trading/web:dev web`（`web/Dockerfile`，Nginx 非 root 8080，`/healthz`；`VITE_*` 在构建时确定，用 `--build-arg` 覆盖 `web/.env`） |
 | E2E 冒烟测试 | `pnpm -C web e2e`（需要 `core mq mock` 与 account、ledger、gateway、market-data、order、risk、audit-service、strategy 在运行；失败时截图、录像在 `web/test-results/`） |
@@ -173,7 +175,7 @@
   - 集群 `crypto-trading` 由 `deploy/k3d/cluster.yaml` 定义（单节点，k3s 版本固定在这里，注明来源）：`127.0.0.1:8443` → 集群 443（Envoy Gateway，P9-T06），API `127.0.0.1:6550`，kubectl 上下文 `k3d-crypto-trading`。关闭了 Traefik；metrics-server、servicelb 保留。k3s 1.37 自带 Gateway API CRD（HelmChart `gateway-api-crd`），装 Envoy Gateway 时注意（`--disable=gateway-api-crd` 可关）。
   - GHCR 凭据在节点的 `registries.yaml`（`create-cluster.sh` 从 `.env.local` 的 `GHCR_USERNAME` / `GHCR_READ_TOKEN` 生成，令牌只有 `read:packages`，`dev.sh` 不生成这两个键），Chart **不写** `imagePullSecrets`；换令牌要重建集群。GHCR 上的镜像包保持公开（用户决定，2026-12-10），令牌可以不填，留着是为了以后改成私有时不用改脚本。
   - 本地镜像 `crypto-trading/<模块>:dev` 用 `import-images.sh` 导入，Pod 要 `imagePullPolicy: IfNotPresent`。 `install-apps.sh` 给本地镜像另打标签 `dev-<哈希>`（镜像层 + 镜像配置，P9-T09：只按层算时改 Jib `jvmFlags` 不会换镜像）再导入，内容变了 Pod 才会滚动。
-  - 环境差异只放 `deploy/helm/values-local.yaml` / `values-ec2.yaml`（按服务名分节：`services.<服务>.autoscaling.minReplicas/maxReplicas`，取 design.md 10.4；`observability.tempo.enabled`）。
+  - 环境差异只放 `deploy/helm/values-local.yaml` / `values-ec2.yaml`（按服务名分节：`services.<服务>.autoscaling.minReplicas/maxReplicas`，取 design.md 10.4；`observability.tempo.enabled`；中间件在 `infra:` 下，如 EC2 的 `infra.postgres.maxConnections`）。
   - Alpine 镜像里 `localhost` 是 `::1`，web 的 Nginx 只监听 IPv4，在 Pod 里调试用 `127.0.0.1`。
 - k3d 中间件（P9-T03，命名空间 `ct-infra`，`deploy/k3d/install-infra.sh`）：
   - Operator 用官方 Chart（CloudNativePG 0.29.2 在 `cnpg-system`，Strimzi 1.3.1 在 `ct-infra`），其余在自己的 Chart `deploy/helm/infra`（P9-T05 起由 Argo CD 同步）。集群内地址：PostgreSQL `postgres-rw.ct-infra:5432`（库 `crypto`），Kafka `kafka-kafka-bootstrap.ct-infra:9092`，Redis `redis.ct-infra:6379`，Nacos `nacos.ct-infra:8848`，Keycloak `keycloak.ct-infra:8180`，Vault `vault.ct-infra:8200`，Apicurio `apicurio.ct-infra:8080`。
@@ -204,6 +206,11 @@
   - mTLS：应用 Chart 的 `mtls.role`（`server` 7 个服务、`client` gateway、`none` 其余）和 `mtls.env`。证书 `<服务>-tls`（cert-manager，Secret 卷 `/etc/crypto-trading/tls`，Pod `fsGroup: 1000`）；服务端口 HTTPS（`client-auth: want`），Nacos `secure=true`，探针和 ServiceMonitor 用 HTTPS。common-web 的 `crypto-trading.tls.bundle` 打开 `InternalTls`：证书包 `internal-dynamic`（自动换新证书、只认内部 CA、不校验主机名）给 gateway 的 HTTP 客户端（`spring.cloud.gateway.server.webflux.httpclient.ssl.ssl-bundle`）和 gRPC（order 的 risk 通道、risk 服务端 `client-auth: require`）用，`InternalHttpClients` 自动用它；`/internal/**` 另外要求客户端证书。不要给这些客户端另配 trust store 或 `ssl.bundle=internal`（那个有主机名校验、不随续期换证书）。
   - 调试：Pod 里没有 shell 和 curl，用 `kubectl debug <Pod> --image=curlimages/curl:8.17.0 --profile=restricted`（临时容器与 Pod 共用网络，受同样的 NetworkPolicy）；要用 Pod 的证书时 `--custom` 挂卷 `tls` 并设 `runAsUser/runAsGroup: 1000`。手动续期：把 `Certificate` 的状态条件设为 `Issuing`（`kubectl patch certificate <服务> --subresource=status`，同 `cmctl renew`），约 1 分钟后服务日志出现 `mTLS bundle internal reloaded`。
 - 混沌实验（P9-T12，`deploy/chaos/`）：实验在持续负载下做，杀 Leader 前把 market-data、order 的最小副本临时调到 2（`helm upgrade --reuse-values --set services.<服务>.autoscaling.minReplicas=2`）。`install-chaos.sh` 给 chaos-daemon 加了 `postStart` 换成 `iptables-nft`（没有 legacy `ip_tables` 模块的内核上 NetworkChaos 否则全部失败、实验删不掉）。NetworkChaos 的 `target` 按 Pod IP 匹配，经 Service 访问的目标要写 `externalTargets: [<ClusterIP>]`（`run.sh` 填入）。滚动升级用库 Chart 的 `podAnnotations`（改 Pod 模板注解，镜像不变），有 Argo CD 时它的自动同步会还原。
+- 备用 EC2（P9-T13，design.md 10.6，`docs/operations/ec2.md`）：16 vCPU / 64 GiB（用户决定），是否启用由用户决定，**不要自己创建或连接 EC2**。
+  - 与本地相同的 k3d、Chart、Argo CD（GitOps `envs/ec2.yaml`，CI 同时更新 `revision`），只多 `values-ec2.yaml`：设计副本和设计阈值（没有 `autoscalingThresholdFactor`）、PostgreSQL `max_connections` 300 / 限额 2 Gi、卷 20 Gi、Prometheus 7 天 / 4 Gi、Loki 7 天、Tempo 72 小时（限额是估算，首次启用时实测写进 memory.md）。改库 Chart 的连接池、副本范围时重新核算 `max_connections`。
+  - `deploy/ec2/bootstrap.sh` 支持 Ubuntu 24.04+ 和 Amazon Linux 2023（arm64 / x86_64），k3d / kubectl / Helm 版本固定在脚本开头（与本机一致，改时注明来源），EC2 的 `.env.local` 由 `scripts/dev.sh env` 单独生成，不复制本机的。
+  - `scripts/ec2-tunnel.sh` 只转发 8443 和 8849（远端在登录 shell 里循环 `kubectl port-forward` Nacos），不转发 API Server：`kubectl` 和 `deploy/k3d/*` 在 EC2 上执行。安全组只开放 SSH。
+  - k3d（本地和 EC2）的服务一律连 alpaca-mock（库 Chart 平台组 `alpaca-mock` 固定 `ALPACA_TARGET=mock`），没有切到真实模拟盘的开关；同一时间只能有一个环境连真实 Alpaca，切换前先停原环境的 market-data、order（k3d 用 `k3d cluster stop`，Argo CD 会还原单个 Deployment 的修改）。
 - k3d 入口（P9-T06，`deploy/helm/ingress`，Argo CD Application `ingress`）：
   - 全部在 https://localhost:8443（用户决定，路径而不是子域）：`/api`、`/ws`、`/swagger-ui`、`/v3/api-docs`、`/api-docs` → gateway，其余 → web，`/auth` → Keycloak（去掉前缀），`/argocd` → Argo CD。新的对外组件加一条 HTTPRoute（放在后端的命名空间，`parentRefs` 指向 `envoy-gateway-system/entry`）。
   - Envoy Gateway 1.10.1 和 cert-manager v1.21.3 是 GitOps 仓库 `apps/values.yaml` 的 `operators`；Gateway API CRD 用 k3s 自带的，Envoy Gateway 只装它自己的 CRD（`gateway-crds-helm`），不要打开 `gateway-helm` 的 `crds.enabled`。

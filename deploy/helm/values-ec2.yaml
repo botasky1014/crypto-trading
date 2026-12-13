@@ -1,5 +1,8 @@
-# Environment values: the spare 64GB EC2 (design.md 10.6, 10.4 "design replicas"; P9-T02). Same k3d cluster
-# script and Charts as local (deploy/k3d/create-cluster.sh, values-local.yaml); only these values differ.
+# Environment values: the spare EC2 instance, 16 vCPU / 64 GiB (design.md 10.6, 10.4 "design replicas"; P9-T02,
+# P9-T13). Same k3d cluster script and Charts as local (deploy/k3d/create-cluster.sh, values-local.yaml); only these
+# values differ. Setting up the instance: docs/operations/ec2.md.
+#
+# Traffic thresholds are the design values (no autoscalingThresholdFactor, see values-local.yaml).
 #
 # One section per service, keyed by the service name (= Helm release, Deployment and spring.application.name).
 environment: ec2
@@ -31,6 +34,21 @@ services:
   audit-service:
     autoscaling: { minReplicas: 1, maxReplicas: 6 }
 
+# Middleware (deploy/helm/infra, merged over its values.yaml). At the design maximum the six services with a database
+# run 36 replicas of up to 5 connections each (library platform group `database`): 180 plus Keycloak, Apicurio and the
+# exporter, more than the default 200. One backend process is about 3 MiB (P9-T09: 97 connections, 316 MiB RSS), so
+# the limit doubles. Bigger volumes for longer load tests (Kafka keeps 14 days). Not measured on EC2 yet: check
+# docs/verification/memory.md when the environment is first used.
+infra:
+  postgres:
+    maxConnections: 300
+    storage: 20Gi
+    resources:
+      requests: {memory: 256Mi, cpu: 100m}
+      limits: {memory: 2Gi}
+  kafka:
+    storage: 20Gi
+
 # design.md 10.6: every observability component on, longer retention (deploy/helm/observability; the values below
 # are merged over its values/<chart>.yaml).
 observability:
@@ -41,6 +59,11 @@ observability:
       prometheus:
         prometheusSpec:
           retention: 7d
+          # Seven days of the design replicas instead of two days of the local ones (P9-T07 measured up to 351 MiB
+          # locally); requests stay the local measurement until EC2 is measured.
+          resources:
+            requests: {memory: 384Mi, cpu: 100m}
+            limits: {memory: 4Gi}
           storageSpec:
             volumeClaimTemplate:
               spec:
@@ -54,8 +77,14 @@ observability:
       singleBinary:
         persistence:
           size: 20Gi
+        resources:
+          requests: {memory: 128Mi, cpu: 50m}
+          limits: {memory: 1Gi}
     tempo:
       tempo:
         retention: 72h
+        resources:
+          requests: {memory: 128Mi, cpu: 50m}
+          limits: {memory: 1Gi}
       persistence:
         size: 20Gi

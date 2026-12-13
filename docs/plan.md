@@ -114,6 +114,7 @@ Prometheus 的抓取目标写在 `deploy/compose/prometheus/targets/*.json`（`f
 | 压测（P9-T09） | `./gradlew :perf:gatlingRun --simulation com.cryptotrading.perf.ScalingSimulation`（或 `WebSocketSimulation`），对着 k3d 入口；规模用 `PERF_*` 环境变量；记录在 `docs/verification/perf/` |
 | 网络隔离与 mTLS（P9-T11） | `deploy/k3d/install-apps.sh` 先装 `deploy/helm/app-namespace`（默认拒绝、内部 CA）；`kubectl -n ct-app get networkpolicy,certificate`；调试用 `kubectl debug <Pod> --image=curlimages/curl:8.17.0 --profile=restricted` |
 | 混沌实验与零停机（P9-T12） | `deploy/k3d/install-chaos.sh [--delete]`（Chaos Mesh，只在做实验时装）；`deploy/chaos/run.sh leader-kill market-data\|order` / `kafka-failure` / `order-alpaca-delay`；`deploy/chaos/rolling-upgrade.sh`；`deploy/chaos/check-consistency.sh --from <时间>`；推送探针 `./gradlew :perf:pushProbe`；记录在 `docs/verification/chaos/` |
+| 备用 EC2（P9-T13） | 实例手动创建，在 EC2 上 `bash bootstrap.sh`（`deploy/ec2/bootstrap.sh`），之后 `deploy/k3d/create-cluster.sh` + `deploy/k3d/bootstrap-argocd.sh --env ec2`；本机 `scripts/ec2-tunnel.sh <EC2 地址>`（8443 入口、8849 Nacos 控制台）；步骤、单一 Alpaca 连接与环境切换见 `docs/operations/ec2.md` |
 | 金丝雀发布（P9-T10） | `deploy/k3d/install-apps.sh order`：order 是 Argo Rollouts 的 Rollout，等分析通过（约 5 分钟）或回滚；`kubectl -n ct-app get rollout order`、`get analysisrun` |
 | 交给 Argo CD（P9-T05） | `deploy/k3d/bootstrap-argocd.sh`（GitOps 仓库 `crypto-trading-gitops`，App of Apps） |
 | k3d 入口（P9-T06） | https://localhost:8443（Keycloak `/auth`、Argo CD `/argocd`、Grafana `/grafana`（P9-T07））；E2E `E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e` |

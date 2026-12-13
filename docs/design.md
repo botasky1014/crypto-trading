@@ -1346,25 +1346,26 @@ Compose profile：
 
 | 项 | 做法 |
 | --- | --- |
-| 实例 | 一台 64GB 内存的 EC2（具体型号部署时选定），手动在 AWS 控制台创建 |
-| 初始化 | 仓库提供 `deploy/ec2/bootstrap.sh`：安装 Docker、k3d、kubectl、Helm，克隆仓库 |
+| 实例 | 一台 16 vCPU / 64 GiB 的 EC2（用户决定，2026-12-13，P9-T13；推荐 `m7g.4xlarge`，arm64），手动在 AWS 控制台创建；要求见 `docs/operations/ec2.md` |
+| 初始化 | 仓库提供 `deploy/ec2/bootstrap.sh`：安装 Docker、k3d、kubectl、Helm，克隆仓库（另装压测用的 JDK、调整 inotify 上限、生成 EC2 自己的 `.env.local`） |
 | K8s | k3d，与本地相同的创建脚本和 Helm Chart；只多一个环境配置 `values-ec2.yaml`（副本数取设计值、可观测性组件全开、保留期更长） |
 | 访问 | 不暴露公网：安全组只开放 SSH（限制为使用者的 IP）；前端、Grafana、Keycloak、Nacos、Argo CD 等通过 SSH 端口转发在本地浏览器访问，证书使用自签名 |
 | 部署 | 与本地相同：Argo CD 从 GitOps 仓库同步；镜像由 GitHub Actions 用 Jib 构建并推送到 GitHub Container Registry（GHCR），本地和 EC2 上的 k3d 用同一地址拉取 |
 | Keycloak 回调 | realm 中 `web` client 的回调地址同时登记本地地址和 SSH 转发地址（同为 `localhost` 端口，无需额外配置） |
 
-**注意：** 平台只有一个 Alpaca 账户，行情和成交回报连接都只能有一条（假设 A1、A2）。**同一时间只能有一个环境连接真实 Alpaca**，另一个环境必须使用 alpaca-mock。环境切换时先停掉原环境的 market-data 和 order。
+**注意：** 平台只有一个 Alpaca 账户，行情和成交回报连接都只能有一条（假设 A1、A2）。**同一时间只能有一个环境连接真实 Alpaca**，另一个环境必须使用 alpaca-mock。环境切换时先停掉原环境的 market-data 和 order。k3d 中（本地和 EC2）的服务一律连集群里的 alpaca-mock（P9-T13 时 Chart 没有切到真实模拟盘的开关）；切换步骤见 `docs/operations/ec2.md` 第 6 节。
 
-SSH 端口转发示例（端口在 P9 阶段确定）：
+SSH 端口转发（P9-T13 由 `scripts/ec2-tunnel.sh <EC2 地址>` 执行）：
 
 ```bash
 # 8443：Envoy Gateway（前端、API、Keycloak /auth、Argo CD /argocd、Grafana /grafana；P9-T06）
-#       EC2 上 k3d 同样把宿主机 8443 映射到入口，转发到本机 8443 后地址与本地完全相同
-# 8849：Nacos 控制台（运维；Nacos 3 的控制台与 8848 API 分开），在 EC2 上用 kubectl port-forward 打开
-ssh -N \
-  -L 8443:localhost:8443 \
-  -L 8849:localhost:8849 \
-  ec2-user@<EC2 地址>
+#       EC2 上 k3d 同样把宿主机 127.0.0.1:8443 映射到入口，转发到本机 8443 后地址与本地完全相同
+# 8849：Nacos 控制台（运维；Nacos 3 的控制台与 8848 API 分开），脚本在 EC2 上运行 kubectl port-forward
+ssh -tt \
+  -L 127.0.0.1:8443:127.0.0.1:8443 \
+  -L 127.0.0.1:8849:127.0.0.1:8849 \
+  ubuntu@<EC2 地址> \
+  "bash -lc 'while true; do kubectl -n ct-infra port-forward --address 127.0.0.1 svc/nacos 8849:8849; sleep 2; done'"
 ```
 
 ---
@@ -1748,7 +1749,7 @@ web/src/
 | 决策点 | 结论 |
 | --- | --- |
 | 主环境 | 本地 16GB 机器，k3d；按"分阶段启动 + 低内存配置"运行 |
-| 备用环境 | 一台 64GB EC2，手动创建，仓库只提供初始化脚本；同样使用 k3d |
+| 备用环境 | 一台 16 vCPU / 64 GiB 的 EC2，手动创建，仓库只提供初始化脚本；同样使用 k3d |
 | EC2 访问 | 不暴露公网，安全组只开放 SSH，通过 SSH 隧道访问 |
 | 镜像仓库 | GitHub Container Registry |
 | CI/CD | GitHub Actions + Argo CD（GitOps） |

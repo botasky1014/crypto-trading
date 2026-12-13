@@ -7,11 +7,12 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T12 混沌实验与零停机已完成） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T13 备用 EC2 环境的脚本与文档已完成） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
 | [docs/operations/diagnostics.md](docs/operations/diagnostics.md) | 诊断工具：Arthas、JFR（虚拟线程 pinning）、"订单卡在 SUBMITTING"排查示例 |
+| [docs/operations/ec2.md](docs/operations/ec2.md) | 备用 EC2 环境（16 vCPU / 64 GiB）：创建实例的要求、初始化、SSH 隧道、按设计副本压测、单一 Alpaca 连接与环境切换 |
 | [docs/verification/](docs/verification/) | 验证记录（版本兼容性、内存实测、Alpaca 模拟盘实测结论） |
 | [docs/experiments/](docs/experiments/) | 对照实验：Spring Cloud Kubernetes（ConfigMap、Kubernetes Service、Lease）与默认的 Nacos + JDBC 锁（`k8s-native.md`，P9-T08） |
 | [deploy/keycloak/README.md](deploy/keycloak/README.md) | Keycloak realm、开发账号、client 与服务间认证 |
@@ -220,6 +221,14 @@ Argo CD 界面：https://localhost:8443/argocd，用户 `admin`，密码 `kubect
 
 可观测性（P9-T07，命名空间 `ct-obs`，Argo CD Application `observability`）：Grafana 在 https://localhost:8443/grafana（和 Compose 一样用 Keycloak 中有 `admin` 角色的账号登录），大盘、告警与 Compose 是同一批文件；服务由 ServiceMonitor 自动抓取，不用目标文件。Tempo 默认关闭（内存），需要看链路时把 `deploy/helm/values-local.yaml` 的 `observability.tempo.enabled` 改成 `true` 并提交到 main（CI 更新 `revision` 后由 Argo CD 部署）。直接访问 Prometheus / Loki 用端口转发：`kubectl -n ct-obs port-forward svc/prometheus-operated 9090`、`kubectl -n ct-obs port-forward svc/loki 3100`。
 
+备用 EC2（P9-T13，design.md 10.6）：本机资源不够（按设计副本验证扩缩容、较大的压测、全部可观测性组件）时，在一台 16 vCPU / 64 GiB 的 EC2 上用同样的 k3d、Chart 和 Argo CD 运行，环境值是 `deploy/helm/values-ec2.yaml`（设计副本和阈值、Tempo 打开、保留期更长）。实例在 AWS 控制台手动创建（安全组只开放 SSH 给自己的 IP），在实例上执行 `deploy/ec2/bootstrap.sh` 装好工具、克隆仓库，再 `deploy/k3d/create-cluster.sh` 和 `deploy/k3d/bootstrap-argocd.sh --env ec2`；在自己的电脑上先停掉本地集群（`k3d cluster stop crypto-trading`），再建立隧道：
+
+```bash
+scripts/ec2-tunnel.sh --identity ~/.ssh/crypto-trading-ec2.pem <EC2 地址>
+```
+
+之后 https://localhost:8443 就是 EC2 上的环境，Nacos 控制台在 http://localhost:8849。k3d 里的服务只连 alpaca-mock；同一时间只能有一个环境连接真实 Alpaca 模拟盘，切换前先停掉原环境的 market-data 和 order。完整步骤见 [docs/operations/ec2.md](docs/operations/ec2.md)。
+
 Chart 在 `deploy/helm/library`（共用模板）和 `deploy/helm/apps/<名称>`（每个应用只写差异），改了以后用 `deploy/helm/check-charts.sh` 校验（需要 `brew install kubeconform`）。
 
 密钥从 `.env.local` 读出后写成集群里的 Secret `infra-secrets` / `app-secrets`，不进 Git；改了 `.env.local` 再执行一次即可（相关的初始化 Job 会重跑）。PostgreSQL 镜像（`deploy/postgres/Dockerfile`）由脚本在本机构建后导入节点。调试时用 `kubectl -n ct-infra port-forward svc/<名称> <端口>`；看 Vault 日志时注意 dev 模式会打印根令牌。
@@ -250,6 +259,7 @@ Chart 在 `deploy/helm/library`（共用模板）和 `deploy/helm/apps/<名称>`
 | `web/` | Vue 前端（Vite、pnpm）；`src/modules/` 按页面分模块，`e2e/` 是 Playwright 测试；`Dockerfile` + `nginx.conf` 是前端镜像（Nginx） |
 | `deploy/compose/` | 本地 Docker Compose 中间件（`docker-compose.yml`，PostgreSQL 初始化脚本、Prometheus 抓取目标、Apicurio 配置，Loki / Tempo / Alloy / OTel Collector 配置） |
 | `deploy/k3d/` | k3d 集群配置与创建、删除、导入本地镜像、安装中间件的脚本（P9） |
+| `deploy/ec2/` | 备用 EC2 的初始化脚本 `bootstrap.sh`（P9-T13，见 [docs/operations/ec2.md](docs/operations/ec2.md)） |
 | `deploy/helm/infra/` | k3d 中间件 Chart（命名空间 `ct-infra`，P9-T03） |
 | `deploy/helm/library/`、`deploy/helm/apps/` | 应用的库 Chart 和每个应用的 Chart（命名空间 `ct-app`，P9-T04） |
 | `deploy/argocd/`、`deploy/gitops/` | Argo CD 的安装值；GitOps 仓库的初始内容和 CI 用的 `update-revision.sh`（P9-T05） |
@@ -269,7 +279,8 @@ Chart 在 `deploy/helm/library`（共用模板）和 `deploy/helm/apps/<名称>`
 | 脚本 | 用途 |
 | --- | --- |
 | `scripts/doctor.sh` | 本机环境自检 |
-| `scripts/dev.sh` | 中间件：`up <profile...>`、`down`、`stats`、`reset` |
+| `scripts/dev.sh` | 中间件：`up <profile...>`、`down`、`stats`、`reset`；`env` 只补全 `.env.local`（只跑 k3d 的机器用，如 EC2） |
+| `scripts/ec2-tunnel.sh` | 在自己的电脑上建立到备用 EC2 的 SSH 隧道：8443（入口）、8849（Nacos 控制台）（P9-T13） |
 | `scripts/vault-init.sh` | 把 Alpaca Key 和服务 client 密钥写入 Vault，创建只读策略和 AppRole（`up core` 自动执行） |
 | `scripts/keycloak-service-clients.sh` | 在运行中的 Keycloak 里创建 / 更新服务 client 和 internal scope（`up core` 自动执行） |
 | `scripts/check-observability.sh` | 关键场景 11：新服务自动出现在 Prometheus、Grafana 服务变量、Tempo、Loki 中（先 `up core obs` 并 `./gradlew :tools:observability-probe:bootRun`） |
