@@ -1,0 +1,20 @@
+# Chaos Mesh (P9-T12, design.md 13 "chaos: manual"): installed only for the experiments by deploy/k3d/install-chaos.sh,
+# not through GitOps (its daemon is privileged; user decision, 2026-12-13). Chart chaos-mesh/chaos-mesh 2.8.9
+# (https://charts.chaos-mesh.org, latest, checked 2026-12-13); images are multi-arch (arm64 included).
+controllerManager:
+  replicaCount: 1
+  resources:
+    requests: {cpu: 25m, memory: 64Mi}
+    limits: {memory: 256Mi}
+chaosDaemon:
+  # k3s runs containerd with its own socket.
+  runtime: containerd
+  socketPath: /run/k3s/containerd/containerd.sock
+  resources:
+    requests: {cpu: 25m, memory: 64Mi}
+    limits: {memory: 256Mi}
+# No web UI: the experiments are YAML files (deploy/chaos/*.yaml) applied by deploy/chaos/run.sh.
+dashboard:
+  create: false
+dnsServer:
+  create: false

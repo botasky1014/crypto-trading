@@ -726,3 +726,13 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **Nacos 与 https：** `spring.cloud.nacos.discovery.secure=true` 在注册的元数据里写 `secure=true`，`NacosServiceInstance.isSecure()` 据此返回 true；Spring Cloud LoadBalancer 把 `http://<服务>` 换成 `https://<Pod IP>:<端口>`，gateway 的 `lb://` 换成 https（WebSocket 是 wss）。
 - **ServiceMonitor：** `scheme: https` + `tlsConfig.ca.secret`（同命名空间的 `<服务>-tls` 的 `ca.crt`）+ `serverName: <服务>`，Prometheus 按内部 CA 校验、不带客户端证书。
 
+## P9-T12：Chaos Mesh 2.8.9 on k3s（2026-12-13）
+
+版本：Chaos Mesh 2.8.9（官方 Chart `chaos-mesh/chaos-mesh` 2.8.9，https://charts.chaos-mesh.org，2026-12-13 最新；镜像含 arm64）。命名空间 `chaos-mesh`，不装 dashboard 和 DNS 服务；由 `deploy/k3d/install-chaos.sh` 按需安装，不在 GitOps 中。主机是 Linux aarch64、内核 7.0.0-1021-aws 上的 k3d（k3s 1.37）。
+
+- **容器运行时：** k3s 自带 containerd，`chaosDaemon.runtime: containerd`、`socketPath: /run/k3s/containerd/containerd.sock`。
+- **iptables 后端：** chaos-daemon 镜像（Debian bookworm，iptables 1.8.9）的 `iptables` 经 alternatives 指向 legacy；内核没有 `ip_tables` 模块（只有 nf_tables）时，每个 NetworkChaos 都失败（`can't initialize iptables table 'filter'`），恢复同样失败，finalizer `chaos-mesh/records` 让实验删不掉（PodChaos 不受影响）。Chart 没有这个设置：`install-chaos.sh` 给 DaemonSet 加 `postStart`（`update-alternatives --set iptables /usr/sbin/iptables-nft`，ip6tables 同样），之后 Helm 升级这个 Release 时保留（Chart 不写这个字段）。Docker Desktop（Mac）的内核有 legacy 模块，切换后同样可用。卡住的实验在换成 nft 后由控制器重试恢复，finalizer 自动去掉（约 2 分钟）。
+- **NetworkChaos 与 Service：** `target` 选择器按目标 Pod 的 IP 过滤，而经 Service 访问时，源 Pod 网络命名空间里的目的地址是 ClusterIP（kube-proxy 在节点上做 DNAT），延迟"注入成功"但不生效；对经 Service 访问的目标用 `externalTargets: [<ClusterIP>]`。`tc` 的 `sch_netem` 由内核按需加载，不用事先 `modprobe`。
+- **pod-kill 与 Leader：** `gracePeriod: 0` 的 pod-kill 是 SIGKILL，JDBC 锁不释放，另一个副本在锁过期（10 秒）后当选：market-data、order 实测 13 秒。被杀实例来不及从 Nacos 注销，网关在 Nacos 判定它失联前仍会发少量请求给它（实测 1 分钟内 21 个 500）；正常停机（滚动升级）没有这个问题。
+- **pod-failure 与 Strimzi：** pod-failure 把容器镜像换成 pause 镜像，到期后换回；Strimzi 不会把这当作需要处理的故障，Pod 名字和 PVC 不变，broker 到期后约 20 秒就绪。
+

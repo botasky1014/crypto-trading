@@ -1,0 +1,26 @@
+# Network delay (P9-T12; user decision, 2026-12-13): 6 s on order's traffic to alpaca-mock for 2 minutes, longer than
+# the Alpaca client's order timeout (5 s, alpaca.timeouts.order). Placing an order times out: order sets it UNKNOWN
+# and must not send it again itself; recovery asks by client_order_id (design.md 5.3.4, key scenario 1). Expected: every
+# order ends in a final state with exactly one order at alpaca-mock, the ledger agrees.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: order-alpaca-delay
+  namespace: ct-app
+spec:
+  action: delay
+  mode: all
+  duration: 2m
+  selector:
+    namespaces: [ct-app]
+    labelSelectors:
+      app.kubernetes.io/name: order
+  direction: to
+  # The ClusterIP of Service alpaca-mock, filled in by deploy/chaos/run.sh. Not "target: {selector: alpaca-mock}":
+  # that matches the mock's Pod IPs, while order reaches it through the Service and its packets still carry the
+  # ClusterIP inside order's network namespace (kube-proxy translates it only on the node), so nothing would be delayed.
+  externalTargets: [ALPACA_MOCK_IP]
+  delay:
+    latency: 6s
+    jitter: 0ms
+    correlation: "0"

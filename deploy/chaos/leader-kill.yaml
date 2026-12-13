@@ -1,0 +1,17 @@
+# Kill the Leader Pod (key scenario 3, P9-T12): deploy/chaos/run.sh leader-kill <market-data|order> fills in the Pod
+# that holds the role now (leader_epoch). gracePeriod 0: the process gets SIGKILL like a crash, so the lock is not
+# released and the other replica takes over once it expires (crypto-trading.leader.lock-ttl, 10 s).
+# Expected: a new Leader within 30 s; no gap in the 1-minute K-lines (market-data backfills); no order lost (order's
+# new Leader opens the trade updates stream, recovery polls the open orders).
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: leader-kill-APP
+  namespace: ct-app
+spec:
+  action: pod-kill
+  mode: all
+  gracePeriod: 0
+  selector:
+    pods:
+      ct-app: [LEADER_POD]

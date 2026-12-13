@@ -47,9 +47,14 @@ spec:
     metadata:
       labels:
         {{- include "library.labels" . | nindent 8 }}
-      {{- with $v.secretsChecksum }}
+      {{- if or $v.secretsChecksum $v.podAnnotations }}
       annotations:
+        {{- with $v.secretsChecksum }}
         checksum/secrets: {{ . | quote }}
+        {{- end }}
+        {{- range $key, $value := $v.podAnnotations }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
       {{- end }}
     spec:
       {{- if include "library.k8sNativeActive" . }}

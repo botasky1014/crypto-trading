@@ -290,9 +290,29 @@
 
 **验证：** 实验报告存档到 `docs/verification/chaos/`。
 
+**用户决定（2026-12-13）：**
+- Chaos Mesh 用脚本按需安装：`deploy/k3d/install-chaos.sh`（不装界面），实验清单在 `deploy/chaos/`，不进 GitOps，做完用 `--delete` 删除。
+- 网络延迟注入在 order → Alpaca（alpaca-mock）上：6 秒、持续 2 分钟、在负载下，超过下单超时（5 秒），订单进入 `UNKNOWN`，必须按 `client_order_id` 恢复、Alpaca 侧恰好一笔（关键场景 1 在集群中复验）。
+- "推送不中断"的标准：模拟前端的探针客户端在任何断开后 5 秒内重新收到消息；1 分钟 K 线不断档；升级期间下的订单全部终态，且与 alpaca-mock、账本一致。
+
+**实现记录（2026-12-13）：**
+- `deploy/k3d/install-chaos.sh [--delete]`：Chaos Mesh 2.8.9（命名空间 `chaos-mesh`，值 `deploy/chaos/values.yaml`：k3s 的 containerd 套接字，不装界面和 DNS 服务）；装完给 chaos-daemon 加 `postStart` 换成 `iptables-nft`（见 compatibility.md P9-T12）。`--delete` 先删实验，再卸载 Release、CRD 和命名空间。
+- `deploy/chaos/run.sh`：`leader-kill market-data|order`（查 `leader_epoch` 找到 Leader 的 Pod，填进 `leader-kill.yaml` 的 `PodChaos`，`gracePeriod: 0`；少于 2 个副本时拒绝执行；等新 epoch 出现并输出接管秒数）、`kafka-failure`（`kafka-failure.yaml`，broker `pod-failure` 60 秒）、`order-alpaca-delay`（`order-alpaca-delay.yaml`，`NetworkChaos` 延迟，目标是 alpaca-mock Service 的 ClusterIP；注入不成功立即报错）。每个实验输出 `START` / `END` 时间。
+- `deploy/chaos/rolling-upgrade.sh [应用...]`：库 Chart 新增 `podAnnotations`（`_defaults.yaml`、`_deployment.tpl`），脚本对每个 Release `helm upgrade --reuse-values` 设 `crypto-trading/rolled-at`，镜像不变，逐个等完成（Rollout 等 `Healthy`）。
+- `deploy/chaos/check-consistency.sh --from … [--to …]`：窗口内订单全部终态、按 `client_order_id` 与 alpaca-mock 一致、账本不变式与逐单结算量、冻结已关闭、Outbox 没有积压、alpaca-mock 的 1 分钟 K 线都在库中，并输出对账差额（alpaca-mock − 账本）。
+- 推送探针 `./gradlew :perf:pushProbe`（`perf` 模块的 `PushProbe`，JavaExec，同样读 `.env.local`）：模拟前端的票据、订阅、退避重连，统计每个客户端的最长间隔，见 `docs/verification/perf/README.md`。
+- 杀 Leader 前 market-data、order 的最小副本临时调到 2（design.md 10.4），只改本机的 Helm Release。
+
+**验证记录（2026-12-13，本机 k3d，详见 `docs/verification/chaos/README.md`）：** 负载为 10 个交易员（约 100 请求 / 秒、每秒约 1.7 笔市价单、10 个运行中的策略）。
+- 杀 market-data 的 Leader：13 秒接管，K 线不断档，413 笔订单一致；推送停 7–11 秒（接管期间没有数据源）。
+- 杀 order 的 Leader：约 13 秒接管，537 笔 `FILLED` + 2 笔被杀实例上停在 `NEW` 的订单由恢复任务置为 `REJECTED_LOCAL`，全部一致；网关在 Nacos 判定实例失联前有 21 个 500。
+- Kafka 不可用 60 秒：Outbox 积压峰值 262 条、最老约 129 秒，全部补发，`outbox_stuck_current` 为 0；600 笔订单一致；推送停约 86 秒。
+- order → alpaca-mock 延迟 6 秒：`UNKNOWN` 峰值 213 笔，解除后约 6 分钟全部恢复，没有一笔重新提交，275 笔订单在 alpaca-mock 各恰好一笔且一致。
+- 滚动升级（02:22:42–02:31:17，8 个服务依次替换，order 经金丝雀）：243,441 个请求失败 0；推送探针 10 个客户端断开 23 次、最长间隔 4.5 秒（≤ 5 秒）；4,094 笔订单全部 `FILLED` 且与 alpaca-mock、账本一致，205 根 K 线不缺；对账差额相对实验前只变化了账本估算手续费与实际手续费之差（逐位相等，由每日手续费调整处理）。
+
 **Checklist：**
-- [ ] 每个实验都有结果记录
-- [ ] 滚动升级期间无订单丢失
+- [x] 每个实验都有结果记录：`docs/verification/chaos/README.md`（4 个实验 + 滚动升级）
+- [x] 滚动升级期间无订单丢失：升级期间 866 笔、整个负载期间 4,094 笔订单全部终态，按 `client_order_id` 在 alpaca-mock 中各一笔，成交量与账本一致（`check-consistency.sh` 全部通过）
 
 ---
 

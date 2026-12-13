@@ -30,19 +30,29 @@ spotless {
 // Settings and secrets from the environment, then the repository's .env.local (like bootRun): PERF_* sizes the load,
 // KEYCLOAK_ADMIN_PASSWORD and PERF_USER_PASSWORD create and sign in the test users. Read when the task runs.
 def envFile = isolated.rootProject.projectDirectory.file('.env.local').asFile
+def environmentWithEnvFile = {
+    def env = new LinkedHashMap<String, Object>(System.getenv())
+    if (envFile.isFile()) {
+        envFile.readLines().each { line ->
+            def matcher = line =~ /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/
+            if (matcher.matches() && !env.containsKey(matcher.group(1))) {
+                env.put(matcher.group(1), matcher.group(2))
+            }
+        }
+    }
+    env
+}
 tasks.named('gatlingRun') {
     nonInteractive = true
     doFirst {
-        def env = new LinkedHashMap<String, Object>(System.getenv())
-        if (envFile.isFile()) {
-            envFile.readLines().each { line ->
-                def matcher = line =~ /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/
-                if (matcher.matches() && !env.containsKey(matcher.group(1))) {
-                    env.put(matcher.group(1), matcher.group(2))
-                }
-            }
-        }
-        environment = env
+        environment = environmentWithEnvFile()
+    }
+}
+// Plain Java programs next to the simulations (e.g. P9-T12's push probe): a module registers a JavaExec task on the
+// gatling source set's classpath; it gets the same environment.
+tasks.withType(JavaExec).configureEach {
+    doFirst {
+        environment(environmentWithEnvFile())
     }
 }
 

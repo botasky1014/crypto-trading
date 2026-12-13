@@ -1,0 +1,19 @@
+# Kafka unavailable for one minute (design.md 13: "Kafka unavailable"; P9-T12): the only broker (KafkaNodePool dual,
+# controller and broker) fails; its container is replaced by a pause image until the experiment ends.
+# Expected: producers (Outbox, market data, Kafka Streams) and consumers retry; nothing is lost; afterwards the Outbox
+# tables drain, consumers catch up and the order and ledger states agree with alpaca-mock.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: kafka-failure
+  namespace: ct-infra
+spec:
+  action: pod-failure
+  mode: all
+  duration: 60s
+  selector:
+    namespaces: [ct-infra]
+    labelSelectors:
+      strimzi.io/cluster: kafka
+      strimzi.io/kind: Kafka
+      strimzi.io/broker-role: "true"

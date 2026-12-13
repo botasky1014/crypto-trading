@@ -43,6 +43,16 @@
 | `PERF_GREEDY_ORDERS_PER_SECOND` | 2 | perf-greedy 的下单速率 |
 | `PERF_WS_CONNECTIONS` / `PERF_WS_RAMP_SECONDS` / `PERF_WS_HOLD_SECONDS` | 4500 / 120 / 480 | WebSocket 连接数（轮流用交易员的令牌）/ 加压时间 / 保持时间 |
 
+
+推送探针（P9-T12）：`./gradlew :perf:pushProbe` 不是 Gatling 模拟，而是模拟前端的 WebSocket 客户端（票据 → `wss://…/ws` → 订阅，断开后按前端的退避重连），统计每个客户端最长多久没收到消息，有超过上限的间隔时退出码为 1；用于滚动升级、混沌实验时检查行情推送中断，见 [../chaos/README.md](../chaos/README.md)。
+
+| 环境变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `PERF_PROBE_CLIENTS` | 20 | 客户端数（轮流用交易员 `perf-001`… 登录） |
+| `PERF_PROBE_SECONDS` | 900 | 运行时间 |
+| `PERF_PROBE_CHANNEL` | `book:BTC/USD` | 订阅的频道（alpaca-mock 的回放成交很少，`ticker:` 一分钟只有一两条） |
+| `PERF_PROBE_MAX_GAP_SECONDS` | 5 | 允许的最长间隔 |
+
 本地的扩缩容阈值是设计值的 0.1 倍（`values-local.yaml` 的 `autoscalingThresholdFactor`）：经网关的每用户限流（20 次 / 秒）下，一台机器只能产生每个服务一两百 QPS。
 
 扩缩容过程看 Grafana 的 Autoscaling 大盘；对账检查（场景 10）在压测前后各做一次：`POST /api/admin/reconcile/run` 后看 `reconcile_diff`，并在数据库里检查分录之和为 0、余额等于分录之和、每个订单的成交量等于账本的结算量，再按 `client_order_id` 逐个向 alpaca-mock 查询订单（它的订单列表最多 500 条、不能翻页）。

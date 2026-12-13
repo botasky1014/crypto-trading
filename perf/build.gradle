@@ -3,3 +3,12 @@
 plugins {
     id 'crypto-trading.gatling'
 }
+
+// Push continuity during a rolling upgrade (P9-T12): browser-like WebSocket clients that reconnect like the frontend and
+// report every gap in a channel (book:BTC/USD) (com.cryptotrading.perf.PushProbe). Run by hand: ./gradlew :perf:pushProbe
+tasks.register('pushProbe', JavaExec) {
+    group = 'verification'
+    description = 'WebSocket clients on market-data that measure push gaps (P9-T12).'
+    classpath = sourceSets.gatling.runtimeClasspath
+    mainClass = 'com.cryptotrading.perf.PushProbe'
+}

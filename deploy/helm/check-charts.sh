@@ -57,6 +57,8 @@ for chart in "$HELM_DIR"/apps/*/; do
       egress: [{to: [{namespaceSelector: {}}]}]
     mtls:
       enabled: true
+    podAnnotations:
+      crypto-trading/rolled-at: "20261213T000000Z"
 EOF
 done
 
