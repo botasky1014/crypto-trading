@@ -385,9 +385,29 @@
 
 ## P9 阶段验收
 
-- [ ] 全部组件在 k3d 中运行，Argo CD 同步
-- [ ] HTTPS 访问前端完成全流程
-- [ ] 场景 10、12 在 k3d 中通过
-- [ ] 金丝雀、网络隔离、mTLS、混沌实验、零停机验证完成
+- [x] 全部组件在 k3d 中运行，Argo CD 同步
+- [x] HTTPS 访问前端完成全流程
+- [x] 场景 10、12 在 k3d 中通过（P9-T09）
+- [x] 金丝雀、网络隔离、mTLS、混沌实验、零停机验证完成（P9-T10–T12）
 - [x] 备用 EC2 脚本与文档完成（P9-T13；实际启用由用户决定）
 - [x] k3d 环境可以按开关连真实模拟盘（P9-T14，2026-12-13 在新建集群上实测）
+
+**阶段验收说明（2026-12-13，开发机 Linux arm64，alpaca-mock）：** 用户决定：删除 P9-T14 连真实模拟盘的集群，按 GitOps `local` 环境重建为 mock 后复验；场景 10、12，金丝雀，网络隔离与 mTLS，混沌实验，零停机沿用 P9-T09–T12 的记录，不重跑长时间压测。
+- **测试**：`./gradlew build integrationTest --continue` 通过：单元测试 1060 个、集成测试 320 个、契约测试 52 个（按 `build/test-results` 统计），全部通过，没有跳过。
+- **重建与同步**：`deploy/k3d/delete-cluster.sh --yes`，然后 `create-cluster.sh`，再 `bootstrap-argocd.sh --env local`（GitOps `envs/local.yaml`：`revision` 为 `3e4da70`，与本地 main 只差 P9-T14 的文档提交；`alpacaTarget: mock`）。约 11 分钟后（07:33–07:44 UTC），根 Application 和 28 个子 Application 全部 `Synced` / `Healthy`，53 个 Pod 全部 Running。其中 Argo CD application-controller、kafka-exporter、keda-operator 在启动时各重启过一次，之后稳定。
+  - 10 个应用都用 GHCR 镜像 `:3e4da70…`；
+  - market-data、order、ledger 的标签 `crypto-trading/alpaca-target=mock`；
+  - order 是 Rollout，8 个服务都有 ScaledObject；
+  - `ct-app` 有 12 条 NetworkPolicy，9 个 Certificate（含 `internal-ca`）都已 Ready。
+- **HTTPS 全流程**：`E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e` 第一次 5 / 6 通过，单独重跑后 6 / 6 通过：
+  - 通过的场景：管理员改配置并在审计页查到、账户重置、定投、均线 / 网格、市价买入成交与撤限价单。
+  - smoke 第一次失败：首页 BTC/USD 价格 10 秒内一直是"—"。原因是全新环境冷启动：alpaca-mock 的默认回放文件开始约 72 秒后才有第一笔 BTC/USD 成交（文件第 1623 行），而行情流 07:44:00 才连上，`md:last` 只在有成交时写入；smoke 在这之前检查价格。约 1 分钟后单独重跑 smoke，通过（1.9 秒）。部署本身没有问题，交易场景按订单簿报价成交，不受影响。
+- **沿用的记录**：
+  - 场景 10、12 和缩容：P9-T09 第 6 轮压测，61 万个请求、0 失败，订单与账本一致；
+  - 金丝雀推进与回滚：P9-T10；
+  - 默认拒绝、外网只限 3 个服务、mTLS 与证书热重载：P9-T11；
+  - 4 个混沌实验和滚动升级零丢单：P9-T12，`docs/verification/chaos/README.md`。
+- **验收中修复（用户同意）**：
+  - 新建的 mock 环境刚就绪时，首页大约 1–2 分钟没有成交价：回放先对齐整分钟，最多等 1 分钟，之后约 72 秒才有第一笔 BTC/USD 成交。没有成交价时首页显示"—"、网格不布格，这是正确行为，问题出在 E2E 的等待时间不够。
+  - `web/e2e/support.ts` 新增 `FIRST_TRADE_TIMEOUT`（150 秒）。smoke 的首页价格、网格场景的信号数用它作等待上限，两个测试的总超时也相应加长；热环境里价格已经有了，不会多等。
+  - 复验：删掉集群重建，07:57:53 全部就绪后立刻跑完整 E2E，6 / 6 通过。smoke 用了 19.6 秒，比修复前多等了约 17 秒才拿到第一笔成交价，按原来 10 秒的上限会失败。

@@ -1436,8 +1436,7 @@ crypto-trading/
     │   ├── P6-audit-config-reset.md
     │   ├── P7-portfolio-and-strategy.md
     │   ├── P8-observability.md
-    │   ├── P9-cloud-native.md
-    │   └── P10-upgrade.md
+    │   └── P9-cloud-native.md
     ├── setup/                           # 环境准备
     │   └── macos.md                     # macOS 本机环境准备
     ├── verification/                    # 验证记录（兼容性、内存实测、关键假设）
@@ -1675,7 +1674,6 @@ web/src/
 | P7 读模型与策略 | ledger 读模型、风控 R06 / R07、strategy（三种策略、分片、快照）、前端资产与策略页 | 资产页数据正确；策略实例迁移无重复下单 |
 | P8 可观测性完整 | 链路、日志、全部业务指标、9 个大盘、告警 | 场景 11 通过；能从告警追到 Trace 再追到日志 |
 | P9 云原生与自动扩缩容 | Jib + GHCR、k3d、Helm、Argo CD、Envoy Gateway、HPA + KEDA、Argo Rollouts、NetworkPolicy、mTLS、Chaos Mesh、备用 EC2 | 场景 10、12 通过；滚动升级期间行情不中断、订单不丢 |
-| P10 升级演练 | 升级到 Boot 4.2 + Spring Cloud 2026.0（GA 且 SCA 兼容后） | 全部测试通过 |
 
 ---
 

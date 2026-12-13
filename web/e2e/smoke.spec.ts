@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 import enUS from '../src/locales/en-US.json' with { type: 'json' }
 import zhCN from '../src/locales/zh-CN.json' with { type: 'json' }
-import { KEYCLOAK_AUTH, newUser, registerInKeycloak } from './support'
+import { FIRST_TRADE_TIMEOUT, KEYCLOAK_AUTH, newUser, registerInKeycloak } from './support'
 
 /**
  * Smoke test of the main sign-in flow (P1-T07): register a new user in Keycloak, come back signed
@@ -14,6 +14,8 @@ import { KEYCLOAK_AUTH, newUser, registerInKeycloak } from './support'
  */
 
 test('register, sign in, see the profile, switch language, sign out', async ({ page }) => {
+  // A fresh stack may not have a trade price yet (see FIRST_TRADE_TIMEOUT).
+  test.setTimeout(test.info().timeout + FIRST_TRADE_TIMEOUT)
   const user = newUser()
 
   await test.step('the home page offers sign-in', async () => {
@@ -45,6 +47,7 @@ test('register, sign in, see the profile, switch language, sign out', async ({ p
     await expect(page.locator('tbody tr[data-symbol]')).toHaveCount(5)
     await expect(page.locator('tr[data-symbol="BTC/USD"] [data-testid="price"]')).toHaveText(
       /^[\d,]+\.\d{2}$/,
+      { timeout: FIRST_TRADE_TIMEOUT },
     )
     // The WebSocket through the gateway is open (ticket, origin check, subscription).
     await expect(page.getByTestId('stream-status')).toHaveAttribute('data-status', 'open')

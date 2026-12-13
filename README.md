@@ -8,7 +8,7 @@
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
 | [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T14 k3d 连真实模拟盘的开关已完成） |
-| [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
+| [docs/plans/](docs/plans/) | 各阶段（P0–P9）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
 | [docs/operations/diagnostics.md](docs/operations/diagnostics.md) | 诊断工具：Arthas、JFR（虚拟线程 pinning）、"订单卡在 SUBMITTING"排查示例 |

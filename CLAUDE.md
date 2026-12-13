@@ -276,7 +276,7 @@
   - 持仓（P7-T03）：`usePortfolio()`（余额推送 1 秒后重新查询）、`useEquityCurve(range)`、`useLivePrices(assets)`（一组资产的 `ticker:<资产>/USD`）；按实时价格估值用 `modules/portfolio/utils/valuation.ts` 的 `revalue`（规则与 ledger 一致，改 ledger 估值规则时同步修改）。分类图表颜色用令牌 `--chart-1` … `--chart-6`。
   - shadcn-vue 的 `Input` / `Textarea` 的 v-model 在下一个 tick 才更新父组件，测试里改值后先 `flushPromises` 再提交。
   - 测试用 Vitest + MSW（`src/test/server.ts`），挂载组件用 `src/test/render.ts`；测试里的中文断言读 `zh-CN.json` 的值。
-  - E2E 用 Playwright（`web/e2e/`），每个阶段往里加场景；文案从语言包读取，Keycloak 页面用字段 id 定位。要管理员的场景用 `support.ts` 的 `devAdmin()` + `signInToKeycloak()`（密码取环境变量或 `.env.local` 的 `KEYCLOAK_DEV_ADMIN_PASSWORD`，不要写进代码）；会改配置的场景只改自己的注释行（`admin.spec.ts`）。
+  - E2E 用 Playwright（`web/e2e/`），每个阶段往里加场景；依赖成交价（`md:last`）的步骤用 `support.ts` 的 `FIRST_TRADE_TIMEOUT` 作等待上限，并加长测试超时（新环境里 alpaca-mock 回放 1–2 分钟后才有第一笔成交）；文案从语言包读取，Keycloak 页面用字段 id 定位。要管理员的场景用 `support.ts` 的 `devAdmin()` + `signInToKeycloak()`（密码取环境变量或 `.env.local` 的 `KEYCLOAK_DEV_ADMIN_PASSWORD`，不要写进代码）；会改配置的场景只改自己的注释行（`admin.spec.ts`）。
   - 策略页（P7-T10，`modules/strategies`）：创建表单由 `GET /api/strategies/types` 的参数 JSON Schema 经 `utils/paramsForm.ts` 生成（`enum` / `integer` / 小数 `pattern`），参数文案在 `strategies.params.*`（`{base}` / `{quote}` 为单位），规则在 `strategies.rules.*`；后端改参数 schema 或新增规则码时同步语言包。Problem Details 的扩展字段（`errors`、`limit` 等）在 `ApiError.properties`。
   - 审计与差异（P6-T09）：动作名用 `shared/composables/useAuditAction`（`audit.actions.<码>`，design.md 5.9.1 加新动作时两个语言包都要加），结果用 `AuditResultBadge`；前后对比一律用 `shared/utils/lineDiff`（`lineDiff`、审计快照先 `prettyJson`）+ `shared/components/DiffView.vue`，不引入 diff 库。管理页面顶部放 `modules/admin/components/AdminNav.vue`，新管理页要加进它的标签。
 - **多语言与代码语言**（design.md 12.4）：

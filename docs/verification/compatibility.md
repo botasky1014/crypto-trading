@@ -44,7 +44,7 @@ Nacos 客户端 3.1.1 比服务端 3.3.0 旧，属于官方支持的"旧客户�
 - **动态刷新用可变的 `@ConfigurationProperties` 类。** Spring Cloud 收到配置变化后，会对 `@ConfigurationProperties` bean 重新绑定。重新绑定靠 setter，用构造器绑定的 record 不会更新，要么改用普通类，要么加 `@RefreshScope`。`hello` 用的是普通类（`HelloProperties`）。
 - **单元测试里关掉 Nacos。** `spring.config.import: nacos:hello.yaml` 是必选导入，Nacos 不可用时启动直接失败（这是想要的效果）。不连 Nacos 的切片测试（`@WebMvcTest`）要设置 `spring.cloud.nacos.config.enabled=false`、`spring.cloud.nacos.discovery.enabled=false`、`spring.config.on-not-found=ignore`。
 - **Nacos 鉴权。** 服务端开启了鉴权。服务使用最小权限账号 `svc-dev`（配置只读、注册读写），密码是 `.env.local` 的 `NACOS_SERVICE_PASSWORD`，由 `bootRun` 自动读取。账号划分和权限实测见 P0-T06 的说明。改用 `svc-dev` 后重新验证过：启动、注册（`healthy: true`）、动态刷新都正常。
-- **JDK 的 `sun.misc.Unsafe` 提示。** 启动时 stderr 有 4 行 `WARNING: A terminally deprecated method in sun.misc.Unsafe has been called ...`，来自 nacos-client 内部打包的 Guava（`com.alibaba.nacos.shaded.com.google.common...`）。这是 JDK 25 对已弃用 API 的提示，不影响运行，也不是 Spring Cloud 兼容性问题。将来某个 JDK 版本移除这些方法时，需要 nacos-client 升级；P10 升级时留意。
+- **JDK 的 `sun.misc.Unsafe` 提示。** 启动时 stderr 有 4 行 `WARNING: A terminally deprecated method in sun.misc.Unsafe has been called ...`，来自 nacos-client 内部打包的 Guava（`com.alibaba.nacos.shaded.com.google.common...`）。这是 JDK 25 对已弃用 API 的提示，不影响运行，也不是 Spring Cloud 兼容性问题。将来某个 JDK 版本移除这些方法时，需要 nacos-client 升级。
 
 ## P1-T02：MyBatis-Plus 测试切片（Q7）与 Spring Security 7（2026-11-26）
 
@@ -109,7 +109,7 @@ class XxxMapperTest {
 | --- | --- | --- |
 | 3.1.1 | 4.1.0 | 可用，但不是 4.1 线的最新版 |
 | **3.2.0** | 4.1.2 | **选用** |
-| 3.2.1（目前最新） | 4.2.0 | 以 Boot 4.2 为目标，留给 P10 |
+| 3.2.1（目前最新） | 4.2.0 | 以 Boot 4.2 为目标，暂不升级 |
 
 - 用 `springdoc-openapi-bom` 导入 `platform/`，子项目不写版本。
 - 业务服务只引入 `springdoc-openapi-starter-webmvc-api`（只有 `/v3/api-docs`，没有 Swagger UI）；Swagger UI 由 gateway 聚合（P1-T04）。
@@ -135,7 +135,7 @@ class XxxMapperTest {
 | 429 和 401 没有响应体 | `RequestRateLimiter` 和 Spring Security 都只设状态码，然后调用 `setComplete()` | 在最前面加一个 WebFilter，用响应装饰器补上 Problem Details |
 | Swagger UI 的 OAuth2 回调地址不匹配 | springdoc 在 WebFlux 下把 Swagger UI 放在 `/webjars/swagger-ui/` | `springdoc.webjars.prefix` 设为空，Swagger UI 改到 `/swagger-ui/` |
 | 启动时 ERROR `Unable to load io.netty.resolver.dns.macos.MacOSDnsServerAddressStreamProvider` | macOS 上缺少 Netty 的原生 DNS 解析库 | 只在 Mac 上构建时加 `io.netty:netty-resolver-dns-native-macos::osx-<架构>` |
-| 启动时 3 条 WARN `HV000271: Using @Valid on a container (java.util.List) is deprecated`（routes / predicates / filters） | Hibernate Validator 9 对 Spring Cloud Gateway 自己的 `GatewayProperties` / `RouteDefinition` 的写法提示弃用 | 是库内部的写法，只把 `CascadingMetaDataBuilder` 这一个 logger 调到 ERROR；Spring Cloud Gateway 改掉之后删除这项设置（P10 时检查） |
+| 启动时 3 条 WARN `HV000271: Using @Valid on a container (java.util.List) is deprecated`（routes / predicates / filters） | Hibernate Validator 9 对 Spring Cloud Gateway 自己的 `GatewayProperties` / `RouteDefinition` 的写法提示弃用 | 是库内部的写法，只把 `CascadingMetaDataBuilder` 这一个 logger 调到 ERROR；Spring Cloud Gateway 改掉之后删除这项设置（升级 Spring Cloud 时检查） |
 | 用普通 `JsonMapper` 序列化 `ProblemDetail` 时，`code`、`traceId` 没有被展开到顶层 | 展开靠的是 `ProblemDetailJacksonMixin`，Boot 的 `JsonMapper` 里已经注册了（`JacksonAutoConfiguration.JsonProblemDetailsConfiguration`，条件只有 classpath 上有 `ProblemDetail`） | 生产代码注入 Boot 的 `JsonMapper`；单元测试自己 new 的 mapper 要手动加这个 mixin |
 
 - 属性前缀是 `spring.cloud.gateway.server.webflux.*`（4.x 的 `spring.cloud.gateway.*` 已改名）。starter 是 `spring-cloud-starter-gateway-server-webflux`。
@@ -156,7 +156,7 @@ class XxxMapperTest {
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| `spring.config.import: vault://secret/crypto-trading/alpaca?prefix=alpaca.` 读不到任何值，日志 `Path segment must not contain control characters` | 5.0.4 能从查询串里解析出 `prefix`，但构造 `KeyValueSecretBackendMetadata` 时用的是带查询串的整个路径，请求的路径变成 `secret/crypto-trading/alpaca?prefix=alpaca.` | 不用 `?prefix=`。导入写成 `vault://secret/crypto-trading/alpaca`，字段成为顶层属性 `key-id` / `secret-key`；starter 的 `AlpacaVaultCredentials`（`EnvironmentPostProcessor`，最低优先级）提供 `alpaca.key-id=${key-id:}`、`alpaca.secret-key=${secret-key:}`。P10 升级时再检查是否修复 |
+| `spring.config.import: vault://secret/crypto-trading/alpaca?prefix=alpaca.` 读不到任何值，日志 `Path segment must not contain control characters` | 5.0.4 能从查询串里解析出 `prefix`，但构造 `KeyValueSecretBackendMetadata` 时用的是带查询串的整个路径，请求的路径变成 `secret/crypto-trading/alpaca?prefix=alpaca.` | 不用 `?prefix=`。导入写成 `vault://secret/crypto-trading/alpaca`，字段成为顶层属性 `key-id` / `secret-key`；starter 的 `AlpacaVaultCredentials`（`EnvironmentPostProcessor`，最低优先级）提供 `alpaca.key-id=${key-id:}`、`alpaca.secret-key=${secret-key:}`。以后升级 Spring Cloud Vault 时再检查是否修复 |
 | 读取被拒（403）、AppRole 登录失败时启动并不失败，只有 INFO `Vault location [...] not resolvable` 和一条 WARN | `spring.cloud.vault.fail-fast` 默认为 `false`，导入结果为空 | starter 的 live 保护要求 `alpaca.key-id` / `alpaca.secret-key` 非空，启动仍然失败，并由 `FailureAnalyzer` 给出说明；根因看前面的 403 / `invalid role or secret ID` 日志 |
 | classpath 上有 Spring Cloud Vault、但没有配置 Vault 时启动失败：`Cannot create authentication mechanism for TOKEN` | `VaultAutoConfiguration` 默认启用、默认 TOKEN 认证 | 不连 Vault 的测试和程序设置 `spring.cloud.vault.enabled=false` |
 
@@ -287,7 +287,7 @@ class XxxMapperTest {
 ## P3-T03：ShedLock 7.11.0、Redis Testcontainers（2026-12-06）
 
 **ShedLock 7.11.0**（`shedlock-spring`、`shedlock-provider-jdbc-template`，BOM 导入 `platform/`）
-- 最新的 7.12.0 基于 Spring Framework 7.1 / Boot 4.2 构建；7.11.0 是最后一个基于 Spring 7.0（7.0.10，Boot 4.1.2）的版本，和 springdoc 一样先用它，P10 升级时再换。在 Boot 4.1.3 上可用。
+- 最新的 7.12.0 基于 Spring Framework 7.1 / Boot 4.2 构建；7.11.0 是最后一个基于 Spring 7.0（7.0.10，Boot 4.1.2）的版本，和 springdoc 一样用它。在 Boot 4.1.3 上可用。
 - `JdbcTemplateLockProvider` 设 `usingDbTime()`：锁的时间用 PostgreSQL 的时钟，不受各实例时钟偏差影响。表 `shedlock` 由服务的 Flyway 创建。
 - market-data 没有用 `@SchedulerLock` 注解，而是 `LockingTaskExecutor.executeWithLock(...)`：同一个锁既用于定时任务，也用于启动时的那次同步（注解靠 AOP 代理，类内部调用不生效）。`TaskResult.wasExecuted()` 区分"执行了"和"被别的实例占着"。
 - **坑：不要删除 `shedlock` 表的行。** JDBC 提供者在内存里记住"这个锁的行已经插入"，之后只做 `UPDATE`；行被删除后 `UPDATE` 一行也匹配不到，锁永远拿不到（直到进程重启）。测试里要释放锁就 `UPDATE shedlock SET lock_until = locked_at`。

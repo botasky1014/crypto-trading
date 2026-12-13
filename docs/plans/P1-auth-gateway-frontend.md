@@ -189,7 +189,7 @@
   - `GET /api/me` 返回 `userId`、`username`、`email`、`status`、`createdAt`、`preferences{language, theme, priceColor}`。
   - `PUT /api/me/preferences` 是整体替换：`priceColor` 必填（缺少时 400 `VALIDATION_FAILED`，带 `errors[{field, code}]`）；`language`、`theme` 可以为 `null`（恢复"跟随浏览器 / 系统"）。未知的枚举值（例如 `fr-FR`，或者把 `en-US` 写成枚举名 `EN_US`）返回 400 `BAD_REQUEST`。返回修改后的偏好。用户第一次请求就是 PUT 时，先创建档案再修改。两个修改并发、乐观锁冲突时返回 409 `CONFLICT`。标注了 `// AUDIT: PROFILE_UPDATE`。
   - 语言在 JSON 和数据库里都用 BCP 47 标签（`zh-CN`、`en-US`），和前端语言包文件名一致（`Language` 枚举的 `@JsonValue` / `@EnumValue`）。
-- **springdoc**：只引入 `springdoc-openapi-starter-webmvc-api`（只有 `/v3/api-docs`，匿名可访问），Swagger UI 由 P1-T04 的 gateway 聚合提供。文档只包含 `/api/**`，声明了 OAuth2 授权码安全方案 `keycloak`（授权、令牌地址取自 `issuer-uri`）。OpenAPI 3 没有描述 PKCE 的字段，PKCE 由 Swagger UI 那边打开（P1-T04）。版本 3.2.0：这是最后一个基于 Boot 4.1.x 构建的版本，3.2.1 基于 Boot 4.2.0，留到 P10。`springdoc.api-docs.enabled` 显式写成 `true`，不写的话 springdoc 启动时会打一条"生产环境请关闭"的 WARN。
+- **springdoc**：只引入 `springdoc-openapi-starter-webmvc-api`（只有 `/v3/api-docs`，匿名可访问），Swagger UI 由 P1-T04 的 gateway 聚合提供。文档只包含 `/api/**`，声明了 OAuth2 授权码安全方案 `keycloak`（授权、令牌地址取自 `issuer-uri`）。OpenAPI 3 没有描述 PKCE 的字段，PKCE 由 Swagger UI 那边打开（P1-T04）。版本 3.2.0：这是最后一个基于 Boot 4.1.x 构建的版本，3.2.1 基于 Boot 4.2.0，暂不升级。`springdoc.api-docs.enabled` 显式写成 `true`，不写的话 springdoc 启动时会打一条"生产环境请关闭"的 WARN。
 - **配置。** 端口 8081；数据源 `jdbc:postgresql://localhost:5432/crypto`，用户 `account`，密码 `DB_PASSWORD_ACCOUNT`（`.env.local`，P2 起由 Vault 提供）；Hikari `schema: account`（服务角色的 `search_path` 本来就是 `account`，显式写出来是为了测试容器里的超级用户也能找到表）；Flyway 不建 schema（schema 由 PostgreSQL 初始化脚本创建，属于 `account` 角色）。Nacos 初始配置 `deploy/nacos/dev/account.yaml` 目前是空的 `account: {}`，重置间隔等配置在 P6 加入；文件必须存在，因为服务用 `spring.config.import: nacos:account.yaml` 必选导入。
 - **测试：**
   - 单元测试 18 个：
@@ -341,7 +341,7 @@ pnpm -C web dev
 
 **说明（2026-11-30 完成时）：**
 - **版本**（2026-11-30 的最新稳定版）：Vite 8.4、Vue 3.5.46、vue-router 5.5、Pinia 4.1、TanStack Vue Query 5.108、vue-i18n 11.4、oidc-client-ts 3.5、Tailwind CSS 4.3、reka-ui 2.12（shadcn-vue 2.9 的 CLI 生成组件）、`@lucide/vue`（`lucide-vue-next` 已弃用）、Vitest 5.1、MSW 3.0、ESLint 10、Prettier 3.10。pnpm 12.21（`packageManager` 固定），Node 26 LTS（`engines` 要求 ≥ 22.12）。
-  - **TypeScript 用 6.0.3，不用最新的 7.0。** typescript-eslint 8.74 只支持 `typescript <6.1.0`；TS 7 是原生编译器，vue-tsc、typescript-eslint 依赖的 JS API 还没有完全跟上。P10 再看。
+  - **TypeScript 用 6.0.3，不用最新的 7.0。** typescript-eslint 8.74 只支持 `typescript <6.1.0`；TS 7 是原生编译器，vue-tsc、typescript-eslint 依赖的 JS API 还没有完全跟上。
   - pnpm 12 默认拒绝执行依赖的安装脚本。唯一有脚本的依赖是 `vue-demi`（TanStack Query 带进来的），它的 postinstall 只负责在 Vue 2 / 3 的构建之间切换，Vue 3 是默认值，所以在 `web/pnpm-workspace.yaml` 里用 `allowBuilds: { vue-demi: false }` 明确禁止。
   - shadcn-vue CLI 生成组件时有两个问题，已手工修正：多装了一个无关的 npm 包 `cn`（CLI 把 utils 别名误当成包名，组件里的 `import { cn } from "cn"` 也改成了 `@/shared/utils/cn`）；根 `tsconfig.json` 必须带 `paths`，否则 CLI 报 `resolvedPaths: Required`。
 - **目录**（design.md 12.1）：`modules/{market,trade,portfolio,orders,strategies,settings}`、`shared/{components/ui,components,composables,api,utils}`、`locales/`、`router/`、`styles/`、`main.ts`；`admin` 模块到 P4 再建。另外加了两个目录，已补进 design.md 12.1：

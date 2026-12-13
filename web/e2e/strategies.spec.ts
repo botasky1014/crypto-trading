@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import enUS from '../src/locales/en-US.json' with { type: 'json' }
-import { newUser, registerInKeycloak } from './support'
+import { FIRST_TRADE_TIMEOUT, newUser, registerInKeycloak } from './support'
 
 /**
  * Strategies in the browser (P7-T10), against alpaca-mock: a new user creates a DCA strategy,
@@ -71,6 +71,8 @@ test('create a DCA strategy and see its first order', async ({ page }) => {
  * the pause cancels the resting ones.
  */
 test('create and run a moving average and a grid strategy', async ({ page }) => {
+  // The grid lays out its levels at the first trade price (see FIRST_TRADE_TIMEOUT).
+  test.setTimeout(test.info().timeout + FIRST_TRADE_TIMEOUT)
   const user = newUser()
   await page.goto('/strategies')
   await registerInKeycloak(page, user)
@@ -111,7 +113,9 @@ test('create and run a moving average and a grid strategy', async ({ page }) => 
   }
 
   const grid = rows.nth(1)
-  await expect(grid.getByTestId('signal-count')).toHaveText('2', { timeout: 30_000 })
+  await expect(grid.getByTestId('signal-count')).toHaveText('2', {
+    timeout: 30_000 + FIRST_TRADE_TIMEOUT,
+  })
   await grid.getByTestId('show-signals').click()
   const signals = page.getByTestId('signals').locator('tr[data-signal-id]')
   await expect(signals).toHaveCount(2)

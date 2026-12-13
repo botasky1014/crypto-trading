@@ -15,6 +15,15 @@ export function newUser() {
   }
 }
 
+/**
+ * How long a step may wait for the first BTC/USD trade price (Redis `md:last`, written only when a
+ * trade arrives). On a freshly started stack alpaca-mock's default recording has no BTC/USD trade
+ * for about 72 seconds, after waiting up to a minute to align its start (`mock.replay.align-start`,
+ * docs/alpaca-mock/replay-format.md); until then the home page shows no price and the grid strategy
+ * does not lay out its levels. On a warm stack the price is already there and nothing waits.
+ */
+export const FIRST_TRADE_TIMEOUT = 150_000
+
 /** The Keycloak login page: localhost:8180 (Compose) or https://localhost:8443/auth (k3d, E2E_BASE_URL). */
 export const KEYCLOAK_AUTH = /\/realms\/crypto-trading\/protocol\/openid-connect\/auth/
 
