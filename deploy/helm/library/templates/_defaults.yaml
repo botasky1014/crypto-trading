@@ -65,6 +65,13 @@ networkPolicy:
   internet: false
   ingress: []
   egress: []
+# Which Alpaca the applications of platform group `alpaca` connect to (design.md 10.6, P9-T14): the environment's
+# switch, top-level `alpaca.target` (GitOps envs/<env>.yaml `alpacaTarget`, deploy/k3d/install-apps.sh --alpaca-target).
+#   mock   the alpaca-mock Service of ct-app (default; tests and every experiment)
+#   paper  the real paper account (the starter's default endpoints, the key from Vault). Only one environment at a
+#          time, and only on a cluster whose data never saw another target (docs/operations/ec2.md section 6).
+alpaca:
+  target: mock
 # Service-to-service mTLS (design.md 7.2 / 8.4, P9-T11; library.certificate). `enabled` is the environment's switch
 # (top-level `mtls` of values-<env>.yaml; the internal CA is in chart deploy/helm/app-namespace). The application
 # chart says what it does with its certificate:

@@ -1353,7 +1353,7 @@ Compose profile：
 | 部署 | 与本地相同：Argo CD 从 GitOps 仓库同步；镜像由 GitHub Actions 用 Jib 构建并推送到 GitHub Container Registry（GHCR），本地和 EC2 上的 k3d 用同一地址拉取 |
 | Keycloak 回调 | realm 中 `web` client 的回调地址同时登记本地地址和 SSH 转发地址（同为 `localhost` 端口，无需额外配置） |
 
-**注意：** 平台只有一个 Alpaca 账户，行情和成交回报连接都只能有一条（假设 A1、A2）。**同一时间只能有一个环境连接真实 Alpaca**，另一个环境必须使用 alpaca-mock。环境切换时先停掉原环境的 market-data 和 order。k3d 中（本地和 EC2）的服务一律连集群里的 alpaca-mock（P9-T13 时 Chart 没有切到真实模拟盘的开关）；切换步骤见 `docs/operations/ec2.md` 第 6 节。
+**注意：** 平台只有一个 Alpaca 账户，行情和成交回报连接都只能有一条（假设 A1、A2）。**同一时间只能有一个环境连接真实 Alpaca**，另一个环境必须使用 alpaca-mock。环境切换时先停掉原环境的 market-data 和 order。k3d 环境（本地和 EC2）默认连集群里的 alpaca-mock，按环境的开关（GitOps `envs/<env>.yaml` 的 `alpacaTarget: paper`，用户决定，2026-12-13，P9-T14）改连真实模拟盘；目标只在新建的集群上切换（账本和订单属于连过的账户）。切换步骤见 `docs/operations/ec2.md` 第 6 节。
 
 SSH 端口转发（P9-T13 由 `scripts/ec2-tunnel.sh <EC2 地址>` 执行）：
 

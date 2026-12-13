@@ -2,7 +2,7 @@
 # Environment differences (replicas, ...) are in deploy/helm/values-local.yaml / values-ec2.yaml, section services.ledger.
 ports:
   - {name: http, port: 8085}
-platform: [nacos, vault, database, keycloak, alpaca-mock]
+platform: [nacos, vault, database, keycloak, alpaca]
 secretEnv:
   - NACOS_SERVICE_PASSWORD
   - REDIS_PASSWORD

@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/design.md](docs/design.md) | 系统设计（唯一依据） |
-| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T13 备用 EC2 环境的脚本与文档已完成） |
+| [docs/plan.md](docs/plan.md) | 实施总览：执行规则、端口约定、常用命令、关键场景、进度（当前：P9 云原生与自动扩缩容进行中，P9-T14 k3d 连真实模拟盘的开关已完成） |
 | [docs/plans/](docs/plans/) | 各阶段（P0–P10）的任务、验证步骤和停止条件 |
 | [docs/setup/macos.md](docs/setup/macos.md) | macOS 本机环境准备 |
 | [docs/alpaca-mock/](docs/alpaca-mock/) | alpaca-mock 接口与故障注入（`README.md`）、回放文件格式（`replay-format.md`）、命令行工具 alpaca-probe（`alpaca-probe.md`） |
@@ -227,7 +227,7 @@ Argo CD 界面：https://localhost:8443/argocd，用户 `admin`，密码 `kubect
 scripts/ec2-tunnel.sh --identity ~/.ssh/crypto-trading-ec2.pem <EC2 地址>
 ```
 
-之后 https://localhost:8443 就是 EC2 上的环境，Nacos 控制台在 http://localhost:8849。k3d 里的服务只连 alpaca-mock；同一时间只能有一个环境连接真实 Alpaca 模拟盘，切换前先停掉原环境的 market-data 和 order。完整步骤见 [docs/operations/ec2.md](docs/operations/ec2.md)。
+之后 https://localhost:8443 就是 EC2 上的环境，Nacos 控制台在 http://localhost:8849。k3d 里的服务默认连 alpaca-mock，GitOps 仓库 `envs/<env>.yaml` 的 `alpacaTarget: paper`（P9-T14）让这个环境连真实模拟盘（需要 `.env.local` 里的 Alpaca Key，只在新建的集群上切换）；同一时间只能有一个环境连接真实 Alpaca 模拟盘，切换前先停掉原环境的 market-data 和 order。完整步骤见 [docs/operations/ec2.md](docs/operations/ec2.md)。
 
 Chart 在 `deploy/helm/library`（共用模板）和 `deploy/helm/apps/<名称>`（每个应用只写差异），改了以后用 `deploy/helm/check-charts.sh` 校验（需要 `brew install kubeconform`）。
 

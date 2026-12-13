@@ -47,6 +47,17 @@ kc() { kubectl --context "$CONTEXT" "$@"; }
 . "$ROOT_DIR/deploy/k3d/lib/secrets.sh"
 
 root_app="$(curl -fsSL "$ROOT_APP_URL")" || die "cannot read $ROOT_APP_URL (create the GitOps repository from deploy/gitops first)"
+# The Alpaca target of the environment (P9-T14): paper needs the key, which goes to Vault through infra-secrets.
+ENV_VALUES_URL="https://raw.githubusercontent.com/$GITOPS_REPO/main/envs/$environment.yaml"
+alpaca_target="$(curl -fsSL "$ENV_VALUES_URL" | sed -n 's/^alpacaTarget: *"\{0,1\}\([a-z]*\)"\{0,1\} *$/\1/p' | head -1)" \
+  || die "cannot read $ENV_VALUES_URL"
+alpaca_target="${alpaca_target:-mock}"
+if [ "$alpaca_target" = paper ]; then
+  for key in ALPACA_KEY_ID ALPACA_SECRET_KEY; do
+    grep -qE "^$key=.+" "$ENV_FILE" || die "envs/$environment.yaml has alpacaTarget: paper but $key is empty in .env.local"
+  done
+  echo "Alpaca target: paper (the real paper account). Make sure no other environment uses it (docs/operations/ec2.md section 6)."
+fi
 managed=false
 kc -n argocd get applications.argoproj.io root >/dev/null 2>&1 && managed=true
 

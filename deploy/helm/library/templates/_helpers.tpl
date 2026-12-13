@@ -45,6 +45,7 @@ application*.yml files fix for Compose (localhost).
 */}}
 {{- define "library.platformEnv" -}}
 {{- $keycloak := "http://keycloak.ct-infra:8180/realms/crypto-trading/protocol/openid-connect" -}}
+{{- $alpacaTarget := .v.alpaca.target -}}
 {{- range .v.platform }}
 {{- if eq . "nacos" }}
 - {name: NACOS_SERVER_ADDR, value: "nacos.ct-infra:8848"}
@@ -63,14 +64,22 @@ application*.yml files fix for Compose (localhost).
 - {name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI, value: "https://localhost:8443/auth/realms/crypto-trading"}
 - {name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI, value: "{{ $keycloak }}/certs"}
 - {name: CRYPTOTRADING_INTERNALCLIENT_TOKENURI, value: "{{ $keycloak }}/token"}
-{{- else if eq . "alpaca-mock" }}
+{{- else if eq . "alpaca" }}
+{{- if eq $alpacaTarget "mock" }}
 # Profile `mock` (application-mock.yml points at localhost): the alpaca-mock Service of this namespace. The host
-# name alpaca-mock is in alpaca.mock-hosts; ALPACA_TARGET=paper ignores these (application-paper.yml).
+# name alpaca-mock is in alpaca.mock-hosts.
 - {name: ALPACA_TARGET, value: mock}
 - {name: ALPACA_TRADINGURL, value: "http://alpaca-mock:8099"}
 - {name: ALPACA_DATAURL, value: "http://alpaca-mock:8099"}
 - {name: ALPACA_MARKETDATASTREAMURL, value: "ws://alpaca-mock:8098/v1beta3/crypto/us"}
 - {name: ALPACA_TRADEUPDATESSTREAMURL, value: "ws://alpaca-mock:8098/stream"}
+{{- else if eq $alpacaTarget "paper" }}
+# Profile `paper` (application-paper.yml): the starter's default paper and market data endpoints (P9-T14). No URL
+# variables here: they would win over the profile. AlpacaLiveGuard still refuses anything but paper at startup.
+- {name: ALPACA_TARGET, value: paper}
+{{- else }}
+{{- fail (printf "alpaca.target must be mock or paper, not %q" $alpacaTarget) }}
+{{- end }}
 {{- else if eq . "otlp" }}
 - {name: OTEL_TRACES_ENDPOINT, value: "http://otel-collector.ct-obs:4318/v1/traces"}
 {{- else }}

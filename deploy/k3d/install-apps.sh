@@ -3,7 +3,7 @@
 # (deploy/helm/apps/<name>, library chart deploy/helm/library) and waits until they are ready. Safe to run again.
 # The middleware must be there first (deploy/k3d/install-infra.sh). From P9-T05 Argo CD does this instead.
 #
-#   deploy/k3d/install-apps.sh [--env local|ec2] [--tag <tag>] [--k8s-native] [app...]
+#   deploy/k3d/install-apps.sh [--env local|ec2] [--tag <tag>] [--k8s-native] [--alpaca-target mock|paper] [app...]
 #
 #   app...      default: the 8 services, alpaca-mock and web (observability-probe only when named)
 #   --env       deploy/helm/values-<env>.yaml, default local
@@ -16,6 +16,11 @@
 #               deploy/helm/k8s-native) and runs the 8 services with Spring profile k8s-native (no Nacos, lb:// through
 #               Kubernetes Services, market-data's Leader through a Lease). Without it the services run on Nacos again
 #               and the ConfigMaps are removed.
+#   --alpaca-target  which Alpaca market-data, order and ledger use (P9-T14, docs/operations/ec2.md section 6):
+#               mock (default, the alpaca-mock of ct-app) or paper (the real paper account; needs ALPACA_KEY_ID /
+#               ALPACA_SECRET_KEY in .env.local). Only one environment at a time may use paper. Refused when the
+#               installed applications use the other target: their data (ledger, orders) belongs to that account;
+#               delete and create the cluster to switch.
 #
 # Secret app-secrets: the keys the charts list under secretEnv, values from .env.local (never in Git).
 set -euo pipefail
@@ -34,19 +39,25 @@ die() { echo "error: $*" >&2; exit 1; }
 environment=local
 tag=""
 k8s_native=false
+alpaca_target=mock
 apps=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --env) [ $# -ge 2 ] || die "--env needs a value"; environment="$2"; shift ;;
     --tag) [ $# -ge 2 ] || die "--tag needs a value"; tag="$2"; shift ;;
     --k8s-native) k8s_native=true ;;
-    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --alpaca-target) [ $# -ge 2 ] || die "--alpaca-target needs a value"; alpaca_target="$2"; shift ;;
+    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "unknown argument: $1" ;;
     *) apps+=("$1") ;;
   esac
   shift
 done
 [ "${#apps[@]}" -gt 0 ] || apps=("${DEFAULT_APPS[@]}")
+case "$alpaca_target" in
+  mock|paper) ;;
+  *) die "--alpaca-target must be mock or paper" ;;
+esac
 VALUES_FILE="$ROOT_DIR/deploy/helm/values-$environment.yaml"
 [ -f "$VALUES_FILE" ] || die "$VALUES_FILE not found"
 for app in "${apps[@]}"; do
@@ -63,6 +74,27 @@ kc get namespace ct-infra >/dev/null 2>&1 || die "namespace ct-infra is missing 
 # shellcheck source=deploy/k3d/lib/secrets.sh
 . "$ROOT_DIR/deploy/k3d/lib/secrets.sh"
 refuse_under_argocd
+
+# The Alpaca target (P9-T14): never switch an environment that already ran against the other account. Workloads
+# installed before the label existed ran against alpaca-mock.
+for app in market-data order ledger; do
+  current=""
+  for kind in deployments.apps rollouts.argoproj.io; do
+    if label="$(kc -n "$NAMESPACE" get "$kind" "$app" -o jsonpath='{.metadata.labels.crypto-trading/alpaca-target}' 2>/dev/null)"; then
+      current="${label:-mock}"
+      break
+    fi
+  done
+  if [ -n "$current" ] && [ "$current" != "$alpaca_target" ]; then
+    die "$app runs against Alpaca target $current, not $alpaca_target; its data belongs to that account. Delete and create the cluster to switch (docs/operations/ec2.md section 6)"
+  fi
+done
+if [ "$alpaca_target" = paper ]; then
+  for key in ALPACA_KEY_ID ALPACA_SECRET_KEY; do
+    grep -qE "^$key=.+" "$ENV_FILE" || die "$key is empty in .env.local (needed for --alpaca-target paper)"
+  done
+  echo "Alpaca target: paper (the real paper account). Make sure no other environment uses it (docs/operations/ec2.md section 6)."
+fi
 
 echo "==> Secret app-secrets"
 secrets_checksum="$(apply_app_secrets)"
@@ -114,6 +146,7 @@ for app in "${apps[@]}"; do
   helm dependency build "$APPS_DIR/$app" >/dev/null
   helm --kube-context "$CONTEXT" upgrade --install "$app" "$APPS_DIR/$app" --namespace "$NAMESPACE" \
     --values "$VALUES_FILE" --set "secretsChecksum=$secrets_checksum" --set "k8sNative.enabled=$k8s_native" \
+    --set "alpaca.target=$alpaca_target" \
     "${image_args[@]}" >/dev/null
   echo "$app: revision $(helm --kube-context "$CONTEXT" -n "$NAMESPACE" history "$app" --max 1 -o json | sed 's/.*"revision":\([0-9]*\).*/\1/')"
 done

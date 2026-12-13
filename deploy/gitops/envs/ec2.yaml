@@ -16,5 +16,12 @@ optionalApps: []
 # market-data's Leader through a Lease). Switch it on for the experiment only; false is the designed deployment.
 k8sNative: false
 
+# Which Alpaca market-data, order and ledger connect to (P9-T14, main repository docs/operations/ec2.md section 6):
+# mock (the alpaca-mock of the cluster) or paper (the real paper account). Only ONE environment may use paper at a
+# time: stop the other one first. Switch only on a freshly created cluster: the ledger and the orders of a cluster
+# belong to the account it ran against. paper needs ALPACA_KEY_ID / ALPACA_SECRET_KEY in .env.local, written to Vault
+# by deploy/k3d/bootstrap-argocd.sh.
+alpacaTarget: mock
+
 # Overrides per application, over deploy/helm/values-ec2.yaml (same keys, e.g. autoscaling.minReplicas).
 services: {}

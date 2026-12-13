@@ -25,6 +25,9 @@ spec:
         # k8s-native experiment (P9-T08): acts only on charts with k8sNative.available (the 8 services).
         k8sNative:
           enabled: {{ $.Values.k8sNative | default false }}
+        # Which Alpaca market-data, order and ledger use (P9-T14): mock or paper.
+        alpaca:
+          target: {{ $.Values.alpacaTarget | default "mock" | quote }}
         {{- with index ($.Values.services | default dict) $app.name }}
         # Overrides of this environment (envs/<env>.yaml), over deploy/helm/values-<env>.yaml.
         services:

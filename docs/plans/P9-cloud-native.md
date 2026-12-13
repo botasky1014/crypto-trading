@@ -331,7 +331,7 @@
 - `scripts/ec2-tunnel.sh [--user] [--identity] [--no-nacos] <地址>`：`-L 127.0.0.1:8443:127.0.0.1:8443`（远端写 `127.0.0.1`，k3d 只监听 IPv4），Nacos 控制台 8849 由远端登录 shell 里循环执行的 `kubectl port-forward` 提供（`ssh -tt`，Ctrl-C 或断线时一起结束）；本地端口被占用（通常是本地 k3d）时报错。
 - `values-ec2.yaml` 补充：设计阈值（不设 `autoscalingThresholdFactor`）；PostgreSQL `max_connections` 300（`infra.postgres.maxConnections`，新增的值，默认仍为 200：设计最大副本时 6 个有数据库的服务 36 个副本 × 5 = 180，加 Keycloak 等超过 200）、限额 2 Gi、卷 20 Gi；Kafka 卷 20 Gi；Prometheus 限额 4 Gi、Loki / Tempo 1 Gi（7 天 / 72 小时保留期）。这些限额是估算，首次启用时实测修正。
 - GitOps 仓库的 `envs/ec2.yaml` 和 `bootstrap/root-ec2.yaml` 在 P9-T05 已建好，CI 同时更新两个环境的 `revision`，EC2 不需要本机构建镜像。
-- k3d 中的服务一律连 alpaca-mock（库 Chart 固定 `ALPACA_TARGET=mock`），文档第 6 节写明单一 Alpaca 连接规则和切换步骤（先停原环境的 market-data、order，k3d 用 `k3d cluster stop`，因为 Argo CD 会还原对单个 Deployment 的修改）。
+- k3d 中的服务一律连 alpaca-mock（库 Chart 固定 `ALPACA_TARGET=mock`；P9-T14 加了开关），文档第 6 节写明单一 Alpaca 连接规则和切换步骤（先停原环境的 market-data、order，k3d 用 `k3d cluster stop`，因为 Argo CD 会还原对单个 Deployment 的修改）。
 
 **验证记录（2026-12-13，没有真实 EC2，用户未启用）：**
 - `bootstrap.sh` 在 `ubuntu:24.04` 和 `amazonlinux:2023`（arm64）容器中以 root 执行两遍：第一遍安装全部工具、生成 49 个键的 `.env.local`，第二遍全部跳过（版本一致）、仓库快进；容器内没有 systemd 和 sysctl 权限，这两步只给出警告。发现并修正：最小镜像缺 `/etc/sysctl.d`、`tar`、`sysctl`（已显式安装）。
@@ -346,6 +346,43 @@
 
 ---
 
+## P9-T14 k3d 连接真实模拟盘的开关
+
+**背景：** P9-T13 时 k3d（本地和 EC2）的服务一律连集群里的 alpaca-mock（库 Chart 平台组 `alpaca-mock` 固定 `ALPACA_TARGET=mock`），没有办法让某个 k3d 环境作为连真实模拟盘的环境。用户决定（2026-12-13）加一个按环境的开关。
+
+**实现要点：**
+- 库 Chart：平台组改名为 `alpaca`（market-data、order、ledger），按顶层值 `alpaca.target` 渲染：`mock`（默认）= 原来的 alpaca-mock 地址；`paper` = 只设 `ALPACA_TARGET=paper`（profile `paper`，starter 默认的模拟盘 / 行情地址；地址变量会压过 profile，所以不设）；其他值渲染失败。工作负载带标签 `crypto-trading/alpaca-target`。
+- 开关的位置：GitOps 仓库 `envs/<env>.yaml` 的 `alpacaTarget`（App of Apps 传给每个应用的 `alpaca.target`，默认 `mock`，与 `k8sNative` 一样是运维开关，不放进主仓库的 `values-<env>.yaml`）；不经 Argo CD 时 `deploy/k3d/install-apps.sh --alpaca-target mock|paper`。
+- 保护：
+  - `paper` 时 `install-apps.sh` 和 `bootstrap-argocd.sh` 要求 `.env.local` 里有 `ALPACA_KEY_ID` / `ALPACA_SECRET_KEY`（经 `infra-secrets` 写入 Vault）；
+  - `install-apps.sh` 拒绝改变已安装工作负载的目标（没有标签的按 `mock` 算）：一个集群的账本（PLATFORM 期初余额、对账）和订单（`UNKNOWN` 恢复会按 `client_order_id` 查询，404 就重新提交）属于它连过的账户，切换目标要删掉集群重建。经 GitOps 切换时没有这个检查，文档要求同样只在新建的集群上切换；
+  - 同一时间只有一个环境用 `paper`：无法跨环境自动检查，靠文档的步骤（先停另一个环境）和 market-data 日志中的 `406 connection limit exceeded`。
+- NetworkPolicy 不用改：order、market-data、ledger 在 P9-T11 已放行外网 HTTPS。live 地址仍由 starter 的 `AlpacaLiveGuard` 在启动时拒绝。
+- `deploy/helm/check-charts.sh` 在"全部打开"那次渲染里用 `paper`（环境文件那次是 `mock`），App of Apps 渲染时 `alpacaTarget=paper`。
+
+**验证：**
+- 渲染：`mock` 与改动前相比 Pod 模板只差一行 YAML 注释（提交后现有集群不会滚动，只多一个标签）；`paper` 只有 `ALPACA_TARGET=paper`；`alpaca.target=live` 渲染失败；`check-charts.sh --env local|ec2` 全部有效。
+- `install-apps.sh` 的目标检查在本机运行中的集群上执行：目标 `mock` 通过；`paper` 对 market-data、order、ledger 都拒绝（它们按 mock 运行）。
+- （用户提交、推送并决定后）在**新建的**集群上以 `paper` 部署一次，确认没有其他环境连着模拟盘：market-data 收到行情、PLATFORM 从真实模拟盘初始化，下一笔最小市价单并收到成交回报，之后切回 `mock` 时删除集群重建。这一步会连真实模拟盘，只在用户明确要求时执行。
+
+**实现记录（2026-12-13）：** 按上面的要点完成。主仓库 `deploy/gitops/`（`apps/templates/apps.yaml`、`envs/*.yaml`、`README.md`）已改，**GitOps 仓库要由用户同步同样的修改**（以 GitOps 仓库为准）；GitOps 仓库没有 `alpacaTarget` 时按 `mock` 处理，所以两边先后提交都安全。
+
+**真实模拟盘验证记录（2026-12-13，用户要求，"连真实模拟盘"）：** 在开发机（Linux arm64，不是用户的 Mac；用户确认当时没有其他环境连着模拟盘）上重建集群：`delete-cluster.sh --yes` → `create-cluster.sh` → `install-infra.sh`；这台机器的集群不经 Argo CD，入口按 GitOps 的值手动装（cert-manager v1.21.3、Envoy Gateway 1.10.1 + 它的 CRD 用 `helm template | kubectl apply --server-side`、`deploy/helm/ingress`，后者要求命名空间 `ct-app`、`argocd`、`ct-obs` 已存在，所以放在应用之后并先建空的 `argocd` / `ct-obs`）；`install-apps.sh --alpaca-target paper --tag 3e4da70…`（CI 镜像）。KEDA、Argo Rollouts、可观测性没装（order 因此渲染成 Deployment）。
+- `kubectl -n ct-app get deploy -L crypto-trading/alpaca-target`：market-data、order、ledger 为 `paper`，其余为空；三者的环境变量只有 `ALPACA_TARGET`，没有地址变量。
+- market-data：`Alpaca market-data stream started (wss://stream.data.alpaca.markets/v1beta3/crypto/us)` → `connected`，订阅 5 个默认交易对；资产同步 36 个 USD 交易对；`/api/market/BTC-USD/snapshot` 返回真实订单簿（买一约 48565.8）；日志中 `connection limit` 0 次。
+- ledger：`PLATFORM initialized from Alpaca account … {USD=99999.57}`（真实模拟盘账户的现金）。
+- order：`Alpaca trade-updates stream started (wss://paper-api.alpaca.markets/stream)` → `connected`。
+- 下单：开发用户 `alice` 经入口登录（client `web`，授权码 + PKCE），`GET /api/me` 开户 1000 USD；`POST /api/orders` BTC/USD 市价买入 `notional` 11 → `FUNDS_FROZEN` → Alpaca 受理（`PENDING_NEW`）→ 成交回报 `fill APPLIED`，订单 `FILLED`，`filledQty` 0.000222009；余额 BTC 0.000221453（扣 0.25% 手续费）、USD 989.21（多冻结的部分已解冻）。
+- 验证后这台机器上的集群仍连着模拟盘；切回 `mock` 要删除集群重建（第 6 节）。
+
+**Checklist：**
+- [x] 库 Chart 的 `alpaca` 平台组按 `alpaca.target` 渲染，非法值失败
+- [x] GitOps `alpacaTarget` 与 `install-apps.sh --alpaca-target`，缺 Key、改变已安装目标时拒绝
+- [x] 文档：`docs/operations/ec2.md` 第 6 节、design.md 10.6、README、CLAUDE.md
+- [x] 新建集群上以 `paper` 完成一次真实模拟盘连接验证（2026-12-13，见上面的真实模拟盘验证记录）
+
+---
+
 ## P9 阶段验收
 
 - [ ] 全部组件在 k3d 中运行，Argo CD 同步
@@ -353,3 +390,4 @@
 - [ ] 场景 10、12 在 k3d 中通过
 - [ ] 金丝雀、网络隔离、mTLS、混沌实验、零停机验证完成
 - [x] 备用 EC2 脚本与文档完成（P9-T13；实际启用由用户决定）
+- [x] k3d 环境可以按开关连真实模拟盘（P9-T14，2026-12-13 在新建集群上实测）

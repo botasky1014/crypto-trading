@@ -14,6 +14,10 @@ metadata:
   name: {{ include "library.name" $root }}
   labels:
     {{- include "library.labels" . | nindent 4 }}
+    {{- if has "alpaca" $v.platform }}
+    # Which Alpaca this workload connects to (P9-T14): kubectl get deploy -L crypto-trading/alpaca-target
+    crypto-trading/alpaca-target: {{ $v.alpaca.target }}
+    {{- end }}
 spec:
   {{- if not (include "library.kedaActive" .) }}
   replicas: {{ $v.autoscaling.minReplicas }}

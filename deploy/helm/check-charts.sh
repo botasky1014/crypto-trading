@@ -5,8 +5,8 @@
 # The application charts are rendered twice: with the environment file as it is, and with everything optional
 # switched on (ServiceMonitor, ScaledObject, PodDisruptionBudget, NetworkPolicy; P9-T10 the canary's Rollout and
 # AnalysisTemplate; P9-T11 mTLS: Certificate and the HTTPS settings) so those templates are checked
-# before their operators are installed, and the k8s-native experiment (P9-T08) switched on (ServiceAccount, Role,
-# RoleBinding; the ConfigMaps of deploy/helm/k8s-native).
+# before their operators are installed, the k8s-native experiment (P9-T08) switched on (ServiceAccount, Role,
+# RoleBinding; the ConfigMaps of deploy/helm/k8s-native) and the real paper account as Alpaca target (P9-T14).
 #
 #   deploy/helm/check-charts.sh [--env local|ec2]
 #
@@ -59,6 +59,8 @@ for chart in "$HELM_DIR"/apps/*/; do
       enabled: true
     podAnnotations:
       crypto-trading/rolled-at: "20261213T000000Z"
+    alpaca:
+      target: paper
 EOF
 done
 
@@ -112,7 +114,7 @@ done <"$work/charts.txt"
 gitops="$ROOT_DIR/deploy/gitops"
 helm template root "$gitops/apps" --namespace argocd --values "$gitops/envs/$environment.yaml" \
   --set revision=0000000000000000000000000000000000000000 --set postgresTag=check-0 \
-  --set 'optionalApps={observability-probe}' --set k8sNative=true >>"$rendered" \
+  --set 'optionalApps={observability-probe}' --set k8sNative=true --set alpacaTarget=paper >>"$rendered" \
   || die "helm template failed: deploy/gitops/apps"
 { echo "---"; cat "$gitops/bootstrap/root-$environment.yaml"; } >>"$rendered"
 

@@ -28,6 +28,7 @@ GitOps 仓库（P9-T05，design.md 10.3）：Argo CD 用 App of Apps 从这里�
 
   提交到 main 后 Argo CD 在 1 分钟内同步。要回滚就把 `revision` 改回旧提交。
 - **对照实验**（P9-T08）：`envs/<env>.yaml` 设 `k8sNative: true` 后，多一个 Application `k8s-native-config`（wave -1，主仓库 `deploy/helm/k8s-native` 的 ConfigMap），各应用 Chart 带 `k8sNative.enabled=true`：8 个服务改用 ConfigMap、Kubernetes Service 和（market-data）Lease。实验后改回 `false`，`prune` 会删掉 ConfigMap 和 RBAC 对象。对比见主仓库 `docs/experiments/k8s-native.md`。
+- **Alpaca**（P9-T14）：`envs/<env>.yaml` 的 `alpacaTarget` 是 `mock`（默认，集群里的 alpaca-mock）或 `paper`（真实模拟盘），传给 market-data、order、ledger。**同一时间只能有一个环境用 `paper`**，而且只在新建的集群上切换（账本和订单属于它连过的账户）；步骤见主仓库 `docs/operations/ec2.md` 第 6 节。
 - **密钥不在这里**：由主仓库的 `deploy/k3d/bootstrap-argocd.sh` 从 `.env.local` 写成集群 Secret；改了密钥重新执行它。
 
 ## 校验

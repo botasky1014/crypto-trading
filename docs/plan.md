@@ -19,7 +19,7 @@
 | P6 | `plans/P6-audit-config-reset.md` | `common-audit`、audit-service、补齐审计、配置管理接口、重置 Saga、审计与设置页 | 管理员页查到每一次重要修改；用户一键重置账户 |
 | P7 | `plans/P7-portfolio-and-strategy.md` | ledger 读模型、风控 R06/R07、strategy（三种策略、分片、快照）、资产与策略页 | 净值曲线、持仓盈亏；策略自动下单 |
 | P8 | `plans/P8-observability.md` | 链路、日志、业务指标、9 个大盘、告警 | 从告警跳到 Trace 再跳到日志；9 个大盘全部有数据 |
-| P9 | `plans/P9-cloud-native.md` | Jib + GHCR、k3d、Helm、Argo CD、Envoy Gateway、HPA + KEDA、Argo Rollouts、NetworkPolicy、mTLS、Chaos Mesh、备用 EC2 | 压测时看到服务自动扩容、结束后缩容；滚动升级不中断 |
+| P9 | `plans/P9-cloud-native.md` | Jib + GHCR、k3d、Helm、Argo CD、Envoy Gateway、HPA + KEDA、Argo Rollouts、NetworkPolicy、mTLS、Chaos Mesh、备用 EC2、k3d 连真实模拟盘的开关 | 压测时看到服务自动扩容、结束后缩容；滚动升级不中断 |
 | P10 | `plans/P10-upgrade.md` | 升级到 Boot 4.2 + Spring Cloud 2026.0 | 全部测试在新版本上通过 |
 
 阶段之间严格按顺序进行；阶段内的任务也按编号顺序进行，除非任务说明中注明可并行。
@@ -115,6 +115,7 @@ Prometheus 的抓取目标写在 `deploy/compose/prometheus/targets/*.json`（`f
 | 网络隔离与 mTLS（P9-T11） | `deploy/k3d/install-apps.sh` 先装 `deploy/helm/app-namespace`（默认拒绝、内部 CA）；`kubectl -n ct-app get networkpolicy,certificate`；调试用 `kubectl debug <Pod> --image=curlimages/curl:8.17.0 --profile=restricted` |
 | 混沌实验与零停机（P9-T12） | `deploy/k3d/install-chaos.sh [--delete]`（Chaos Mesh，只在做实验时装）；`deploy/chaos/run.sh leader-kill market-data\|order` / `kafka-failure` / `order-alpaca-delay`；`deploy/chaos/rolling-upgrade.sh`；`deploy/chaos/check-consistency.sh --from <时间>`；推送探针 `./gradlew :perf:pushProbe`；记录在 `docs/verification/chaos/` |
 | 备用 EC2（P9-T13） | 实例手动创建，在 EC2 上 `bash bootstrap.sh`（`deploy/ec2/bootstrap.sh`），之后 `deploy/k3d/create-cluster.sh` + `deploy/k3d/bootstrap-argocd.sh --env ec2`；本机 `scripts/ec2-tunnel.sh <EC2 地址>`（8443 入口、8849 Nacos 控制台）；步骤、单一 Alpaca 连接与环境切换见 `docs/operations/ec2.md` |
+| k3d 连真实模拟盘（P9-T14） | GitOps `envs/<env>.yaml` 的 `alpacaTarget: mock\|paper`（或 `deploy/k3d/install-apps.sh --alpaca-target paper`）；只在新建的集群上切换，同一时间只有一个环境用 `paper`；`kubectl -n ct-app get deploy,rollout -L crypto-trading/alpaca-target` 查看 |
 | 金丝雀发布（P9-T10） | `deploy/k3d/install-apps.sh order`：order 是 Argo Rollouts 的 Rollout，等分析通过（约 5 分钟）或回滚；`kubectl -n ct-app get rollout order`、`get analysisrun` |
 | 交给 Argo CD（P9-T05） | `deploy/k3d/bootstrap-argocd.sh`（GitOps 仓库 `crypto-trading-gitops`，App of Apps） |
 | k3d 入口（P9-T06） | https://localhost:8443（Keycloak `/auth`、Argo CD `/argocd`、Grafana `/grafana`（P9-T07））；E2E `E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e` |

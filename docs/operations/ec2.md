@@ -2,7 +2,7 @@
 
 design.md 10.6：本地 16GB 机器不够时，在一台 EC2 上用**与本地完全相同**的 k3d 方式运行全部组件。和本地 k3d 的区别只有环境配置 `deploy/helm/values-ec2.yaml`（副本取设计值、扩缩容阈值取设计值、Tempo 打开、保留期更长）和 GitOps 仓库的 `envs/ec2.yaml`。
 
-> **只连 alpaca-mock。** 平台只有一个 Alpaca 账户和一个 Key：同一个 Key 只能有一条行情连接（假设 A1），成交回报由 order 的 Leader 独占（A2）。**同一时间只能有一个环境连接真实 Alpaca 模拟盘**，切换前先停掉原环境的 market-data 和 order，见第 6 节。
+> **默认只连 alpaca-mock。** 平台只有一个 Alpaca 账户和一个 Key：同一个 Key 只能有一条行情连接（假设 A1），成交回报由 order 的 Leader 独占（A2）。**同一时间只能有一个环境连接真实 Alpaca 模拟盘**，切换前先停掉原环境的 market-data 和 order，见第 6 节。
 
 仓库只提供脚本和文档；是否启用、何时启用由用户决定。实例由用户在 AWS 控制台手动创建（不用 Terraform 等工具，design.md 10.6）。
 
@@ -10,6 +10,7 @@ design.md 10.6：本地 16GB 机器不够时，在一台 EC2 上用**与本地�
 | --- | --- |
 | `deploy/ec2/bootstrap.sh` | 在新实例上安装 Docker、k3d、kubectl、Helm（以及 git、jq、JDK 等），调整 inotify 上限，克隆仓库，生成 `.env.local` |
 | `scripts/ec2-tunnel.sh` | 在自己的电脑上执行：SSH 端口转发 8443（入口）和 8849（Nacos 控制台） |
+| GitOps 仓库 `envs/<env>.yaml` 的 `alpacaTarget` | 这个环境连 alpaca-mock（默认）还是真实模拟盘（P9-T14，第 6 节） |
 | `deploy/helm/values-ec2.yaml` | EC2 的环境值：设计副本、设计阈值、PostgreSQL 连接数和卷、可观测性保留期与限额 |
 | GitOps 仓库 `envs/ec2.yaml` | Argo CD 部署哪个提交（CI 自动更新，与 `local` 相同）和按应用的覆盖 |
 
@@ -51,7 +52,7 @@ curl -fsSLO https://raw.githubusercontent.com/botasky1014/crypto-trading/main/de
 - 安装固定版本的 k3d v5.9.0、kubectl v1.37.4、Helm v4.3.3（与本机一致，下载后校验 SHA-256；版本在脚本开头）；
 - 把 inotify 上限调到 512 个实例 / 524288 个 watch（`/etc/sysctl.d/90-crypto-trading-k3d.conf`）：所有 Pod 都跑在同一个内核上，发行版默认的 128 个实例在设计副本下不够；
 - 克隆仓库到 `~/crypto-trading`（`--dir` 可改；已有则快进到 `origin/main`）；
-- `scripts/dev.sh env` 生成 EC2 自己的 `.env.local`（随机值）。**不要把本机的 `.env.local` 复制过去**：两个环境各一套密钥。Alpaca Key 留空即可（k3d 只连 alpaca-mock）；GHCR 镜像是公开的，`GHCR_*` 也可以留空。
+- `scripts/dev.sh env` 生成 EC2 自己的 `.env.local`（随机值）。**不要把本机的 `.env.local` 复制过去**：两个环境各一套密钥。Alpaca Key 留空即可（默认只连 alpaca-mock；要让这个环境连真实模拟盘时才填，见第 6 节）；GHCR 镜像是公开的，`GHCR_*` 也可以留空。
 
 脚本结束后**退出 SSH 再登录一次**（`docker` 组生效），然后创建集群并交给 Argo CD：
 
@@ -131,14 +132,37 @@ P9-T13 的最后一项（用户启用 EC2 时做）：在 EC2 上按设计副本
 
 **规则：同一时间只能有一个环境连接真实 Alpaca 模拟盘，另一个环境必须使用 alpaca-mock。** 实测（`docs/verification/alpaca-findings.md`）：同一个 Key 的第二条行情连接被拒绝（`406 connection limit exceeded`，starter 一直退避重连），后启动的环境收不到行情；成交回报流 Alpaca 允许多条，两个环境的 order 会收到彼此订单的回报。两个环境共用一个账户下单，各自的账本都会与 Alpaca 账户对不上（对账告警）。
 
-现状：k3d 中（本地和 EC2）的服务**一律连集群里的 alpaca-mock**（库 Chart 的 `alpaca-mock` 平台组固定 `ALPACA_TARGET=mock`），Chart 没有切到真实模拟盘的开关。会连真实模拟盘的只有本机以 `ALPACA_TARGET=paper` 运行的 `bootRun` / `scripts/e2e-stack.sh`，以及 `scripts/alpaca-probe.sh --target=paper`。
+会连真实模拟盘的：
+
+- k3d 环境（本地或 EC2）中 `alpacaTarget: paper` 的 market-data、order、ledger（P9-T14，下面的开关；默认 `mock`，连集群里的 alpaca-mock）；
+- 本机以 `ALPACA_TARGET=paper` 运行的 `bootRun` / `scripts/e2e-stack.sh`；
+- `scripts/alpaca-probe.sh --target=paper`。
+
+查看 k3d 环境当前的目标（在该环境的机器上执行）：
+
+```bash
+kubectl -n ct-app get deploy,rollout -L crypto-trading/alpaca-target
+```
+
+### 6.1 开关（P9-T14）
+
+| 部署方式 | 位置 |
+| --- | --- |
+| Argo CD（日常） | GitOps 仓库 `envs/<env>.yaml` 的 `alpacaTarget: mock`（默认）或 `paper`，提交到 main 后 Argo CD 同步，三个服务按新目标重启 |
+| 不经 Argo CD | `deploy/k3d/install-apps.sh [--env local\|ec2] --alpaca-target paper` |
+
+- `paper` 需要该环境 `.env.local` 里的 `ALPACA_KEY_ID` / `ALPACA_SECRET_KEY`（模拟盘的 Key，经 `infra-secrets` 写入集群里的 Vault）；`bootstrap-argocd.sh` 和 `install-apps.sh` 发现为空时拒绝执行。填了 Key 之后要再执行一次 `deploy/k3d/bootstrap-argocd.sh --env <env>`。
+- **只在新建的集群上切换目标。** 集群的账本（PLATFORM 期初余额来自它第一次连的账户、对账）和订单（`UNKNOWN` 订单的恢复会按 `client_order_id` 到新账户查询，查不到就重新提交）都属于它连过的账户。`install-apps.sh` 会拒绝改变已安装服务的目标；经 GitOps 切换时没有这个检查，必须自己先 `deploy/k3d/delete-cluster.sh`、`create-cluster.sh`，再改 `alpacaTarget` 并 `bootstrap-argocd.sh`。切回 `mock` 也一样。
+- live 地址无论如何都会被 starter 的 `AlpacaLiveGuard` 在启动时拒绝。
+
+### 6.2 切换步骤
 
 任何环境要改连真实模拟盘之前，按顺序：
 
 1. **先停掉原环境的 market-data 和 order**（行情流、成交回报流的 Leader），以及 ledger 和 alpaca-probe：
    - 本机 `bootRun`：停止这几个服务的进程；`scripts/e2e-stack.sh down`；
-   - k3d（本地或 EC2）：`k3d cluster stop crypto-trading`（Argo CD 会还原对单个 Deployment 的修改，所以停整个集群）。
-2. 确认原环境里没有它们的进程或 Pod 还在运行（`scripts/e2e-stack.sh status`、`k3d cluster list`）。
-3. 再启动新环境中连真实模拟盘的服务。启动后看 market-data 的日志：出现 `406 connection limit exceeded` 说明还有别的行情连接，立即停掉新环境并回到第 1 步（成交回报流没有这个信号，所以第 2 步必须确认）。
+   - k3d（本地或 EC2）中 `alpacaTarget: paper` 的环境：`k3d cluster stop crypto-trading`（Argo CD 会还原对单个 Deployment 的修改，所以停整个集群），不再用它时把 GitOps 的 `alpacaTarget` 改回 `mock`，并在下次启动前重建集群。
+2. 确认原环境里没有它们的进程或 Pod 还在运行（`scripts/e2e-stack.sh status`、`k3d cluster list`、上面的 `kubectl ... -L crypto-trading/alpaca-target`）。
+3. 再启动新环境中连真实模拟盘的服务（k3d：新建集群 → GitOps `alpacaTarget: paper` → `bootstrap-argocd.sh`）。启动后看 market-data 的日志：出现 `406 connection limit exceeded` 说明还有别的行情连接，立即停掉新环境并回到第 1 步（成交回报流没有这个信号，所以第 2 步必须确认）。
 
-切回时同样先停掉连真实模拟盘的环境。EC2 和本地 k3d 同时运行、都连各自的 alpaca-mock 是允许的（但 8443 只能转发一个，见第 3 节）。
+注意 GitOps 的 `envs/local.yaml` 和 `envs/ec2.yaml` 是两个独立的开关：**两个都设成 `paper` 就是两个环境同时连真实模拟盘**，改之前先看另一个文件。EC2 和本地 k3d 同时运行、都连各自的 alpaca-mock 是允许的（但 8443 只能转发一个，见第 3 节）。
