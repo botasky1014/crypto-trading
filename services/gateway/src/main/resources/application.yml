@@ -21,6 +21,19 @@ spring:
         namespace: dev
         username: ${NACOS_USERNAME:svc-dev}
         password: ${NACOS_PASSWORD:${NACOS_SERVICE_PASSWORD:}}
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            pool:
+              # The services' Tomcat closes keep-alive connections idle for 60 s (embedded default of
+              # keepAliveTimeout = connectionTimeout). Without a limit the gateway reuses such a connection
+              # just as Tomcat closes it and answers 500 "Connection prematurely closed BEFORE response"
+              # (seen in k3d under load). Drop idle connections well before that; the background eviction
+              # also closes them when no request comes. Fixed setting, not business config: kept here,
+              # not in Nacos gateway.yaml.
+              max-idle-time: 20s
+              eviction-interval: 10s
   data:
     redis:
       # Host and port come from common.yaml; the password is a secret (.env.local, Vault from P2).

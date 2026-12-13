@@ -10,7 +10,8 @@ export default defineConfigWithVueTs(
   },
   {
     name: 'app/files-to-ignore',
-    ignores: ['**/dist/**', '**/coverage/**', 'node_modules/**'],
+    // Playwright output (pnpm e2e) is generated and git-ignored, like in .prettierignore.
+    ignores: ['**/dist/**', '**/coverage/**', 'node_modules/**', 'test-results/**', 'playwright-report/**'],
   },
   pluginVue.configs['flat/recommended'],
   vueTsConfigs.recommended,

@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
+import org.springframework.cloud.gateway.config.HttpClientProperties;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -134,6 +136,9 @@ class GatewayIntegrationTest {
     @Autowired
     ReactiveStringRedisTemplate redis;
 
+    @Autowired
+    HttpClientProperties httpClient;
+
     @MockitoBean
     ReactiveJwtDecoder jwtDecoder;
 
@@ -159,6 +164,13 @@ class GatewayIntegrationTest {
                 .uri(path)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                 .exchange();
+    }
+
+    @Test
+    void idleBackendConnectionsAreClosedBeforeTomcatClosesThem() {
+        // Tomcat's keep-alive timeout is 60 s; reusing a connection it is closing gives a 500.
+        assertThat(httpClient.getPool().getMaxIdleTime()).isEqualTo(Duration.ofSeconds(20));
+        assertThat(httpClient.getPool().getEvictionInterval()).isEqualTo(Duration.ofSeconds(10));
     }
 
     @Test

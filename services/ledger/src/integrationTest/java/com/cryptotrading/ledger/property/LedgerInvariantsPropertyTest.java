@@ -188,7 +188,9 @@ class LedgerInvariantsPropertyTest {
                         5,
                         Combinators.combine(orders(), users(), assets(), freezeAmounts())
                                 .as(Freeze::new)),
-                net.jqwik.api.Tuple.of(2, orders().map(Unfreeze::new)),
+                // An unfreeze only succeeds when its order still has a freeze; at weight 2 it succeeded as few as 8
+                // times in 150 tries (seed -7125381676002854002), under the coverage check's 10.
+                net.jqwik.api.Tuple.of(4, orders().map(Unfreeze::new)),
                 net.jqwik.api.Tuple.of(
                         5,
                         Combinators.combine(orders(), amounts("0.00000001", "0.05", 8), amounts("100", "60000", 2))

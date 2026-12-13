@@ -49,7 +49,7 @@
 
 | 项 | 要求 |
 | --- | --- |
-| 机器 | macOS，Apple 芯片，16GB 内存 |
+| 机器 | macOS，Apple 芯片，16GB 内存（日常开发）；P9 的压测、混沌实验、真实模拟盘验证在一台 Linux aarch64 主机上做（Ubuntu，16 CPU，用 `deploy/ec2/bootstrap.sh` 准备，见各验证记录） |
 | Docker | Docker Desktop；资源设置：内存 10GB、Swap 2GB、CPU 6 核（P0-T01 设置）；k3d（P9）起内存 12GB（P9-T06）、CPU 10 核（P9-T07），见 `docs/setup/macos.md` |
 | IDE | IntelliJ IDEA；手工验证使用 IntelliJ HTTP Client（`http/*.http` 文件） |
 | JDK | 由 Gradle Toolchain 自动下载 Temurin 25；IDE 中也配置 Temurin 25 |
@@ -58,7 +58,7 @@
 
 ---
 
-## 4. 端口约定（本地 Compose 阶段）
+## 4. 端口约定
 
 | 组件 | 端口 |
 | --- | --- |
@@ -87,8 +87,10 @@
 | Tempo | 3200（只发布 HTTP；Tempo 的 OTLP 端口只在 Compose 网络内，服务把 OTLP 发给 Collector） |
 | OTel Collector | 4317（gRPC）/ 4318（HTTP） |
 | Alloy（调试界面） | 12345 |
+| k3d 入口（Envoy Gateway，P9-T06） | 8443（HTTPS，只监听 127.0.0.1） |
+| k3d API Server（P9-T02） | 6550 |
 
-Prometheus 的抓取目标写在 `deploy/compose/prometheus/targets/*.json`（`file_sd`），新增服务时加一行。
+Compose 容器的端口只发布在 127.0.0.1；k3d 中各组件只在集群内，用 `kubectl port-forward` 访问。Prometheus 的抓取目标写在 `deploy/compose/prometheus/targets/*.json`（`file_sd`），新增服务时加一行。
 
 ---
 
@@ -96,9 +98,11 @@ Prometheus 的抓取目标写在 `deploy/compose/prometheus/targets/*.json`（`f
 
 | 用途 | 命令 |
 | --- | --- |
-| 启动中间件 | `scripts/dev.sh up core [mq] [obs] [mock]` |
-| 停止中间件 | `scripts/dev.sh down` |
-| 查看容器内存 | `scripts/dev.sh stats` |
+| 启动中间件 | `scripts/dev.sh up core [mq] [obs] [obs-extra] [mock]` |
+| 停止中间件 | `scripts/dev.sh down`（保留数据卷；`reset` 删除全部数据卷，会先确认） |
+| 容器状态 / 内存 / 日志 | `scripts/dev.sh ps` / `scripts/dev.sh stats` / `scripts/dev.sh logs <服务>` |
+| 只补全 `.env.local` | `scripts/dev.sh env`（只跑 k3d 的机器） |
+| Kafka Topic / Avro Schema | `scripts/kafka-topics.sh [--check]` / `scripts/schema-register.sh [--dry-run]`（首次启动 `mq` 后执行） |
 | 环境自检 | `scripts/doctor.sh` |
 | 构建与全部检查 | `./gradlew build` |
 | 自动格式化 | `./gradlew spotlessApply` |
@@ -106,6 +110,12 @@ Prometheus 的抓取目标写在 `deploy/compose/prometheus/targets/*.json`（`f
 | 只跑集成测试 | `./gradlew integrationTest` |
 | 启动某个服务 | `./gradlew :services:<name>:bootRun`，或 IntelliJ 中对应的运行配置（`.run/*.run.xml`，随代码提交） |
 | 前端开发 | `pnpm -C web dev` |
+| 一次启动全部服务（P8-T11） | `scripts/e2e-stack.sh up\|status\|down`（8 个服务以 jar 进程运行） |
+| Alpaca 命令行（P2-T08） | `scripts/alpaca-probe.sh [--target=mock\|paper] [命令]` |
+| 审计归档（P6-T03） | `scripts/audit-archive.sh [--dry-run]` |
+| 业务指标检查（P8-T04） | `./gradlew :libs:common-observability:metricsCheck`（服务运行时） |
+| 新服务自动接入（P8-T07） | `scripts/check-observability.sh [服务名] [端口]` |
+| Arthas（P8-T10） | `scripts/arthas.sh <服务名或 pid>` |
 | k3d 集群（P9-T02） | `deploy/k3d/create-cluster.sh` / `deploy/k3d/delete-cluster.sh`（先 `scripts/dev.sh down`）；本地镜像 `deploy/k3d/import-images.sh [模块...]` |
 | k3d 中间件（P9-T03） | `deploy/k3d/install-infra.sh`（命名空间 `ct-infra`，可重复执行） |
 | k3d 应用（P9-T04） | `deploy/k3d/install-apps.sh [应用...]`（命名空间 `ct-app`）；校验 Chart `deploy/helm/check-charts.sh` |

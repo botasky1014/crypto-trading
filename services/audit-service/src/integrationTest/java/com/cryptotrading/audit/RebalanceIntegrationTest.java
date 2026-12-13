@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -36,6 +37,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import org.springframework.kafka.listener.MessageListenerContainer;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
@@ -66,6 +69,12 @@ class RebalanceIntegrationTest {
 
     static final int EVENTS = 600;
 
+    /**
+     * The sender stops halfway until the second instance has partitions. Without the pause a slow runner (CI) may
+     * send and store every event while the second instance is still starting, which then stores nothing.
+     */
+    static final CountDownLatch SECOND_ASSIGNED = new CountDownLatch(1);
+
     final List<ConfigurableApplicationContext> instances = new ArrayList<>();
 
     @BeforeAll
@@ -95,7 +104,12 @@ class RebalanceIntegrationTest {
         CompletableFuture<Void> sending = CompletableFuture.runAsync(RebalanceIntegrationTest::send);
         awaitStored(EVENTS / 4);
         ConfigurableApplicationContext second = start();
-        awaitStored(EVENTS / 2);
+        awaitAssigned(second);
+        SECOND_ASSIGNED.countDown();
+        // The first instance leaves only once the second one has stored records while events keep arriving.
+        await().atMost(Duration.ofSeconds(90))
+                .pollInterval(Duration.ofMillis(200))
+                .until(() -> stored(second) > 0);
         double storedByFirst = stored(first);
         first.close();
         sending.get();
@@ -160,6 +174,9 @@ class RebalanceIntegrationTest {
                         .setResourceId(Integer.toString(i))
                         .build();
                 var _ = producer.send(new ProducerRecord<>(Topics.AUDIT_EVENTS, "ORDER:" + i, event));
+                if (i == EVENTS / 2) {
+                    SECOND_ASSIGNED.await();
+                }
                 Thread.sleep(10);
             }
             producer.flush();
@@ -167,6 +184,15 @@ class RebalanceIntegrationTest {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
+    }
+
+    private static void awaitAssigned(ConfigurableApplicationContext instance) {
+        KafkaListenerEndpointRegistry registry = instance.getBean(KafkaListenerEndpointRegistry.class);
+        await().atMost(Duration.ofSeconds(90))
+                .pollInterval(Duration.ofMillis(200))
+                .until(() -> registry.getListenerContainers().stream()
+                        .map(MessageListenerContainer::getAssignedPartitions)
+                        .anyMatch(partitions -> partitions != null && !partitions.isEmpty()));
     }
 
     private static void awaitStored(int records) {

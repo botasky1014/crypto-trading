@@ -60,8 +60,8 @@ playwright/.cache/
 kubeconfig*
 *.kubeconfig
 
-# ---- Claude Code (personal settings) ----
-.claude/settings.local.json
+# ---- Claude Code (local, not shared) ----
+.claude/
 
 # Raw market data recordings of the Alpaca stream (alpaca.recording.enabled)
 recordings/

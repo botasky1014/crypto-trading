@@ -54,6 +54,16 @@ public class ShardScheduler {
     private final StrategyMetrics metrics;
     private final TraceContinuation traces;
 
+    /**
+     * Serializes {@link #rebalance()} and {@link #shutdown()}: the shutdown runs on the closing thread while the
+     * scheduler still runs, and a rebalance in flight would start the runners it just stopped again (and they would
+     * catch up from market-data's history in a closing service instance).
+     */
+    private final Object lifecycle = new Object();
+
+    /** Set by {@link #shutdown()}, under {@link #lifecycle}: no rebalance after it. */
+    private boolean closed;
+
     public ShardScheduler(
             MemberLeases leases,
             StrategyRuntimeService runtime,
@@ -83,19 +93,24 @@ public class ShardScheduler {
 
     @Scheduled(fixedDelayString = "${strategy.runtime.rebalance-interval:5s}")
     public void rebalance() {
-        try {
-            leases.renew();
-            Set<String> members = leases.members();
-            metrics.members(members.size());
-            apply(owned(runtime.running(), members, leases.self()));
-        } catch (RuntimeException e) {
-            // Redis or the database is unreachable: keep what runs, try again at the next tick. Without a renewed
-            // lease the others take these instances over and fence the runners here.
-            log.warn("Rebalance failed: {}", e.toString());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+        synchronized (lifecycle) {
+            if (closed) {
+                return;
+            }
+            try {
+                leases.renew();
+                Set<String> members = leases.members();
+                metrics.members(members.size());
+                apply(owned(runtime.running(), members, leases.self()));
+            } catch (RuntimeException e) {
+                // Redis or the database is unreachable: keep what runs, try again at the next tick. Without a
+                // renewed lease the others take these instances over and fence the runners here.
+                log.warn("Rebalance failed: {}", e.toString());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            metrics.runners(runners.size());
         }
-        metrics.runners(runners.size());
     }
 
     /** The running instances HRW gives {@code self}, by id. */
@@ -154,17 +169,21 @@ public class ShardScheduler {
     /**
      * Orderly shutdown: stop the runners and give the lease up, so the others take over at their next rebalance
      * instead of after the lease expired. Runs on {@link ContextClosedEvent}, which comes before the lifecycle beans
-     * stop: by {@code @PreDestroy} time the Redis connection factory is already stopped.
+     * stop: by {@code @PreDestroy} time the Redis connection factory is already stopped. Waits for a rebalance in
+     * flight, and no rebalance runs after it.
      */
     @EventListener(ContextClosedEvent.class)
     public void shutdown() throws InterruptedException {
-        for (StrategyRunner runner : runners.all()) {
-            stop(runner);
-        }
-        try {
-            leases.leave();
-        } catch (RuntimeException e) {
-            log.warn("Could not give the lease up: {}", e.toString());
+        synchronized (lifecycle) {
+            closed = true;
+            for (StrategyRunner runner : runners.all()) {
+                stop(runner);
+            }
+            try {
+                leases.leave();
+            } catch (RuntimeException e) {
+                log.warn("Could not give the lease up: {}", e.toString());
+            }
         }
     }
 }

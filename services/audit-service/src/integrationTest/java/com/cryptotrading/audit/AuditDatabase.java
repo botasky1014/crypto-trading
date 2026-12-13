@@ -78,6 +78,10 @@ public final class AuditDatabase {
      */
     public static void truncate() {
         JdbcTemplate admin = superuser();
+        // Before the first service instance has migrated the schema there is nothing to empty (test class order).
+        if (admin.queryForObject("SELECT to_regclass('audit.audit_log') IS NULL", Boolean.class)) {
+            return;
+        }
         admin.execute("SET session_replication_role = replica");
         admin.execute("TRUNCATE audit_log, audit_chain_seq, audit_chain_head, audit_chain_anchor, audit_chain_check,"
                 + " consumed_event, audit_outbox");

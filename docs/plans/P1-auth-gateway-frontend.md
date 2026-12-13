@@ -396,7 +396,7 @@ pnpm -C web dev
   - 导航：中英文、未登录显示登录按钮、已登录显示用户名、当前页高亮。
   - 路由守卫；"即将推出"占位（中英文）。
   - 设置页（MSW 模拟 `/api/me`）：显示档案、默认红涨绿跌、修改后 PUT 的请求体和页面效果、切换语言后整页变中文、保存失败回滚并提示、服务端偏好、加载失败的中文提示。
-- **其他产出：** `.claude/launch.json`，给 Claude Code 的浏览器预览启动 `pnpm -C web dev` 用。
+- **其他产出：** `.claude/launch.json`，给 Claude Code 的浏览器预览启动 `pnpm -C web dev` 用（2026-12-13 删除，`.claude/` 整个加进 `.gitignore`）。
 - 验证：
   - `pnpm -C web install`、`test`（49 个通过）、`build`（无警告）、`lint`、`format:check` 都通过；`./gradlew build` 通过（包含中文检查）。
   - 浏览器验证（Claude Code 的内置浏览器，系统语言中文、深色模式；`scripts/dev.sh up core obs` 加 account、gateway 的 `bootRun` 和 `pnpm -C web dev`）：

@@ -39,6 +39,8 @@ dependencies {
 
     // The suite only sees the service's own classes; libraries the tests use are listed again.
     integrationTestImplementation project(':libs:common-web')
+    // HttpClientProperties: the backend connection pool settings of application.yml.
+    integrationTestImplementation 'org.springframework.cloud:spring-cloud-gateway-server-webflux'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-redis-reactive'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-test'
     integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webflux-test'

@@ -52,7 +52,7 @@ curl -fsSLO https://raw.githubusercontent.com/botasky1014/crypto-trading/main/de
 - 安装固定版本的 k3d v5.9.0、kubectl v1.37.4、Helm v4.3.3（与本机一致，下载后校验 SHA-256；版本在脚本开头）；
 - 把 inotify 上限调到 512 个实例 / 524288 个 watch（`/etc/sysctl.d/90-crypto-trading-k3d.conf`）：所有 Pod 都跑在同一个内核上，发行版默认的 128 个实例在设计副本下不够；
 - 克隆仓库到 `~/crypto-trading`（`--dir` 可改；已有则快进到 `origin/main`）；
-- `scripts/dev.sh env` 生成 EC2 自己的 `.env.local`（随机值）。**不要把本机的 `.env.local` 复制过去**：两个环境各一套密钥。Alpaca Key 留空即可（默认只连 alpaca-mock；要让这个环境连真实模拟盘时才填，见第 6 节）；GHCR 镜像是公开的，`GHCR_*` 也可以留空。
+- `scripts/dev.sh env` 生成 EC2 自己的 `.env.local`（随机值）。**不要把本机的 `.env.local` 复制过去**：两个环境各一套密钥。`ALPACA_KEY_ID` / `ALPACA_SECRET_KEY` **不能留空**：即使只连 alpaca-mock，market-data、order、ledger 启动时也要从 Vault 读到 Key（`AlpacaLiveGuard` 发现为空就拒绝启动，`vault-init.sh` 对空值不写 Vault）。mock 不检查 Key 的值，只连 mock 时填一对任意的非空值即可；要让这个环境连真实模拟盘时才填真实的 Key（见第 6 节）。GHCR 镜像是公开的，`GHCR_*` 也可以留空。
 
 脚本结束后**退出 SSH 再登录一次**（`docker` 组生效），然后创建集群并交给 Argo CD：
 
