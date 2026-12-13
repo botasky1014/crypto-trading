@@ -12,3 +12,6 @@ resources:
   # Measured 173 MiB (anon, P9-T06).
   requests: {cpu: 50m, memory: 192Mi}
   limits: {cpu: "1", memory: 320Mi}
+# NetworkPolicy (design.md 8.4, P9-T11): the three services that use Alpaca.
+networkPolicy:
+  from: [order, ledger, market-data]

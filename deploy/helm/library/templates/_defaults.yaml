@@ -54,11 +54,31 @@ autoscaling:
 metrics:
   enabled: true
   path: /actuator/prometheus
-# NetworkPolicy (P9-T11): the raw ingress / egress rules of networking.k8s.io/v1.
+# NetworkPolicy (design.md 8.4, P9-T11; library.networkPolicy). `enabled` is the environment's switch (top-level
+# `networkPolicy` of values-<env>.yaml; namespace ct-app then denies everything else, chart deploy/helm/app-namespace).
+# The application chart lists its callers: `from` (application names of ct-app), `fromNamespaces`; `internet: true`
+# allows HTTPS to the internet (Alpaca: order, market-data, ledger only). `ingress` / `egress`: further raw rules.
 networkPolicy:
   enabled: false
+  from: []
+  fromNamespaces: []
+  internet: false
   ingress: []
   egress: []
+# Service-to-service mTLS (design.md 7.2 / 8.4, P9-T11; library.certificate). `enabled` is the environment's switch
+# (top-level `mtls` of values-<env>.yaml; the internal CA is in chart deploy/helm/app-namespace). The application
+# chart says what it does with its certificate:
+#   server  its HTTP port is HTTPS (client certificates optional; /internal/** requires one, libs/common-web), it is
+#           registered as secure in Nacos (callers use https), and it calls others with its certificate;
+#   client  it only calls others with its certificate (the gateway: Envoy Gateway in front of it stays plain HTTP);
+#   none    no certificate (web, alpaca-mock, observability-probe).
+# `env`: further environment variables while mTLS is on (e.g. gRPC). Compose and bootRun never use mTLS.
+mtls:
+  enabled: false
+  role: none
+  duration: 2160h
+  renewBefore: 360h
+  env: {}
 # k8s-native experiment (P9-T08, docs/experiments/k8s-native.md). `enabled` is the environment's switch (GitOps
 # envs/<env>.yaml `k8sNative`, or deploy/k3d/install-apps.sh --k8s-native); it only acts on applications whose chart
 # sets `available: true` (the 8 services). Then the Pod runs with Spring profile k8s-native (ConfigMaps of chart

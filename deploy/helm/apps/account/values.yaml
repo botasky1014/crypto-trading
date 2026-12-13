@@ -21,3 +21,9 @@ autoscaling:
       query: sum(rate(http_server_requests_seconds_count{namespace="ct-app",application="account"}[1m]))
       threshold: 100
     - {type: cpu, averageValue: 700m}
+# Service-to-service mTLS (design.md 8.4, P9-T11; library mtls): its port is HTTPS, /internal/** needs a client certificate.
+mtls:
+  role: server
+# NetworkPolicy (design.md 8.4, P9-T11): callers of design.md 7.2 and the gateway (user API).
+networkPolicy:
+  from: [gateway]

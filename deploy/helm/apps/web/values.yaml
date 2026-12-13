@@ -10,3 +10,6 @@ terminationGracePeriodSeconds: 20
 resources:
   requests: {cpu: 10m, memory: 16Mi}
   limits: {cpu: 500m, memory: 64Mi}
+# NetworkPolicy (design.md 8.4, P9-T11): only Envoy Gateway (the entry point) connects to it.
+networkPolicy:
+  fromNamespaces: [envoy-gateway-system]

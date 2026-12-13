@@ -1,5 +1,7 @@
 package com.cryptotrading.common.web.client;
 
+import com.cryptotrading.common.web.tls.InternalTls;
+import com.cryptotrading.common.web.tls.InternalTlsAutoConfiguration;
 import io.micrometer.observation.ObservationRegistry;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -20,7 +22,9 @@ import org.springframework.http.client.ClientHttpRequestInterceptor;
  * spring-boot-starter-security-oauth2-client (tokens) and, for service discovery, spring-cloud-starter-loadbalancer,
  * and the client secret ({@code crypto-trading.internal-client.client-secret}, from Vault).
  */
-@AutoConfiguration(afterName = "org.springframework.cloud.client.loadbalancer.LoadBalancerAutoConfiguration")
+@AutoConfiguration(
+        afterName = "org.springframework.cloud.client.loadbalancer.LoadBalancerAutoConfiguration",
+        after = InternalTlsAutoConfiguration.class)
 @ConditionalOnClass(
         name = {
             "org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager",
@@ -41,7 +45,8 @@ public class InternalClientAutoConfiguration {
             InternalClientProperties properties,
             Environment environment,
             ObjectProvider<LoadBalancing> loadBalancing,
-            ObjectProvider<ObservationRegistry> observationRegistry) {
+            ObjectProvider<ObservationRegistry> observationRegistry,
+            ObjectProvider<InternalTls> tls) {
         String clientId = properties.clientId() != null
                 ? properties.clientId()
                 : "svc-" + environment.getRequiredProperty("spring.application.name");
@@ -57,7 +62,9 @@ public class InternalClientAutoConfiguration {
                 properties.readTimeout(),
                 properties.urls(),
                 lb == null ? null : lb.interceptor().get(),
-                observationRegistry.getIfAvailable(() -> ObservationRegistry.NOOP));
+                observationRegistry.getIfAvailable(() -> ObservationRegistry.NOOP),
+                // mTLS (P9-T11): the certificate of this service when the Helm chart switched it on.
+                tls.stream().map(InternalTls::sslContext).findFirst().orElse(null));
     }
 
     @Configuration(proxyBeanMethods = false)

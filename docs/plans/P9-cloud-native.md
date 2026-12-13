@@ -252,10 +252,33 @@
 
 **验证：** 从 account Pod 访问 Alpaca 被拒绝；从 order Pod 访问成功；不带客户端证书访问内部接口失败。
 
+**用户决定（2026-12-13）：**
+- mTLS 覆盖服务之间的全部流量、一个 HTTPS 端口：每个服务原来的端口改为 HTTPS，TLS 层客户端证书可选（`want`），`/internal/**` 另外要求有效的客户端证书；gateway → 服务、服务 → 服务的 REST 和 order → risk 的 gRPC 都用内部 CA；探针和 Prometheus 用 HTTPS 不带客户端证书。Compose 和 `bootRun` 保持明文，只有 Helm Chart 打开 mTLS。
+- 只信任内部 CA、不校验主机名：每个服务一张证书（Secret `<服务>-tls`，Service 的 DNS 名），由 `ct-app` 中单独的内部 CA 签发；调用方接受该 CA 签发的任何证书，授权仍由令牌 scope 决定。
+- NetworkPolicy 只管 `ct-app`：进出都默认拒绝，每个服务按 7.2 的调用方、`ct-infra` 中间件、DNS、OTLP、Prometheus 抓取、Envoy → gateway / web 放行；只有 order、market-data、ledger 能访问外网；`ct-infra`、`ct-obs` 不变。
+
+**实现记录（2026-12-13）：**
+- 命名空间 Chart `deploy/helm/app-namespace`（`install-apps.sh` 先装它；GitOps Application `app-namespace`，wave -1）：`default-deny`（`podSelector: {}`，Ingress + Egress）、`allow-dns`（kube-system 的 CoreDNS 53），内部 CA（自签名 Issuer → `internal-ca` 证书 → CA Issuer `internal-ca`）。两部分分别跟随环境文件的 `networkPolicy.enabled`、`mtls.enabled`（`values-local.yaml`、`values-ec2.yaml` 都是 true）。
+- 库 Chart：
+  - `networkPolicy`：应用 Chart 只写 `from`（`ct-app` 中的应用名）、`fromNamespaces`、`internet`；`_networkpolicy.tpl` 生成规则：入站是这些来源（应用的全部端口）和 `ct-obs` 到 HTTP 端口（有指标时）；出站是 `ct-app` 内全部 Pod、`ct-infra` 的中间件端口（5432、6379、9092、8848、9848、8200、8180、8080）、OTel Collector（4317 / 4318），`internet` 时 `0.0.0.0/0` 除去私有网段和 169.254.0.0/16 的 443，k8s-native 实验时 Kubernetes API（私有网段的 443 / 6443）。调用方：ledger ← gateway、order、account、strategy、risk；order ← gateway、account、strategy；market-data ← gateway、strategy；strategy ← gateway、account；risk ← order；account、audit-service ← gateway；gateway、web ← `envoy-gateway-system`；alpaca-mock ← order、ledger、market-data。
+  - `mtls`：应用 Chart 写 `role`（`server`：8 个服务中除 gateway 外的 7 个；`client`：gateway；默认 `none`：web、alpaca-mock、observability-probe）和 `env`。生效时：cert-manager `Certificate`（ECDSA P-256、PKCS#8、`rotationPolicy: Always`，2160h / 提前 360h 续期，用途含 server auth 和 client auth），Secret 卷挂在 `/etc/crypto-trading/tls`（不用 subPath，续期后 kubelet 会替换文件；Pod 加 `fsGroup: 1000`，否则 uid 1000 读不了 0440 的文件），环境变量 `spring.ssl.bundle.pem.internal`（`reload-on-update`）和 `crypto-trading.tls.bundle=internal`。`server` 另有 `server.ssl.bundle=internal`、`server.ssl.client-auth=want`、Nacos `discovery.secure=true`（LoadBalancer 和 gateway 的 `lb://` 因此用 https / wss）、探针 `scheme: HTTPS`、ServiceMonitor `scheme: https`（用自己 Secret 里的 `ca.crt` 校验，`serverName` 为服务名）、Service 标签 `secured: "true"`（k8s-native 时 Spring Cloud Kubernetes 据此用 https），并去掉端口的明文协议提示（risk 的 `kubernetes.io/h2c`）。
+  - 应用 Chart 的 `mtls.env`：gateway 的 HTTP 客户端 `ssl-bundle: internal-dynamic`；order 的 risk 通道 `ssl.enabled` + `bundle: internal-dynamic`；risk 的 gRPC 服务端 `ssl.bundle: internal-dynamic`、`client-auth: require`。
+- common-web（`com.cryptotrading.common.web.tls`）：`crypto-trading.tls.bundle` 设了才生效。`InternalTls` 把 PEM 证书包包装成始终使用最新证书的 key / trust manager（`ReloadingManagers`，收到 `SslBundles` 的更新通知就换），注册成第二个证书包 `internal-dynamic`（在 Spring Boot 建证书包注册表时注册，gateway 的 HTTP 客户端和 gRPC 启动时就能找到），并提供 `SSLContext` 给 `InternalHttpClients`（JDK HttpClient）。trust manager 只校验证书链：JDK 的主机名校验在带 Socket / SSLEngine 的重载方法里做，这里转调不带它们的版本。`/internal/**` 在 mTLS 时还要求请求属性 `jakarta.servlet.request.X509Certificate`（Tomcat 已按内部 CA 校验过），`crypto-trading.tls.require-client-certificate=false` 可关。Netty（gateway、gRPC）没有 tcnative，用 JDK 的 SSLEngine，同样经过这个 trust manager。
+- 单元测试：`InternalTlsTest`（测试证书在 `libs/common-web/src/test/resources/tls/`，openssl 一次生成、有效 100 年）：主机名不匹配仍能握手、别的 CA 签发的证书被拒、证书包更新后同一个 `SSLContext` 用新证书；`InternalClientCertificateTest`：mTLS 时 `/internal/**` 要求令牌 scope 和客户端证书，其他 API 不变。
+- 第一次切换（明文 → mTLS）时新旧 Pod 互相不通（旧 Pod 不带证书、不认 HTTPS），约 1–2 分钟内部调用会失败，只发生一次；之后的升级不受影响。
+
+**验证记录（2026-12-13，本机 k3d）：**
+- 全部 Pod 就绪（HTTPS 探针穿过默认拒绝：kubelet 的探针不受 NetworkPolicy 限制）；经入口访问 6 个服务的 API 文档（gateway → 服务走 HTTPS）都是 200；Prometheus 抓 7 个服务全部 `https://…` 且 `up`（gateway 是 http）。order 金丝雀分析通过后推进。
+- 外网：account Pod（临时容器 `curlimages/curl`，与 Pod 共用网络）访问 `https://paper-api.alpaca.markets`、`https://data.alpaca.markets` 连接失败（curl 7）；order Pod 访问成功（不带 Key：交易接口 401、行情 200）。
+- 命名空间内：account → market-data:8082、risk:9095 连接失败，account → ledger:8085 正常。
+- 内部接口（strategy Pod，`svc-strategy` 令牌，调 market-data `GET /internal/market/BTC-USD/bars`）：不带令牌 401；带令牌、不带客户端证书 403；带令牌和 strategy 的证书 200（用内部 CA 校验服务端证书也是 200）；别的 CA 签发的客户端证书在握手时被拒（curl 56）；对 HTTPS 端口发明文 HTTP 得到 400。
+- 热重载：把 ledger 的 `Certificate` 状态设为 `Issuing`（与 `cmctl renew` 相同），01:00:12 Secret 换成新证书，01:01:04 ledger 日志 `mTLS bundle internal reloaded` 并由 Tomcat 重新配置连接器，之后对外出示新序列号；Pod 没有重启（kubelet 同步 Secret 卷约 50 秒）。
+- E2E（`E2E_BASE_URL=https://localhost:8443 pnpm -C web e2e`）：6 个场景全部通过（57 秒），其中账户重置（account → order、ledger、strategy 的内部接口）、三种策略（strategy → order、ledger、market-data）、市价买单成交和撤单（order → risk gRPC、order → ledger）覆盖了全部经 mTLS 的内部调用。
+
 **Checklist：**
-- [ ] 默认拒绝生效
-- [ ] 外网访问只限三个服务
-- [ ] mTLS 与证书热重载可用
+- [x] 默认拒绝生效：`ct-app` 的 `default-deny` + 每个应用的放行规则；不在调用方列表里的 Pod 连不上（account → market-data / risk）
+- [x] 外网访问只限三个服务：account 访问 Alpaca 被拒绝，order 成功；只有 order、market-data、ledger 的策略有 `internet`
+- [x] mTLS 与证书热重载可用：服务间 HTTPS（REST、gRPC、gateway），`/internal/**` 不带客户端证书 403；续期后不重启即使用新证书
 
 ---
 

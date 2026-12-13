@@ -1100,6 +1100,10 @@ realm 配置导出为 `deploy/keycloak/realm-crypto-trading.json`，启动时自
 
 - K8s NetworkPolicy 默认拒绝，只放行必要的服务间访问；只有 order、market-data、ledger 允许出站访问 Alpaca。
 - 服务间 mTLS（SSL Bundles），证书由 cert-manager 签发。
+- **实现（P9-T11，用户决定 2026-12-13）：** 只在 Kubernetes 中打开（环境文件 `deploy/helm/values-<env>.yaml` 的顶层开关 `networkPolicy`、`mtls`），Compose 和 `bootRun` 仍是明文 HTTP。
+  - 网络隔离只管 `ct-app`：`deploy/helm/app-namespace` 默认拒绝全部进出、放行 DNS；每个应用的 NetworkPolicy 由库 Chart 按应用 Chart 的 `networkPolicy`（`from`、`fromNamespaces`、`internet`）生成。入站：7.2 的调用方和 gateway（用户 API）、Envoy Gateway（gateway、web）、`ct-obs` 的 Prometheus（指标端口）；出站：`ct-app` 内的其他应用（由对方的入站决定）、`ct-infra` 的中间件端口、OTel Collector，`internet: true` 的 order、market-data、ledger 可以访问外网 443（不含私有网段）。`ct-infra`、`ct-obs` 不变。
+  - mTLS 覆盖服务之间的全部流量，每个服务一个 HTTPS 端口：`ct-app` 自己的内部 CA（与入口证书的 CA 分开）为每个服务签发 `<服务>-tls`（服务端 + 客户端用途，Service 的 DNS 名）；服务端口 `client-auth: want`，`/internal/**` 在令牌 scope 之外还要求内部 CA 签发的客户端证书（common-web）；risk 的 gRPC `Check` 没有令牌，所以客户端证书是必须的。gateway 只作客户端（Envoy 到 gateway 仍是明文，属于入口）。调用方只认内部 CA、不校验主机名（经 Nacos 拿到的是 Pod IP），授权仍由令牌 scope 决定。探针、Prometheus 走 HTTPS 不带客户端证书。
+  - 证书 90 天、到期前 15 天续期，续期时换新私钥；服务不重启：Spring Boot 重新加载 PEM 证书包（`reload-on-update`），Tomcat 自己换证书，客户端和 gRPC 用的 `InternalTls` 在下一次握手时用新证书。
 
 ---
 

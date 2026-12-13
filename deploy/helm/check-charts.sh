@@ -4,7 +4,7 @@
 # deploy/k3d/cluster.yaml, CRDs (ServiceMonitor, ScaledObject, Rollout, CloudNativePG, Strimzi) from datreeio/CRDs-catalog.
 # The application charts are rendered twice: with the environment file as it is, and with everything optional
 # switched on (ServiceMonitor, ScaledObject, PodDisruptionBudget, NetworkPolicy; P9-T10 the canary's Rollout and
-# AnalysisTemplate) so those templates are checked
+# AnalysisTemplate; P9-T11 mTLS: Certificate and the HTTPS settings) so those templates are checked
 # before their operators are installed, and the k8s-native experiment (P9-T08) switched on (ServiceAccount, Role,
 # RoleBinding; the ConfigMaps of deploy/helm/k8s-native).
 #
@@ -55,6 +55,8 @@ for chart in "$HELM_DIR"/apps/*/; do
       enabled: true
       ingress: [{from: [{podSelector: {}}]}]
       egress: [{to: [{namespaceSelector: {}}]}]
+    mtls:
+      enabled: true
 EOF
 done
 
@@ -64,6 +66,10 @@ helm template infra "$HELM_DIR/infra" --namespace ct-infra --values "$VALUES_FIL
 # Entry point (P9-T06): cert-manager, Envoy Gateway and Gateway API resources (schemas from the CRDs catalog).
 helm template ingress "$HELM_DIR/ingress" --namespace envoy-gateway-system >>"$rendered" \
   || die "helm template failed: ingress"
+# Namespace ct-app (P9-T11): default deny and the internal CA, with both switched on whatever the environment says.
+helm template app-namespace "$HELM_DIR/app-namespace" --namespace ct-app --values "$VALUES_FILE" \
+  --set networkPolicy.enabled=true --set mtls.enabled=true >>"$rendered" \
+  || die "helm template failed: app-namespace"
 # k8s-native experiment (P9-T08): the ConfigMaps.
 helm template k8s-native "$HELM_DIR/k8s-native" --namespace ct-app 2>/dev/null >>"$rendered" \
   || die "helm template failed: k8s-native"

@@ -37,3 +37,15 @@ canary:
     - name: unknown-orders
       query: max(order_unknown_current{namespace="ct-app",application="order"})
       successCondition: result[0] == 0
+# Service-to-service mTLS (design.md 8.4, P9-T11; library mtls): its port is HTTPS, /internal/** needs a client certificate.
+mtls:
+  role: server
+  env:
+    # The channel to risk over TLS with this service's certificate (risk requires one).
+    SPRING_GRPC_CLIENT_CHANNEL_RISK_SSL_ENABLED: "true"
+    SPRING_GRPC_CLIENT_CHANNEL_RISK_SSL_BUNDLE: internal-dynamic
+# NetworkPolicy (design.md 8.4, P9-T11): callers of design.md 7.2 and the gateway (user API).
+# Internet (Alpaca) only for order, market-data and ledger.
+networkPolicy:
+  from: [gateway, account, strategy]
+  internet: true

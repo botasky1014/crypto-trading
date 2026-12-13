@@ -99,6 +99,16 @@ if [ "$k8s_native" = true ]; then
   echo "k8s-native: revision $(helm --kube-context "$CONTEXT" -n "$NAMESPACE" history k8s-native --max 1 -o json | sed 's/.*"revision":\([0-9]*\).*/\1/')"
 fi
 
+# Namespace-wide parts before the applications (P9-T11): default-deny NetworkPolicy and the internal CA of mTLS, as
+# the environment file switches them; the applications' Certificates need the CA's Issuer.
+echo "==> Namespace ct-app (network policies, internal CA)"
+helm --kube-context "$CONTEXT" upgrade --install app-namespace "$ROOT_DIR/deploy/helm/app-namespace" \
+  --namespace "$NAMESPACE" --create-namespace --values "$VALUES_FILE" >/dev/null
+if kc -n "$NAMESPACE" get issuers.cert-manager.io internal-ca >/dev/null 2>&1; then
+  kc -n "$NAMESPACE" wait --for=condition=Ready issuers.cert-manager.io/internal-ca --timeout=120s >/dev/null
+  echo "internal CA ready"
+fi
+
 echo "==> Charts ($environment$([ "$k8s_native" = true ] && echo ", k8s-native"))"
 for app in "${apps[@]}"; do
   helm dependency build "$APPS_DIR/$app" >/dev/null

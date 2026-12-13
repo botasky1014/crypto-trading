@@ -4,6 +4,14 @@
 # One section per service, keyed by the service name (= Helm release, Deployment and spring.application.name).
 environment: ec2
 
+# Network isolation and service-to-service mTLS (design.md 8.4, P9-T11): namespace ct-app denies by default (chart
+# deploy/helm/app-namespace) and every application chart allows what it needs (library networkPolicy); the services
+# talk HTTPS with certificates of the internal CA (library mtls). Off only for debugging.
+networkPolicy:
+  enabled: true
+mtls:
+  enabled: true
+
 services:
   gateway:
     autoscaling: { minReplicas: 2, maxReplicas: 10 }

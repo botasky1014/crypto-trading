@@ -1,0 +1,5 @@
+# The environment file (deploy/helm/values-<env>.yaml) sets these; off here as in the library chart's defaults.
+networkPolicy:
+  enabled: false
+mtls:
+  enabled: false

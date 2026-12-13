@@ -11,6 +11,14 @@ environment: local
 # CPU (700m per Pod) is not scaled. values-ec2.yaml keeps the design thresholds.
 autoscalingThresholdFactor: 0.1
 
+# Network isolation and service-to-service mTLS (design.md 8.4, P9-T11): namespace ct-app denies by default (chart
+# deploy/helm/app-namespace) and every application chart allows what it needs (library networkPolicy); the services
+# talk HTTPS with certificates of the internal CA (library mtls). Off only for debugging.
+networkPolicy:
+  enabled: true
+mtls:
+  enabled: true
+
 services:
   gateway:
     autoscaling: { minReplicas: 1, maxReplicas: 3 }

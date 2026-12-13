@@ -106,6 +106,11 @@ observability:
 ingress:
   wave: 1
 
+# Namespace ct-app (deploy/helm/app-namespace, P9-T11): default-deny NetworkPolicy and the internal CA of mTLS, before
+# the applications (their Certificates need the CA's Issuer, cert-manager is at wave -2).
+appNamespace:
+  wave: -1
+
 # ConfigMaps of the k8s-native experiment (deploy/helm/k8s-native, P9-T08), only while envs/<env>.yaml k8sNative is
 # true: before the applications, which read them at startup.
 k8sNativeConfig:

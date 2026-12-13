@@ -1,3 +1,4 @@
 com.cryptotrading.common.web.CommonWebAutoConfiguration
+com.cryptotrading.common.web.tls.InternalTlsAutoConfiguration
 com.cryptotrading.common.web.security.CommonSecurityAutoConfiguration
 com.cryptotrading.common.web.client.InternalClientAutoConfiguration

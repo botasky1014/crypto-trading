@@ -1,0 +1,9 @@
+apiVersion: v2
+name: app-namespace
+description: >-
+  What namespace ct-app needs before its applications (design.md 8.4, P9-T11): the default-deny NetworkPolicy with
+  DNS allowed (each application chart adds its own rules) and the internal CA of service-to-service mTLS
+  (cert-manager), which issues every service's certificate. Both follow the environment's switches `networkPolicy`
+  and `mtls` (deploy/helm/values-<env>.yaml).
+type: application
+version: 0.1.0

@@ -5,6 +5,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Map;
+import javax.net.ssl.SSLContext;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -76,6 +77,33 @@ public class InternalHttpClients {
             Map<String, URI> urls,
             @Nullable ClientHttpRequestInterceptor loadBalancer,
             ObservationRegistry observationRegistry) {
+        this(
+                clientId,
+                clientSecret,
+                tokenUri,
+                connectTimeout,
+                readTimeout,
+                urls,
+                loadBalancer,
+                observationRegistry,
+                null);
+    }
+
+    /**
+     * @param sslContext this service's certificate for service-to-service mTLS (P9-T11, {@code
+     *     com.cryptotrading.common.web.tls.InternalTls}); {@code null} without mTLS. Instances registered as secure
+     *     in service discovery are then called over HTTPS (the load balancer picks the scheme).
+     */
+    public InternalHttpClients(
+            String clientId,
+            String clientSecret,
+            String tokenUri,
+            Duration connectTimeout,
+            Duration readTimeout,
+            Map<String, URI> urls,
+            @Nullable ClientHttpRequestInterceptor loadBalancer,
+            ObservationRegistry observationRegistry,
+            @Nullable SSLContext sslContext) {
         ClientRegistration registration = ClientRegistration.withRegistrationId(REGISTRATION_ID)
                 .clientId(clientId)
                 .clientSecret(clientSecret)
@@ -99,8 +127,11 @@ public class InternalHttpClients {
         oauth2.setPrincipalResolver(request -> service);
         oauth2.setAuthorizationFailureHandler(OAuth2ClientHttpRequestInterceptor.authorizationFailureHandler(tokens));
 
-        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().connectTimeout(connectTimeout).build());
+        HttpClient.Builder http = HttpClient.newBuilder().connectTimeout(connectTimeout);
+        if (sslContext != null) {
+            http.sslContext(sslContext);
+        }
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(http.build());
         requestFactory.setReadTimeout(readTimeout);
         this.builder = RestClient.builder()
                 .requestFactory(requestFactory)

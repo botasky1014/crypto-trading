@@ -1,0 +1,37 @@
+{{- if .Values.mtls.enabled }}
+# Internal CA of service-to-service mTLS (design.md 8.4, P9-T11): its own self-signed root, separate from the entry
+# point's CA (deploy/helm/ingress), so the browser-trusted CA cannot sign service identities and the other way round.
+# The services trust only this CA (ca.crt of their certificate Secrets).
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: internal-selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: internal-ca
+spec:
+  isCA: true
+  commonName: crypto-trading internal CA
+  secretName: internal-ca
+  duration: 87600h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    group: cert-manager.io
+    kind: Issuer
+    name: internal-selfsigned
+---
+# Issues the certificate of every service (library.certificate, Secret <service>-tls).
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: internal-ca
+spec:
+  ca:
+    secretName: internal-ca
+{{- end }}

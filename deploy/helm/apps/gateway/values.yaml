@@ -29,3 +29,12 @@ autoscaling:
       query: sum(rate(http_server_requests_seconds_count{namespace="ct-app",application="gateway"}[1m]))
       threshold: 300
     - {type: cpu, averageValue: 700m}
+# Service-to-service mTLS (design.md 8.4, P9-T11; library mtls): it calls the services with its certificate; Envoy Gateway in front of it stays plain HTTP.
+mtls:
+  role: client
+  env:
+    # Every route goes to a service of ct-app (lb://, https once they are registered as secure).
+    SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_HTTPCLIENT_SSL_SSLBUNDLE: internal-dynamic
+# NetworkPolicy (design.md 8.4, P9-T11): only Envoy Gateway (the entry point) connects to it.
+networkPolicy:
+  fromNamespaces: [envoy-gateway-system]

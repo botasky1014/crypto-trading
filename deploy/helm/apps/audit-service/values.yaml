@@ -14,3 +14,9 @@ k8sNative:
 autoscaling:
   triggers:
     - {type: kafka, topic: audit.events, consumerGroup: audit-service, lagThreshold: 500}
+# Service-to-service mTLS (design.md 8.4, P9-T11; library mtls): its port is HTTPS, /internal/** needs a client certificate.
+mtls:
+  role: server
+# NetworkPolicy (design.md 8.4, P9-T11): callers of design.md 7.2 and the gateway (user API).
+networkPolicy:
+  from: [gateway]

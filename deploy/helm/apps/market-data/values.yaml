@@ -30,3 +30,11 @@ autoscaling:
       query: sum(push_ws_connections_current{namespace="ct-app",application="market-data"})
       threshold: 2000
     - {type: cpu, averageValue: 700m}
+# Service-to-service mTLS (design.md 8.4, P9-T11; library mtls): its port is HTTPS, /internal/** needs a client certificate.
+mtls:
+  role: server
+# NetworkPolicy (design.md 8.4, P9-T11): callers of design.md 7.2 and the gateway (user API).
+# Internet (Alpaca) only for order, market-data and ledger.
+networkPolicy:
+  from: [gateway, strategy]
+  internet: true

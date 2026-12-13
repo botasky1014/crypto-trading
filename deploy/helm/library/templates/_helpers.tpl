@@ -84,6 +84,41 @@ application*.yml files fix for Compose (localhost).
 {{- if and .v.canary.enabled (.root.Capabilities.APIVersions.Has "argoproj.io/v1alpha1/Rollout") }}true{{ end -}}
 {{- end -}}
 
+{{/* mTLS applies to this application (switched on, and the chart is a server or a client), P9-T11. */}}
+{{- define "library.mtlsActive" -}}
+{{- if and .v.mtls.enabled (ne .v.mtls.role "none") }}true{{ end -}}
+{{- end -}}
+
+{{/* The application serves HTTPS with its certificate (mTLS active, role server). */}}
+{{- define "library.mtlsServer" -}}
+{{- if and (include "library.mtlsActive" .) (eq .v.mtls.role "server") }}true{{ end -}}
+{{- end -}}
+
+{{/*
+Environment of mTLS (P9-T11): the PEM bundle `internal` from the Secret volume, reloaded when cert-manager renews it,
+and crypto-trading.tls.bundle, which turns on libs/common-web's InternalTls (the same certificate as bundle
+internal-dynamic, without host name checks, for the internal REST clients, the gRPC server and client and the gateway).
+*/}}
+{{- define "library.mtlsEnv" -}}
+{{- $dir := "/etc/crypto-trading/tls" -}}
+- {name: SPRING_SSL_BUNDLE_PEM_INTERNAL_KEYSTORE_CERTIFICATE, value: "file:{{ $dir }}/tls.crt"}
+- {name: SPRING_SSL_BUNDLE_PEM_INTERNAL_KEYSTORE_PRIVATEKEY, value: "file:{{ $dir }}/tls.key"}
+- {name: SPRING_SSL_BUNDLE_PEM_INTERNAL_TRUSTSTORE_CERTIFICATE, value: "file:{{ $dir }}/ca.crt"}
+- {name: SPRING_SSL_BUNDLE_PEM_INTERNAL_RELOADONUPDATE, value: "true"}
+- {name: CRYPTOTRADING_TLS_BUNDLE, value: internal}
+{{- if include "library.mtlsServer" . }}
+- {name: SERVER_SSL_BUNDLE, value: internal}
+# A client certificate is checked when one is sent (callers of /internal/**); probes, Prometheus and the gateway's
+# user requests come without (only the gateway sends one, as every caller does).
+- {name: SERVER_SSL_CLIENTAUTH, value: want}
+# Callers find https through the load balancer (Nacos metadata secure=true).
+- {name: SPRING_CLOUD_NACOS_DISCOVERY_SECURE, value: "true"}
+{{- end }}
+{{- range $name, $value := .v.mtls.env }}
+- {name: {{ $name }}, value: {{ $value | quote }}}
+{{- end }}
+{{- end -}}
+
 {{/* The k8s-native experiment applies to this application (switched on and available). */}}
 {{- define "library.k8sNativeActive" -}}
 {{- if and .v.k8sNative.enabled .v.k8sNative.available }}true{{ end -}}
@@ -117,6 +152,10 @@ application*.yml files fix for Compose (localhost).
 {{- if include "library.k8sNativeActive" $ctx }}
 ---
 {{ include "library.k8sNativeRbac" $ctx }}
+{{- end }}
+{{- if include "library.mtlsActive" $ctx }}
+---
+{{ include "library.certificate" $ctx }}
 {{- end }}
 {{- if $v.networkPolicy.enabled }}
 ---

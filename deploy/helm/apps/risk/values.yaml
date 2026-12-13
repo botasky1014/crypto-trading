@@ -20,3 +20,15 @@ autoscaling:
       query: sum(rate(grpc_server_seconds_count{namespace="ct-app",application="risk"}[1m]))
       threshold: 500
     - {type: cpu, averageValue: 700m}
+# Service-to-service mTLS (design.md 8.4, P9-T11; library mtls): its port is HTTPS, /internal/** needs a client certificate.
+mtls:
+  role: server
+  env:
+    # gRPC (9095) over TLS too. Check has no token, so here the client certificate is required: only a service of
+    # the internal CA (order) gets through.
+    SPRING_GRPC_SERVER_SSL_ENABLED: "true"
+    SPRING_GRPC_SERVER_SSL_BUNDLE: internal-dynamic
+    SPRING_GRPC_SERVER_SSL_CLIENTAUTH: require
+# NetworkPolicy (design.md 8.4, P9-T11): callers of design.md 7.2.
+networkPolicy:
+  from: [order]

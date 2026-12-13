@@ -18,6 +18,15 @@ spec:
     - port: {{ (first .v.ports).name }}
       path: {{ .v.metrics.path }}
       interval: 15s
+      {{- if include "library.mtlsServer" . }}
+      # mTLS (P9-T11): HTTPS without a client certificate; the server certificate is checked against the internal CA
+      # (ca.crt of the application's own Secret) and its Service name.
+      scheme: https
+      tlsConfig:
+        ca:
+          secret: {name: {{ include "library.name" .root }}-tls, key: ca.crt}
+        serverName: {{ include "library.name" .root }}
+      {{- end }}
       # The metrics carry their own `application` and `instance` tags (libs/common-observability).
       honorLabels: true
       relabelings:

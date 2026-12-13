@@ -712,3 +712,17 @@ Boot 4.1.3 管理的版本，只引入 `spring-integration-jdbc`（带 core）�
 - **第一次测量没有数据：** 分析在 `setWeight` 完成后立即测第一次，新 Pod 的 `rate[1m]` 还不到一个抓取间隔，得 0；异常版本在第二次测量（1 分钟后）才失败。因此异常版本最多会让约一半请求失败 1–2 分钟（实测 13:11–13:13，1,300 个请求中 360 个 500），这是金丝雀本身的代价。
 - **回滚后：** Rollout 停在 `Degraded`（`RolloutAborted`），旧版本恢复全部副本，金丝雀副本集缩到 0；Pod 先跑 `preStop` 10 秒、Nacos 注销后等待，所以中止后约 1 分钟内仍有少量 500。之后发布新版本即可从 `Degraded` 继续。
 - **`install-apps.sh` 的等待：** 原来只等 `deployment/<应用>`；改为发现 Rollout 时轮询 `status.phase`：`Healthy` 成功，`Degraded` 立即失败并输出原因。刚执行 `helm upgrade` 时 phase 还是上一个版本的，要等 `status.observedGeneration` 等于 `metadata.generation` 再看。
+
+## P9-T11：NetworkPolicy（k3s 内置）与 cert-manager + Spring Boot SSL Bundles mTLS（2026-12-13）
+
+- **k3s 的 NetworkPolicy：** k3s 内置的控制器（kube-router）直接生效，不用另装 CNI 插件；默认拒绝后 kubelet 的探针仍能到达 Pod（来自本节点），不用为探针加规则。连接被拒时客户端看到的是连接失败（curl 7），不是超时。
+- **Secret 卷的权限：** Pod 以 uid / gid 1000 运行，cert-manager 的 Secret 用 `defaultMode: 0440` 挂载时文件属 root，Spring Boot 报 `Error reading certificate or key from file`；Pod 加 `fsGroup: 1000` 后文件属组 1000 可读。不要用 subPath（subPath 挂载的文件不会随 Secret 更新）。
+- **证书格式：** cert-manager 默认按 PKCS#1 / SEC1 写私钥，`privateKey.encoding: PKCS8` 统一成 Spring Boot 一定能读的 PKCS#8。`ca.crt` 由 CA Issuer 写进每个服务的 Secret，信任库直接用它。
+- **热重载：** `spring.ssl.bundle.pem.<名>.reload-on-update=true` 在 Kubernetes Secret 卷上有效（kubelet 用 `..data` 符号链接原子替换，Spring Boot 的文件监视能看到）；从 Secret 更新到 Pod 中文件更新约 50 秒（kubelet 同步周期），之后 Tomcat 重新配置连接器，`SslBundles.addBundleUpdateHandler` 收到新证书包。
+- **Tomcat 的 `client-auth: want`：** 启动和重载时 Tomcat 警告 "The JSSE TLS 1.3 implementation does not support post handshake authentication (PHA) and is therefore incompatible with optional certificate authentication"。它指的是握手之后再要证书（重新协商）；`want` 在第一次握手就请求客户端证书，实测带证书时请求属性 `jakarta.servlet.request.X509Certificate` 有值、不带时为空，别的 CA 签发的证书握手失败。可以忽略。
+- **不校验主机名：** JDK 的主机名校验在 `X509ExtendedTrustManager` 带 `Socket` / `SSLEngine` 参数的方法里（`SSLParameters.endpointIdentificationAlgorithm=HTTPS`）；自己的 trust manager 在这两个重载里转调两参数版本，JDK HttpClient、Reactor Netty（gateway）、grpc-netty 都不再比较主机名，仍校验证书链。必须是 `X509ExtendedTrustManager`，否则 JDK 会把它包一层并照样校验主机名。gateway、order、risk 的 classpath 上没有 netty-tcnative，Netty 用 JDK 的 SSLEngine。
+- **gateway 的证书包：** Spring Cloud Gateway 5.0.5 的 `spring.cloud.gateway.server.webflux.httpclient.ssl.ssl-bundle` 用证书包的 `KeyManagerFactory` / `TrustManagerFactory` 建 Netty 的 `SslContext`，只建一次；证书包里放能自动换证书的 manager，续期后不用重建客户端。
+- **Spring Boot 4.1 gRPC：** 服务端 `spring.grpc.server.ssl.{enabled,bundle,client-auth}`（`client-auth` 取 `io.grpc.TlsServerCredentials.ClientAuth`：`none` / `optional` / `require`），客户端 `spring.grpc.client.channel.<名>.ssl.{enabled,bundle}`；`static://risk:9095` 的 authority 是 `risk`，在证书的 DNS 名里，即使校验主机名也能通过。
+- **Nacos 与 https：** `spring.cloud.nacos.discovery.secure=true` 在注册的元数据里写 `secure=true`，`NacosServiceInstance.isSecure()` 据此返回 true；Spring Cloud LoadBalancer 把 `http://<服务>` 换成 `https://<Pod IP>:<端口>`，gateway 的 `lb://` 换成 https（WebSocket 是 wss）。
+- **ServiceMonitor：** `scheme: https` + `tlsConfig.ca.secret`（同命名空间的 `<服务>-tls` 的 `ca.crt`）+ `serverName: <服务>`，Prometheus 按内部 CA 校验、不带客户端证书。
+

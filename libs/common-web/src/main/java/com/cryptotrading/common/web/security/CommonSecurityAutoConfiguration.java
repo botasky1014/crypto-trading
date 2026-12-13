@@ -18,12 +18,15 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authorization.AuthorityAuthorizationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.web.servlet.DispatcherServlet;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -37,7 +40,9 @@ import tools.jackson.databind.json.JsonMapper;
  *   <tr><td>{@code /actuator/health/**}, {@code /actuator/info}, {@code /actuator/prometheus},
  *       {@code /v3/api-docs/**}, {@code /error}</td><td>anonymous</td></tr>
  *   <tr><td>{@code /internal/**}</td><td>scope {@code internal.<spring.application.name>} (service clients,
- *       P4-T04), overridable with {@value #INTERNAL_SCOPE}; user tokens never carry it</td></tr>
+ *       P4-T04), overridable with {@value #INTERNAL_SCOPE}; user tokens never carry it. With mTLS (P9-T11,
+ *       {@code crypto-trading.tls.bundle}) also a client certificate, which Tomcat has already checked against the
+ *       internal CA ({@code server.ssl.client-auth=want})</td></tr>
  *   <tr><td>{@code /api/admin/**}</td><td>role {@code admin}</td></tr>
  *   <tr><td>everything else</td><td>any authenticated user</td></tr>
  * </table>
@@ -67,6 +72,14 @@ public class CommonSecurityAutoConfiguration {
     /** Scope a token needs for this service's {@code /internal/**} (design.md 8.1, 7.2). */
     static final String INTERNAL_SCOPE = "crypto-trading.security.internal-scope";
 
+    /** Set by mTLS (P9-T11): {@code /internal/**} needs a client certificate as well. */
+    static final String TLS_BUNDLE = "crypto-trading.tls.bundle";
+
+    static final String TLS_REQUIRE_CLIENT_CERTIFICATE = "crypto-trading.tls.require-client-certificate";
+
+    /** Where the servlet container puts the client's verified certificate chain. */
+    static final String CLIENT_CERTIFICATE_ATTRIBUTE = "jakarta.servlet.request.X509Certificate";
+
     static final String[] ANONYMOUS_PATHS = {
         "/actuator/health/**", "/actuator/info", "/actuator/prometheus", "/v3/api-docs/**", "/error"
     };
@@ -86,6 +99,13 @@ public class CommonSecurityAutoConfiguration {
             return null;
         }
         return "internal." + application;
+    }
+
+    static boolean requiresClientCertificate(Environment environment) {
+        String bundle = environment.getProperty(TLS_BUNDLE);
+        return bundle != null
+                && !bundle.isBlank()
+                && environment.getProperty(TLS_REQUIRE_CLIENT_CERTIFICATE, Boolean.class, true);
     }
 
     @Bean
@@ -115,15 +135,22 @@ public class CommonSecurityAutoConfiguration {
         String[] anonymousPaths =
                 Stream.concat(Arrays.stream(ANONYMOUS_PATHS), extra.stream()).toArray(String[]::new);
         String internalScope = internalScope(environment);
+        AuthorizationManager<RequestAuthorizationContext> internal = internalScope == null
+                ? AuthorizationManagers.anyOf()
+                : AuthorityAuthorizationManager.hasAuthority("SCOPE_" + internalScope);
+        if (requiresClientCertificate(environment)) {
+            internal = AuthorizationManagers.allOf(
+                    internal,
+                    (authentication, context) -> new AuthorizationDecision(
+                            context.getRequest().getAttribute(CLIENT_CERTIFICATE_ATTRIBUTE) != null));
+        }
+        AuthorizationManager<RequestAuthorizationContext> internalAccess = internal;
         return http.authorizeHttpRequests(auth -> auth.requestMatchers(HttpMethod.OPTIONS, "/**")
                         .permitAll()
                         .requestMatchers(anonymousPaths)
                         .permitAll()
                         .requestMatchers("/internal/**")
-                        .access(
-                                internalScope == null
-                                        ? AuthorizationManagers.anyOf()
-                                        : AuthorityAuthorizationManager.hasAuthority("SCOPE_" + internalScope))
+                        .access(internalAccess)
                         .requestMatchers("/api/admin/**")
                         .hasRole("ADMIN")
                         .anyRequest()
